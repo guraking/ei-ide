@@ -36,12 +36,28 @@ public final class AnswerMergeCheck {
 
     // 버튼을 보일 답
     for (String yes : List.of("public A get(Long id) {\n  return x.y(id);\n}", "class A {}", "List<Map<String, Object>> list(String a, int b);", "@Override\npublic void a() throws IOException {}")) eq(AnswerMerge.applicable("java", yes), true);
-    for (String no : List.of("return a.get(1);", "String a = b.c(1);", "a.b(c);", "if (a(1)) {\n}", "new Foo(1);")) eq(AnswerMerge.applicable("java", no), false);
+    for (String yes : List.of("private <T extends Comparable<T>> T max(List<T> list) {\n  return null;\n}", "<T> T one(Class<T> type);", "@Override public int a() {\n}", "public @ResponseBody Map<String, Object> list(@RequestParam(value = \"page\", required = false) String page) {\n}",
+                              "String a(@Pattern(regexp = \"^(a|b)$\") String b);", "@Data public class A {}", "public @interface Log {\n}")) eq(AnswerMerge.applicable("java", yes), true);
+    for (String no : List.of("log.info(\"<T> T one(a);\");", "// class 를 고칩니다.\na.b(c);", "boolean a = b < c && d(e);", "@Data", "return a.get(1);", "String a = b.c(1);", "a.b(c);", "if (a(1)) {\n}", "new Foo(1);")) eq(AnswerMerge.applicable("java", no), false);
+    eq(AnswerMerge.typed("@Mapper\npublic interface OrderMapper {\n  int deleteOrder(OrderVO vo);\n}"), true);
+    eq(AnswerMerge.typed("int deleteOrder(OrderVO vo);"), false);
     eq(AnswerMerge.applicable("xml", "<sql id=\"a\">A</sql>"), true);
     eq(AnswerMerge.applicable("xml", "<if test=\"a\">A</if>"), false);
     eq(AnswerMerge.applicable("vue", "<select id=\"a\"><option/></select>"), false);
     eq(AnswerMerge.applicable("sql", "<select id=\"a\">SELECT 1</select>"), true);
     eq(AnswerMerge.applicable("sql", "SELECT 1 FROM T WHERE A < 1"), false);
+
+    // 자바 코드 견주기: 들여쓰기 · 줄 나눔은 같고, 문자열 안의 빈칸은 다르다.
+    eq(AnswerMerge.bare("if (a) {\n    b( c );\n}"), AnswerMerge.bare("if (a) { b(c); }"));
+    eq(AnswerMerge.bare("/**\n     * 저장\n     */\nint a;"), AnswerMerge.bare("/**\n * 저장\n */\nint a;"));
+    eq(AnswerMerge.bare("String a = \"\"\"\n    x\n      y\n    \"\"\";"), AnswerMerge.bare("String a = \"\"\"\n  x\n    y\n  \"\"\";"));
+    for (String[] two : new String[][]{{"a(\"저장 되었습니다\");", "a(\"저장되었습니다\");"}, {"a(' ');", "a('');"}, {"a();\n// b\nc();", "a();\n// b c();"}, {"return a;", "returna;"}, {"a(\"/* \");\nb();", "a(\"/*\");\nb();"}}) eq(AnswerMerge.bare(two[0]).equals(AnswerMerge.bare(two[1])), false);
+
+    // import 는 맨 위의 마지막 import 뒤, 없으면 package 뒤, 그것도 없으면 맨 앞
+    eq(AnswerMerge.withImports("package a;\n\nimport b.C;\nimport static d.E.f;\n\n/** import x.Y; */\nclass G {\n}\n", List.of("java.util.Map", "static h.I.j")), "package a;\n\nimport b.C;\nimport static d.E.f;\nimport java.util.Map;\nimport static h.I.j;\n\n/** import x.Y; */\nclass G {\n}\n");
+    eq(AnswerMerge.withImports("/* 당사 */\npackage a;\n\nclass G {\n}\n", List.of("java.util.Map")), "/* 당사 */\npackage a;\n\nimport java.util.Map;\n\nclass G {\n}\n");
+    eq(AnswerMerge.withImports("class G {\n  String a = \"\"\"\n  import x.Y;\n  \"\"\";\n}\n", List.of("java.util.Map")), "import java.util.Map;\n\nclass G {\n  String a = \"\"\"\n  import x.Y;\n  \"\"\";\n}\n");
+    eq(AnswerMerge.withImports("class G {}", List.of()), "class G {}");
     System.out.println("AnswerMergeCheck 통과");
   }
 

@@ -18,7 +18,7 @@ public final class AnswerNew {
   /** 코드 맨 위 주석에 적은 경로. */
   private static final Pattern NOTE = Pattern.compile("^\\s*(?:<\\?xml[^>]*>\\s*)?(?://|/\\*+|<!--)\\s*([^\\n]*)");
   private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)\\s*;");
-  private static final Pattern TYPE = Pattern.compile("(?m)^(?:public\\s+|abstract\\s+|final\\s+)*(?:class|interface|enum|record|@interface)\\s+(\\w+)");
+  private static final Pattern TYPE = Pattern.compile("(?m)^(?:" + AnswerMerge.ANNOTATION + "[ \\t]+)*+(public\\s+)?(?:(?:public|abstract|final|sealed|non-sealed)\\s+)*+(?:class|@?interface|enum|record)\\s+(\\w+)");
   private static final Pattern MAPPER = Pattern.compile("<mapper\\b[^>]*\\bnamespace\\s*=\\s*\"(?:[\\w$]+\\.)*([\\w$]+)\"");
   private static final Pattern SCRIPT = Pattern.compile("(?m)^\\s*(?:import|export|module\\.exports)\\b");
   /** 코드 블록 앞에서 파일 이름을 찾아보는 줄 수. */
@@ -52,8 +52,13 @@ public final class AnswerNew {
     }
     Matcher pack = PACKAGE.matcher(code);
     if (pack.find()) {
-      Matcher type = TYPE.matcher(code);
-      return type.find() ? pack.group(1).replace('.', '/') + "/" + type.group(1) + ".java" : null;
+      // 파일 이름은 public 인 것의 이름이다. 없으면 맨 앞의 것.
+      String type = null;
+      for (Matcher m = TYPE.matcher(code); m.find(); ) {
+        if (type == null || m.group(1) != null) type = m.group(2);
+        if (m.group(1) != null) break;
+      }
+      return type == null ? null : pack.group(1).replace('.', '/') + "/" + type + ".java";
     }
     Matcher note = NOTE.matcher(code);
     String path = note.find() ? only(note.group(1), code) : null;

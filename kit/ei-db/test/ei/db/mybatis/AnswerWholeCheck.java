@@ -86,6 +86,7 @@ public final class AnswerWholeCheck {
     """;
 
   public static void main(String[] args) {
+    losses();
     nearest();
     AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);
 
@@ -129,7 +130,7 @@ public final class AnswerWholeCheck {
     for (AnswerWhole.Source s : List.of(file, new AnswerWhole.Source("붙인 쿼리", null, AnswerWhole.pasted(LIST + "\n빠르게"), false))) {
       r = AnswerWhole.of("고쳤습니다.\n```xml\n" + bad + "\n```", List.of(s), "");
       String all = String.join("\n", r.lost());
-      has(all, "XML 에러: AND SUBSTR(s.IN_DTM, 1, 8) <= #{toDt}", "<if test=\"plantCd != null and plantCd != ''\">", "빠진 파라미터: plantCd", "빠진 칼럼 · 테이블: STOCK_NO", "HOLD_NM (CASE WHEN s.HOLD_YN = 'Y' THEN '보류' ELSE '' END AS HOLD_NM → ",
+      has(all, "XML 에러: AND SUBSTR(s.IN_DTM, 1, 8) <= #{toDt}", "<if test=\"plantCd != null and plantCd != ''\">", "빠진 조건: s.PLANT_CD = #{plantCd}", "빠진 칼럼 · 테이블: STOCK_NO", "HOLD_NM (CASE WHEN s.HOLD_YN = 'Y' THEN '보류' ELSE '' END AS HOLD_NM → ",
           "PLANT_NM (p.PLANT_NM AS PLANT_NM → w.PLANT_NM AS PLANT_NM)", "보류 여부", "공장을 고른 때만");
       eq(r.pieces().size(), 1);
       eq(r.pieces().get(0).source(), -1);
@@ -305,6 +306,7 @@ public final class AnswerWholeCheck {
 
     fronts();
     omissions();
+    backend();
     System.out.println("AnswerWholeCheck 통과");
   }
 
@@ -1048,6 +1050,191 @@ public final class AnswerWholeCheck {
   }
 
   /** 통째로 쓴 답의 빠진 것이 want 하나인가. want 가 null 이면 없어야 한다. */
+  private static final String CONTRACT = """
+      <!-- 계약 목록 -->
+      <select id="selectContractList" parameterType="ContractCond" resultType="ContractDto">
+        SELECT C.CONT_NO
+             , C.VEND_CD
+             , V.VEND_NM
+             , NVL(C.CONT_AMT, 0) AS CONT_AMT
+          FROM TB_CONT C
+             , TB_VEND V
+         WHERE C.VEND_CD = V.VEND_CD(+)
+           AND V.DEL_YN(+) = 'N'
+           AND C.DEL_YN = 'N'
+           AND C.SITE = #{site}
+           AND (C.STAT_CD = '10' OR C.STAT_CD = '20')
+        <if test="vendCd != null and vendCd != ''">
+           AND C.VEND_CD = #{vendCd}
+        </if>
+           AND C.CONT_DT BETWEEN #{fromDt} AND #{toDt}
+         ORDER BY C.CONT_NO DESC
+      </select>
+      <sql id="alive">
+           AND C.DEL_YN = 'N'
+      </sql>
+      <update id="updateContract">
+        UPDATE TB_CONT
+           SET SITE = #{site}
+             , AMT = 0
+             , UPD_DT = SYSDATE
+         WHERE CONT_NO = #{contNo}
+           AND SITE = #{site}
+      </update>
+      <select id="selectContractHist" resultType="ContractDto">
+        SELECT A.CONT_NO FROM TB_CONT A WHERE A.DEL_YN = 'N' AND A.CONT_NO = #{contNo}
+        UNION ALL
+        SELECT A.CONT_NO FROM TB_CONT_HIST A WHERE A.DEL_YN = 'N' AND A.CONT_NO = #{contNo}
+      </select>
+    """;
+  private static final String SHIP = """
+    package a.ship;
+
+    import a.ship.ShipDto;
+    import java.util.ArrayList;
+    import java.util.List;
+
+    /** 출하. */
+    @Service
+    public class ShipService {
+      @Resource(name = "shipMapper")
+      private ShipMapper shipMapper;
+      private static final int LIMIT = 10;
+
+      @GetMapping("/list")
+      @Transactional(rollbackFor = Exception.class)
+      public List<ShipDto> selectShipList(@Valid @RequestBody ShipDto dto) {
+        if (dto == null) throw new IllegalArgumentException("없음");
+        List<ShipDto> out = new ArrayList<>(shipMapper.selectShipList(dto));
+        shipMapper.updateRead(dto);
+        shipMapper.insertShipLog(dto);
+        return out;
+      }
+
+      @Override @PreAuthorize("x")
+      public int deleteShip(String no) {
+        try {
+          return shipMapper.deleteShip(no);
+        } catch (DuplicateKeyException e) {
+          throw new BizException("이미 있음");
+        }
+      }
+    }
+    """;
+
+  /** 빠진 것은 알리고(want), 같은 일을 하게 고친 것은 조용하다(null). */
+  private static void losses() {
+    String mapper = "<mapper namespace=\"a.b\">\n" + CONTRACT + "</mapper>\n";
+    String site = "       AND C.SITE = #{site}\n";
+    String del = "       AND C.DEL_YN = 'N'\n       AND C.SITE";
+    String dates = "C.CONT_DT BETWEEN #{fromDt} AND #{toDt}";
+    String stat = "(C.STAT_CD = '10' OR C.STAT_CD = '20')";
+    String from = "      FROM TB_CONT C\n         , TB_VEND V\n     WHERE C.VEND_CD = V.VEND_CD(+)\n       AND V.DEL_YN(+) = 'N'\n";
+    String ansi = "      FROM TB_CONT C\n      LEFT JOIN TB_VEND V ON V.VEND_CD = C.VEND_CD AND V.DEL_YN = 'N'\n     WHERE 1 = 1\n";
+    for (String[] c : new String[][]{
+      // 조건: 같은 파라미터 · 칼럼을 다른 쿼리나 다른 별칭이 써도 빠진 것이다.
+      {site, "", "selectContractList 빠진 조건: C.SITE = #{site}"},
+      {del, "       AND C.SITE", "selectContractList 빠진 조건: C.DEL_YN = 'N'"},
+      {del, "       AND EXISTS (SELECT 1 FROM TB_ITEM I WHERE I.CONT_NO = C.CONT_NO AND I.DEL_YN = 'N')\n       AND C.SITE", "빠진 조건: C.DEL_YN = 'N'"},
+      {"       AND " + stat + "\n", "", "빠진 조건: C.STAT_CD = '10', C.STAT_CD = '20'"},
+      {"       AND " + dates + "\n", "", "빠진 조건: C.CONT_DT BETWEEN #{fromDt} AND #{toDt}"},
+      {"TB_CONT_HIST A WHERE A.DEL_YN = 'N' AND", "TB_CONT_HIST A WHERE", "selectContractHist 빠진 조건: A.DEL_YN = 'N'"},
+      {"     WHERE CONT_NO = #{contNo}\n       AND SITE = #{site}\n", "     WHERE CONT_NO = #{contNo}\n", "updateContract 빠진 조건: SITE = #{site}"},
+      {"         , AMT = 0\n", "", "updateContract 빠진 칼럼 · 테이블: AMT"},
+      {"C.SITE = #{site}", "#{site} = C.SITE", null},
+      {del, "    <include refid=\"alive\"/>\n       AND C.SITE", null},
+      {del, "    <if test=\"delYn != null\">\n       AND C.DEL_YN = #{delYn}\n    </if>\n       AND C.SITE", null},
+      {stat, "C.STAT_CD IN ('10', '20')", null},
+      {stat, "C.STAT_CD IN <foreach collection=\"stats\" item=\"s\" open=\"(\" separator=\",\" close=\")\">#{s}</foreach>", null},
+      {dates, "C.CONT_DT >= #{fromDt}\n       AND C.CONT_DT <![CDATA[<=]]> #{toDt}", null},
+      {dates, "C.CONT_DT >= TO_DATE(#{fromDt}, 'YYYYMMDD')\n       AND C.CONT_DT &lt; TO_DATE(#{toDt}, 'YYYYMMDD') + 1", null},
+      {"     WHERE C.VEND_CD = V.VEND_CD(+)\n", "         , TB_ITEM I\n     WHERE C.VEND_CD = V.VEND_CD(+)\n       AND C.CONT_NO = I.CONT_NO(+)\n", null},
+      // 조인 · 정렬 · 페이징
+      {"V.VEND_CD(+)", "V.VEND_CD", "빠진 외부 조인: C.VEND_CD = V.VEND_CD (+)"},
+      {"     ORDER BY C.CONT_NO DESC\n", "", "빠진 ORDER BY: C.CONT_NO DESC"},
+      {from, ansi, null},
+      {"    SELECT C.CONT_NO\n", "    SELECT * FROM (SELECT ROWNUM RN, X.* FROM (\n    SELECT C.CONT_NO\n", "C.CONT_NO DESC\n", "C.CONT_NO DESC\n    ) X WHERE ROWNUM &lt;= #{last}) WHERE RN > #{first}\n", null},
+      // 조회 칼럼
+      {"         , NVL(C.CONT_AMT, 0) AS CONT_AMT\n", "         , C.CONT_AMT\n", "식이 달라진 칼럼: CONT_AMT"},
+      {"NVL(C.CONT_AMT, 0) AS CONT_AMT", "TO_CHAR(COALESCE(C.CONT_AMT, 0), 'FM999,999') AS contAmt", null},
+      {"         , V.VEND_NM\n", "         , (SELECT V.VEND_NM FROM TB_VEND V WHERE C.VEND_CD = V.VEND_CD) AS VEND_NM\n", null},
+      // 태그
+      {"<if test=\"vendCd != null and vendCd != ''\">", "<if test=\"vendCd != null\">", "빠지거나 바뀐 태그 · 조건: <if test="},
+      {"<if test=\"vendCd != null and vendCd != ''\">", "<if test='vendCd != null and vendCd != \"\" and vendCd != \"ALL\"'>", null},
+      {" parameterType=\"ContractCond\"", "", null},
+      {"resultType=\"ContractDto\">\n    SELECT C", "resultType=\"map\">\n    SELECT C", "resultType=\"ContractDto\""},
+      {"  <!-- 계약 목록 -->\n", "", "빠진 주석: 계약 목록"},
+      {"id=\"selectContractHist\"", "id=\"selectContractLog\"", null},
+      {"<update id=\"updateContract\">", "<update id=\"changeContract\">", "SET SITE = #{site}\n         , AMT = 0\n", "SET AMT = 0\n", "updateContract 이(가) 없어졌다"},
+    }) lost("a.xml", mapper, c);
+    lost("a.xml", mapper.replace(from, ansi), new String[]{"LEFT JOIN", "JOIN", "빠진 외부 조인: TB_VEND"});
+    // 두 쿼리가 쓰던 조각으로 조건을 옮긴 것과 조각에서 뺀 것
+    String shared = mapper.replace("       AND C.SITE = #{site}\n", "       AND C.SITE = #{site}\n        <include refid=\"alive\"/>\n").replace("       AND C.DEL_YN = 'N'\n       AND C.SITE", "       AND C.SITE");
+    lost("a.xml", shared, new String[]{"       AND C.SITE = #{site}\n", "", "       AND C.DEL_YN = 'N'\n", "       AND C.DEL_YN = 'N'\n       AND C.SITE = #{site}\n", null});
+    lost("a.xml", shared, new String[]{"       AND C.DEL_YN = 'N'\n", "", "alive 빠진 조건: C.DEL_YN = 'N'"});
+    // 별칭을 바꾼 것
+    eq(AnswerLoss.of("a.xml", mapper, mapper.replaceAll("\\bV\\.", "D.").replace("TB_VEND V", "TB_VEND D")), List.of());
+
+    String list = "public List<ShipDto> selectShipList(";
+    for (String[] c : new String[][]{
+      {"    shipMapper.insertShipLog(dto);\n", "", "빠진 호출: shipMapper.insertShipLog"},
+      {"    shipMapper.updateRead(dto);\n    shipMapper.insertShipLog(dto);\n", "    shipMapper.updateRead(dto);\n", "new ArrayList<>(", "check(shipMapper.selectAuth(dto), ", "빠진 호출: shipMapper.insertShipLog"},
+      {"insertShipLog(dto)", "insertShipLogs(List.of(dto))", null},
+      {"@Transactional(rollbackFor = Exception.class)", "@Transactional", "빠진 어노테이션 옵션: @Transactional(rollbackFor)"},
+      {"@Override @PreAuthorize(\"x\")", "@Override", "빠진 어노테이션: @PreAuthorize"},
+      {"@Valid @RequestBody", "@RequestBody", "빠진 어노테이션: @Valid"},
+      {"@Valid", "@Validated", null},
+      {"@GetMapping", "@PostMapping", null},
+      {"  @GetMapping(\"/list\")\n", "", "빠진 어노테이션: @GetMapping"},
+      {"@GetMapping(\"/list\")\n  @Transactional", "@GetMapping(\"/list\") @Transactional", null},
+      {"@Service\n", "@Service\n@RequiredArgsConstructor\n", "  @Resource(name = \"shipMapper\")\n  private ShipMapper", "  private final ShipMapper", null},
+      {"  private static final int LIMIT = 10;\n", "", "빠진 필드: LIMIT"},
+      {"int LIMIT", "int ROW_LIMIT", null},
+      {"private ShipMapper shipMapper", "private ShipMapper mapper", " shipMapper.", " mapper.", "(shipMapper.", "(mapper.", null},
+      {"    } catch (DuplicateKeyException e) {\n      throw new BizException(\"이미 있음\");\n    }\n", "    } finally {\n    }\n", "빠진 예외 처리: new BizException"},
+      {"new IllegalArgumentException(\"없음\")", "new BizException(\"없음\")", null},
+      {"if (dto == null) throw new IllegalArgumentException(\"없음\");", "Objects.requireNonNull(dto);", null},
+      {"import java.util.ArrayList;\nimport java.util.List;\n", "import java.util.*;\n", null},
+      {"import a.ship.ShipDto;\n", "", null},
+      {"import java.util.List;\n", "", "쓰는데 빠진 import: List"},
+      {list, "public List<ShipDto> getShipList(", null},
+      {list, "public List<ShipDto> getShipList(", "    shipMapper.updateRead(dto);\n", "", "없어진 메서드: selectShipList"},
+    }) lost("ShipService.java", SHIP, c);
+
+    // 새 파일로 옮긴 것은 빠진 것이 아니다.
+    String moved = SHIP.replace("    shipMapper.insertShipLog(dto);\n", "");
+    eq(AnswerLoss.of("ShipService.java", SHIP, moved, "", Set.of("class ShipLog {\n  void add(ShipDto dto) { shipMapper.insertShipLog(dto); }\n}")), List.of());
+
+    String port = "public interface ShipMapper {\n  List<ShipDto> selectShipList(@Param(\"dto\") ShipDto dto);\n\n  int insertShips(List<ShipDto> list) throws Exception;\n\n  int deleteShip(String no);\n}\n";
+    for (String[] c : new String[][]{
+      {"  int insertShips(List<ShipDto> list) throws Exception;\n\n", "", "없어진 메서드: insertShips"},
+      {"insertShips(", "insertShipList(", null},
+      {"insertShips(List<ShipDto> list) throws Exception;", "insertShips(List<ShipDto> list);\n\n  int selectShipCount(ShipDto dto);", null},
+    }) lost("ShipMapper.java", port, c);
+    String dto = "@Data\npublic class ShipDto {\n  @NotNull private String shipNo;\n  private String custNm;\n  private Long shipAmt;\n}\n";
+    for (String[] c : new String[][]{
+      {"  private Long shipAmt;\n", "  private String dlvDt;\n", "빠진 필드: shipAmt"},
+      {"  private String custNm;\n", "", "빠진 필드: custNm"},
+      {"@NotNull ", "", "빠진 어노테이션: @NotNull"},
+      {"@NotNull ", "@NotBlank ", null},
+      {"String custNm", "String customerNm", null},
+      {"Long shipAmt;", "BigDecimal shipAmt;\n  private String dlvDt;", null},
+      {"@Data\n", "@Getter\n@Setter\n", null},
+    }) lost("ShipDto.java", dto, c);
+  }
+
+  /** change 는 {앞 글, 뒤 글}(여러 짝)과 끝에 나올 말. null 이면 아무 말도 없어야 한다. */
+  private static void lost(String name, String text, String[] change) {
+    String now = text;
+    for (int k = 0; k + 1 < change.length; k += 2) {
+      has(now, change[k]);
+      now = now.replace(change[k], change[k + 1]);
+    }
+    List<String> lost = AnswerLoss.of(name, text, now);
+    String want = change[change.length - 1];
+    if (want == null ? !lost.isEmpty() : lost.stream().noneMatch(l -> l.contains(want))) throw new AssertionError(String.join("\n→ ", change) + "\n" + lost);
+  }
+
   private static void lost(String name, String text, String code, String want) {
     AnswerWhole.Result r = AnswerWhole.of("```" + name.substring(name.lastIndexOf('.') + 1) + "\n" + code + "```", List.of(front(name, text)), "");
     eq(r.failed(), List.of());
@@ -1072,6 +1259,184 @@ public final class AnswerWholeCheck {
     AnswerWhole.Result r = AnswerWhole.of(answer, sources, "");
     eq(r.after().stream().allMatch(java.util.Objects::isNull), true);
     eq(r.failed().size(), 1);
+  }
+
+  private static final String SHOP = """
+    <?xml version="1.0"?>
+    <mapper namespace="a.ShopMapper">
+    \t<!-- 상점 목록 -->
+    \t<select id="selectShopList" resultType="ShopDto">
+    \t\tSELECT SHOP_NO
+
+    \t\t     , SHOP_NM
+    \t\t  FROM ( SELECT *
+    \t\t           FROM TB_SHOP
+    \t\t          WHERE DEL_YN = 'N'
+    \t\t       )
+    \t</select>
+
+    \t<select id="selectShopCnt" resultType="int">
+    \t\tSELECT COUNT(*)
+    \t\t  FROM TB_SHOP
+    \t\t WHERE DEL_YN = 'N'
+    \t</select>
+
+    \t<update id="closeShop">
+    \t\tUPDATE TB_SHOP
+    \t\t   SET CLOSE_YN = 'Y',  MEMO = '폐점  처리'
+    \t\t WHERE SHOP_NO = #{shopNo}
+    \t</update>
+    </mapper>
+    """;
+  private static final String SHOPS = """
+    package a.shop;
+
+    public class ShopServiceImpl implements ShopService {
+      private final ShopMapper shopMapper;
+
+      /** 저장. */
+      @Override
+      public int save(ShopDto dto) {
+        int n = 0;
+
+        log.info("start");
+        n += shopMapper.insertShop(dto);
+        return n;
+      }
+
+      @Override
+      public int save(ShopDto dto, String userId) {
+        dto.setUserId(userId);
+        log.info("start");
+        return shopMapper.insertShop(dto);
+      }
+
+      @Override
+      public int close(Long shopNo) {
+          log.info("start");
+          return shopMapper.closeShop(shopNo);
+      }
+    }
+    """;
+
+  private static String change(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
+
+  private static AnswerWhole.Source file(String name, String text) { return new AnswerWhole.Source(name, "/p/" + name, text, false); }
+
+  private static void put(String answer, AnswerWhole.Source s, String want) { put(answer, s, want, ""); }
+
+  private static void put(String answer, AnswerWhole.Source s, String want, String talk) {
+    AnswerWhole.Result r = AnswerWhole.of(answer, List.of(s), talk);
+    eq(r.failed(), List.of());
+    eq(r.after().get(0), want);
+    // 조각을 하나씩 교체해도 같다.
+    String now = s.text();
+    for (AnswerWhole.Piece p : r.pieces()) now = p.was().isBlank() ? now : ei.db.front.AiEdits.put(now, p.was(), p.code());
+    if (r.pieces().stream().noneMatch(p -> p.was().isBlank())) eq(now, want);
+  }
+
+  /** 자바 · 매퍼의 묶음: 이름을 적은 쿼리 · 메서드, 되풀이한 묶음, 오버로드, 빈칸만 다른 SEARCH, 쿼리 밖의 주석. */
+  private static void backend() {
+    AnswerWhole.Source shop = file("ShopMapper.xml", SHOP);
+    AnswerWhole.Source impl = file("ShopServiceImpl.java", SHOPS);
+    String cnt = "\t\t WHERE DEL_YN = 'N'\n\t</select>";
+    String cntOpen = "\t\t WHERE DEL_YN = 'N'\n\t\t   AND OPEN_YN = 'Y'\n\t</select>";
+    String list = "\t\t          WHERE DEL_YN = 'N'\n";
+    String listOpen = list + "\t\t            AND OPEN_YN = 'Y'\n";
+    String cond = change("\t\t WHERE DEL_YN = 'N'", "\t\t WHERE DEL_YN = 'N'\n\t\t   AND OPEN_YN = 'Y'");
+    // 다른 쿼리의 들여쓰기로 적어도 바로 위에 적은 쿼리에 넣는다. 이름이 없으면 글자까지 같은 곳이다.
+    put("`ShopMapper.xml` 의 `selectShopList`:\n" + cond, shop, SHOP.replace(list, listOpen));
+    put("조건을 더합니다.\n" + cond, shop, SHOP.replace(cnt, cntOpen));
+    put("### selectShopList\n변경 후:\n```xml\n" + cond + "```\n", shop, SHOP.replace(list, listOpen));
+    // 호출 · 본보기로 적은 이름은 고칠 곳이 아니다.
+    put("`selectShopList` 와 같은 조건을 `selectShopCnt` 에 더합니다.\n" + cond, shop, SHOP.replace(cnt, cntOpen));
+    put("건수(`selectShopCnt`)에도 더합니다. `selectShopList` 의 결과와 맞습니다.\n" + cond, shop, SHOP.replace(cnt, cntOpen));
+    // 같은 묶음을 다른 쿼리에 또 쓴 것은 거기에도 넣고, 그냥 되풀이한 것은 한 번만 넣는다.
+    String both = SHOP.replace(list, listOpen).replace(cnt, cntOpen);
+    put("`selectShopList`\n" + cond + "\n`selectShopCnt`\n" + cond, shop, both);
+    put("`selectShopList` 에 더합니다.\n" + cond + "\n건수 쿼리에도 같은 조건을 더합니다.\n" + cond, shop, both);
+    put("`selectShopList` 에 더합니다.\n" + cond + "\n정리하면 다음과 같습니다.\n" + cond + "\n`selectShopList`\n" + cond, shop, SHOP.replace(list, listOpen));
+    // 다른 곳에도 넣으라는데 어디인지 모르면 다시 묻는다.
+    eq(AnswerWhole.of("`selectShopList` 에 더합니다.\n" + cond + "\n다른 쿼리에도 똑같이 더합니다.\n" + cond, List.of(shop), "").failed().size(), 1);
+    // 「다음과 같이」 는 다른 곳에도 넣으라는 말이 아니다. 적은 쿼리에 그 줄이 없으면 다시 묻는다.
+    put("`selectShopList` 에 더합니다.\n" + cond + "\n다음과 같이 고쳤습니다.\n" + cond, shop, SHOP.replace(list, listOpen));
+    eq(AnswerWhole.of("`selectShopList` 에 더합니다.\n" + cond + "\n`closeShop` 에도 더합니다.\n" + cond, List.of(shop), "").failed().size(), 1);
+    // 질문에 「shopMapper.selectShopCnt」 로 적은 쿼리.
+    put(change("WHERE DEL_YN = 'N'", "WHERE DEL_YN = 'Y'"), shop, SHOP.replace(cnt, cnt.replace("'N'", "'Y'")), "shopMapper.selectShopCnt 에서 삭제된 것만 세어줘");
+    // 자바: 이름을 적은 메서드에, 질문에만 적었으면 그 메서드에.
+    String log = change("    log.info(\"start\");", "    log.info(\"start\");\n    check();");
+    String closed = SHOPS.replace("      log.info(\"start\");\n      return", "      log.info(\"start\");\n      check();\n      return");
+    put("`ShopServiceImpl.close`\n" + log, impl, closed);
+    put(log, impl, closed, "close 할 때 확인을 넣어줘");
+    AnswerWhole.Source built = file("ShopServiceImpl.java", SHOPS.replace("  /** 저장. */", "  public ShopServiceImpl(ShopMapper shopMapper) {\n    this.shopMapper = shopMapper;\n  }\n\n  /** 저장. */"));
+    put("ShopServiceImpl 의 close 를 고칩니다.\n" + log, built, built.text().replace("      log.info(\"start\");\n      return", "      log.info(\"start\");\n      check();\n      return"));
+    // 다른 묶음의 코드에 나온 메서드 이름은 고칠 곳을 말한 것이 아니다.
+    eq(AnswerWhole.of(change("      return shopMapper.closeShop(shopNo);", "      return close(shopNo);") + "\n확인을 더합니다.\n" + log.replace("    log", " log"), List.of(file("ShopServiceImpl.java", SHOPS.replace("    log.info(\"start\");\n    n", "      log.info(\"start\");\n    n"))), "").failed().size(), 1);
+    // 오버로드 가운데 어느 것인지 모르면 넣지 않는다. 글자까지 같은 줄이 다른 메서드에 있어도 거기에 넣지 않는다.
+    eq(AnswerWhole.of("`save` 메서드\n" + change("      log.info(\"start\");", "      check();"), List.of(impl), "").failed().size(), 1);
+    AnswerWhole.Result two = AnswerWhole.of("`save` 메서드\n" + log, List.of(impl), "");
+    eq(two.failed().size(), 1);
+    eq(two.after().get(0), null);
+    // 새 오버로드를 앞에 더하고 원래 오버로드를 고친다: 고친 것은 고친 것끼리 짝이 된다.
+    String head = "  @Override\n  public int close(Long shopNo) {";
+    AnswerWhole.Result over = AnswerWhole.of("`ShopServiceImpl.java`\n" + change(head, "  public int close(Long shopNo, String memo) {\n    return close(shopNo);\n  }\n\n" + head) + "\n" + change("      return shopMapper.closeShop(shopNo);", "      return shopMapper.closeShop(shopNo) + 1;"), List.of(impl), "");
+    AnswerWhole.Piece fresh = over.pieces().stream().filter(p -> p.code().contains("String memo")).findFirst().orElseThrow();
+    AnswerWhole.Piece old = over.pieces().stream().filter(p -> p.code().contains("+ 1")).findFirst().orElseThrow();
+    eq(fresh.was(), "");
+    has(old.was(), "public int close(Long shopNo) {", "closeShop(shopNo);");
+    hasNot(old.code(), "String memo");
+    // 파라미터를 더한 메서드는 그 오버로드의 원본과 짝이 된다.
+    AnswerWhole.Result more = AnswerWhole.of(change("  public int save(ShopDto dto, String userId) {", "  public int save(ShopDto dto, String userId, String ip) {"), List.of(impl), "");
+    has(more.pieces().get(0).was(), "public int save(ShopDto dto, String userId) {");
+    // 빈 줄을 빼고 탭을 빈칸으로 적은 SEARCH. 안 바꾼 줄은 소스 그대로다.
+    String whole = SHOP.substring(SHOP.indexOf("\t<select id=\"selectShopList\""), SHOP.indexOf("\t\t       )"));
+    String said = whole.replace("\n\n", "\n").replace("\t", "    ");
+    put(change(said.stripTrailing(), said.replace("     , SHOP_NM\n", "     , SHOP_NM\n             , ADDR\n").stripTrailing()), shop, SHOP.replace("\t\t     , SHOP_NM\n", "\t\t     , SHOP_NM\n\t\t     , ADDR\n"));
+    put(change("    int n = 0;\n    log.info(\"start\");", "    int n = 0;\n    check(dto);\n    log.info(\"start\");"), impl, SHOPS.replace("    int n = 0;\n", "    int n = 0;\n    check(dto);\n"));
+    // 문자열 안의 빈칸이 다르면 같은 줄이 아니다. 문자열 밖의 빈칸은 괜찮다.
+    String memo = "\t\t   SET CLOSE_YN = 'Y',  MEMO = '폐점  처리'";
+    put(change(memo.replace("',  M", "', M"), memo + "\n\t\t     , MOD_DT = SYSDATE"), shop, SHOP.replace(memo, memo + "\n\t\t     , MOD_DT = SYSDATE"));
+    eq(AnswerWhole.of(change(memo.replace("폐점  처리", "폐점 처리"), "\t\t   SET CLOSE_YN = 'N'"), List.of(shop), "").failed().size(), 1);
+    // 자바의 여러 줄 문자열도 그대로 견준다.
+    String sql = SHOPS.replace("    int n = 0;\n", "    String s = \"\"\"\n      A  B\n      \"\"\";\n");
+    eq(AnswerWhole.of(change("      A B", "      C"), List.of(file("ShopServiceImpl.java", sql)), "").failed().size(), 1);
+    // 화면 파일은 글자를 그대로 견준다.
+    eq(AnswerWhole.of(change("const  a = 1", "const a = 2"), List.of(file("a.js", "const a = 1\n\nconst b = 2\n")), "").failed().size(), 1);
+    // 쿼리 밖의 주석만 고친 것과, 주석과 쿼리를 같이 고친 것.
+    String note = "\t<!-- 상점 목록 -->";
+    put(change(note, "\t<!-- 열린 상점 목록 -->"), shop, SHOP.replace(note, "\t<!-- 열린 상점 목록 -->"));
+    put(change(note + "\n\t<select id=\"selectShopList\" resultType=\"ShopDto\">\n\t\tSELECT SHOP_NO", "\t<!-- 열린 상점 목록 -->\n\t<select id=\"selectShopList\" resultType=\"ShopDto\">\n\t\tSELECT SHOP_NO AS NO"), shop, SHOP.replace(note, "\t<!-- 열린 상점 목록 -->").replace("SELECT SHOP_NO\n", "SELECT SHOP_NO AS NO\n"));
+    put(change("\t<update id=\"closeShop\">", "\t<!-- 폐점 -->\n\t<update id=\"closeShop\">"), shop, SHOP.replace("\t<update", "\t<!-- 폐점 -->\n\t<update"));
+    AnswerWhole.Result added = AnswerWhole.of(change("</mapper>", "\n\t<!-- 지역 -->\n\t<select id=\"selectArea\" resultType=\"string\">\n\t\tSELECT 1 FROM DUAL\n\t</select>\n</mapper>"), List.of(shop), "");
+    eq(added.pieces().size(), 1);
+    eq(added.pieces().get(0).code().lines().findFirst().orElse(""), "<!-- 지역 -->");
+    has(added.text(), "selectArea`");
+    // 두 메서드 사이에 넣은 새 메서드는 그 메서드만 보인다.
+    AnswerWhole.Result between = AnswerWhole.of(change(head, "  @Override\n  public int open(Long shopNo) {\n    return 1;\n  }\n\n" + head), List.of(impl), "");
+    eq(between.pieces().size(), 1);
+    eq(between.pieces().get(0).code(), "@Override\npublic int open(Long shopNo) {\n  return 1;\n}");
+    // 파일 이름 없이 계층만 말했으면 앞 묶음의 파일이 아니라 그 계층의 파일에.
+    String mapper = "package a;\n\npublic interface ShopMapper {\n  int deleteShop(Long shopNo);\n}\n";
+    List<AnswerWhole.Source> layers = List.of(file("ShopMapper.java", mapper), file("ShopService.java", mapper.replace("ShopMapper", "ShopService")), file("ShopController.java", "package a;\n\npublic class ShopController {\n}\n"));
+    String method = change("  int deleteShop(Long shopNo);", "  int deleteShop(Long shopNo);\n  int openShop(Long shopNo);");
+    AnswerWhole.Result layer = AnswerWhole.of("`ShopMapper.java`\n" + change("public interface ShopMapper {", "@Mapper\npublic interface ShopMapper {") + "\n서비스 인터페이스에 더합니다.\n" + method, layers, "");
+    has(layer.after().get(1), "openShop");
+    hasNot(layer.after().get(0), "openShop");
+    has(AnswerWhole.of("`ShopMapper.java`\n" + change("public interface ShopMapper {", "@Mapper\npublic interface ShopMapper {") + "\n메서드를 더합니다.\n" + method, layers, "").after().get(0), "openShop");
+    // 다른 계층을 부르는 코드를 더한다는 말이나 변수 이름은 고칠 파일이 아니다.
+    for (String say : List.of("매퍼 호출을 더합니다.", "shopMapper 로 조회합니다.")) has(AnswerWhole.of("`ShopService.java`\n" + change("public interface ShopService {", "@Deprecated\npublic interface ShopService {") + "\n" + say + "\n" + method, layers, "").after().get(1), "openShop");
+    // 다시 묻는 글은 SEARCH 의 줄이 있는 파일에서 비슷한 줄을 보인다.
+    String missing = change("  int deleteShop(Long no);\n}", "  }");
+    AnswerWhole.Result failed = new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(change("    log.info(\"start\");\n    int cnt = 0;", "")));
+    has(AnswerWhole.again(failed, List.of(file("Other.java", "package a;\nclass Other { void a() { log.info(\"start\", 1); } }\n"), impl)), "ShopServiceImpl.java 에서 비슷한 줄이다");
+    has(AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(missing)), layers), "ShopMapper.java 에서 비슷한 줄이다");
+    // 이름을 적은 하나에만 넣는다.
+    has(AnswerWhole.inside(SHOP, cond, "`selectShopList` 에"), listOpen);
+    eq(AnswerWhole.inside(SHOP, cond, "조건을 더합니다."), null);
+    eq(AnswerWhole.inside(SHOP, cond, "`selectShopList`, `selectShopCnt`"), null);
+    eq(AnswerWhole.inside(SHOP, cond, "`closeShop`"), null);
+    eq(AnswerWhole.inside(SHOPS, log, "save"), null);
+    has(AnswerWhole.inside(SHOPS, log, "```\nclose\n```java\n"), "      check();\n");
   }
 
   private static void eq(Object got, Object want) { if (!java.util.Objects.equals(got, want)) throw new AssertionError("got=" + got + "\nwant=" + want); }

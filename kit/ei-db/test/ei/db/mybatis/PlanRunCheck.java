@@ -29,6 +29,8 @@ public final class PlanRunCheck {
     causes();
     told();
     places();
+    queries();
+    methods();
     System.out.println("PlanRunCheck 통과");
   }
 
@@ -50,6 +52,101 @@ public final class PlanRunCheck {
   }
 
   private static List<String> left(Map<String, String> disk, Map<String, String> changed, String path, List<String> lines) { return AnswerLinks.unsupplied(new Disk(disk), changed, path, lines); }
+
+  private static final String MAPPER = """
+      <mapper namespace="a.ItemMapper">
+        <select id="selectItemList" resultType="ItemDto">
+          SELECT A.ITEM_NO
+            FROM TB_ITEM A
+           WHERE A.USE_YN = 'Y'
+        </select>
+
+        <select id="selectItemCount" resultType="int">
+          SELECT COUNT(*)
+            FROM TB_ITEM A
+           WHERE A.USE_YN = 'Y'
+        </select>
+      </mapper>
+      """;
+  private static final String AND = block("     WHERE A.USE_YN = 'Y'", "     WHERE A.USE_YN = 'Y'\n       AND A.ITEM_DT = #{itemDt}");
+
+  private static String block(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
+
+  /** 이름이 name 인 쿼리의 글. */
+  private static String query(String text, String name) {
+    int at = text.indexOf("id=\"" + name + "\"");
+    return text.substring(at, text.indexOf("</select>", at));
+  }
+
+  /** 여러 쿼리에 있는 줄은 이름을 적은 쿼리에, 통째로 쓴 쿼리는 같은 id 의 자리에 넣는다. */
+  private static void queries() {
+    var both = PlanRun.applied("ItemMapper.xml", MAPPER, true, "`selectItemList`:\n" + AND + "`selectItemCount`:\n" + AND + "`selectItemCount`:\n" + AND, "");
+    eq(both.applied() + "" + both.failed(), "2[]");
+    for (String id : List.of("selectItemList", "selectItemCount")) eq(query(both.text(), id).split("ITEM_DT", -1).length, 2);
+    var one = PlanRun.applied("ItemMapper.xml", MAPPER, false, AND + AND, "날짜 조건\n- selectItemCount: 날짜 조건 추가");
+    eq(one.applied() + "" + one.failed() + query(one.text(), "selectItemList").contains("ITEM_DT") + query(one.text(), "selectItemCount").contains("ITEM_DT"), "1[]falsetrue");
+    // 어느 쿼리인지 모르면 넣지 않는다.
+    eq(PlanRun.applied("ItemMapper.xml", MAPPER, true, AND, "- selectItemList: 날짜 조건\n- selectItemCount: 날짜 조건").failed().size(), 1);
+    String cut = "<<<<<<< SEARCH\n     WHERE A.USE_YN = 'Y'\n=======\n";
+    eq(PlanRun.applied("ItemMapper.xml", MAPPER, true, "`selectItemList`:\n" + AND + cut, "").failed().size(), 1);
+
+    String count = "<select id=\"selectItemCount\" resultType=\"int\">\n  SELECT COUNT(1)\n    FROM TB_ITEM A\n</select>\n";
+    var whole = PlanRun.applied("ItemMapper.xml", MAPPER, false, "```xml\n" + count + "```", "");
+    eq(whole.applied() + "" + whole.failed() + query(whole.text(), "selectItemList").equals(query(MAPPER, "selectItemList")) + whole.text().contains("COUNT(1)") + whole.text().contains("COUNT(*)"), "1[]truetruefalse");
+    // 묶음과 함께 쓴 새 쿼리는 넣고, 있는 쿼리를 다시 보인 것은 넣지 않는다.
+    String added = PlanRun.applied("ItemMapper.xml", MAPPER, true, "`selectItemList`:\n" + AND + "```xml\n" + count.replace("ItemCount", "ItemMax") + "```\n```xml\n" + count + "```", "").text();
+    eq(added.contains("selectItemMax") && added.contains("COUNT(*)"), true);
+    // 다른 매퍼의 것 · 줄여 쓴 것 · 끊긴 것 · 다른 파일 이름을 적은 것은 넣지 않는다.
+    for (String s : List.of("```xml\n<mapper namespace=\"a.OtherMapper\">\n" + count + "</mapper>\n```", "```xml\n" + count.replace("    FROM TB_ITEM A", "    <!-- 기존과 동일 -->") + "```", "```xml\n" + count.replace("</select>\n", "") + "```", "`OtherMapper.xml`\n```xml\n" + count + "```",
+                            "```java\nclass A {\n  void a() {\n  }\n}\n```")) {
+      var r = PlanRun.applied("ItemMapper.xml", MAPPER, false, s, "");
+      eq(r.applied() + r.text(), 0 + MAPPER);
+    }
+    // 화면 파일은 앞과 같다.
+    eq(PlanRun.applied("A.vue", VUE, true, block("  <td>{{ fnDate(day) }}</td>", "  <td>{{ day }}</td>"), "").text(), VUE.replace("fnDate(day)", "day"));
+    eq(PlanRun.done("a\nb\n", block("a", "a\nb")) + "" + PlanRun.done("a\nb\n", block("a", "a\nc")), "truefalse");
+  }
+
+  /** 통째로 쓴 메서드는 이름과 파라미터 타입이 같은 하나의 자리에 넣는다. */
+  private static void methods() {
+    String text = """
+        package a;
+
+        public class ItemService {
+            private final ItemMapper mapper;
+
+            /** 저장 */
+            @Transactional
+            public int save(ItemDto dto) {
+                return mapper.save(dto);
+            }
+
+            /** 여러 건 저장 */
+            public int save(final List<ItemDto> list, @Param("x") java.lang.String x) {
+                return list.size();
+            }
+
+            static class Key {
+                String no() {
+                    return "";
+                }
+            }
+        }
+        """;
+    String one = "@Transactional\npublic int save(ItemDto item) {\n    check(item);\n    return mapper.save(item);\n}";
+    String now = PlanRun.methods(text, one);
+    eq(now, text.replace("public int save(ItemDto dto) {\n        return mapper.save(dto);", "public int save(ItemDto item) {\n        check(item);\n        return mapper.save(item);"));
+    // 주석 · 어노테이션 없이 썼으면 원래 것을 남긴다.
+    eq(PlanRun.methods(text, one.replace("@Transactional\n", "")), now);
+    eq(PlanRun.methods(text, "public int save(List<ItemDto> all, String x) {\n    return 0;\n}").contains("    /** 여러 건 저장 */\n    public int save(List<ItemDto> all, String x) {\n        return 0;\n    }"), true);
+    // 없는 이름이면 안쪽 클래스가 아니라 바깥 클래스의 마지막 메서드 뒤다.
+    eq(PlanRun.methods(text, "public int remove(long no) {\n    return 0;\n}").contains("        return list.size();\n    }\n\n    public int remove(long no) {\n        return 0;\n    }\n\n    static class Key"), true);
+    // 파라미터가 다른 메서드 · 새 필드 · 다른 클래스는 어디에 넣을지 모른다.
+    for (String s : List.of("public int save(long no) {\n    return 0;\n}", "private int count;\n" + one, "public class Other {\n" + one + "\n}", "int a = 1;")) eq(PlanRun.methods(text, s), null);
+    eq(PlanRun.methods(text, "public class ItemService {\n    private final ItemMapper mapper;\n" + one + "\n}") != null, true);
+    eq(PlanRun.applied("ItemService.java", text, false, "```java\n" + one + "\n```", "").text(), now);
+    eq(PlanRun.applied("ItemService.java", text, true, "컨트롤러에서는 이렇게 부른다. ItemController.java\n```java\n" + one + "\n```", "").applied(), 0);
+  }
 
   /** 여러 가지를 한 줄에 적어도 몇 가지인지 센다. */
   private static void counts() {

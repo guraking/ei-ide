@@ -18,6 +18,8 @@ import ei.db.DbConfig;
 import ei.db.DbKind;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiChat;
+import ei.db.ai.AiLinks;
+import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiParts;
 import ei.db.ai.AiNames;
 import ei.db.ai.AiSource;
@@ -36,11 +38,13 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -501,7 +505,10 @@ public final class PlanRun {
     String answer = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
 
     boolean whole = shown.equals(text);
-    AiEdits.Result e = result(text, whole, fresh, answer, w);
+    List<String[]> other = new ArrayList<>();
+    String about = in.title + "\n" + in.task;
+    answer = mine(job, w, now, answer, other);
+    AiEdits.Result e = result(text, whole, fresh, answer, w, about);
     Problems p = problems(job, in, w, e, tables, now);
     // 이미 되어 있는 일이면 억지로 고치게 하지 않는다.
     if (p.count() > 0 && !(p.nothing && !fresh && Plan.noNeed(answer))) {
@@ -509,19 +516,44 @@ public final class PlanRun {
       messages.add(AiChat.Message.assistant(answer));
       messages.add(AiChat.Message.user(fresh && e.applied() == 0 ? FRESH_AGAIN : Plan.again(shown, e.failed(), p.invented, p.strange, p.absent, p.said(), p.line)));
       String second = talk(job, in.step, in.removed, messages, working, already, sent, chat, stop);
-      AiEdits.Result better = fresh ? result(text, true, true, second, w) : Plan.apply(text, whole, e, second);
+      List<String[]> others = new ArrayList<>();
+      second = mine(job, w, now, second, others);
+      AiEdits.Result better = result(text, whole, fresh, second, w, about);
       Problems q = problems(job, in, w, better, tables, now);
+      if (!fresh && e.applied() > 0) {
+        // 넣지 못한 것만 다시 쓴 답이면 앞 답에서 넣은 것도 같이 넣는다. 안 되면 앞 답을 넣은 글에 넣어 본다.
+        boolean back = BACK.matcher(w.path).matches();
+        String both = back ? AiEdits.together(answer, second, e.failed()) : second;
+        AiEdits.Result joined = both.equals(second) ? better : result(text, whole, false, both, w, about);
+        boolean all = joined.applied() > 0 && joined.failed().isEmpty();
+        if (!all && !better.failed().isEmpty()) {
+          AiEdits.Result top = applied(name(w.path), e.text(), false, second, about);
+          joined = new AiEdits.Result(top.text(), e.applied() + top.applied(), top.failed());
+          all = top.applied() > 0 && top.failed().isEmpty();
+          both = answer + "\n" + second;
+        }
+        Problems j = all && !joined.text().equals(better.text()) ? problems(job, in, w, joined, tables, now) : q;
+        if (all && (!back || better.applied() == 0 || j.count() <= q.count())) {
+          better = joined;
+          q = j;
+          second = both;
+          others.addAll(other);
+        }
+      }
       // 더 나아졌을 때만 바꾼다. 아니면 첫 답을 두고 무엇이 문제인지 알린다.
       if (better.applied() > 0 && (e.applied() == 0 || q.count() < p.count())) {
         e = better;
         answer = second;
+        other = others;
       }
     }
     EditState state = look(job, in, w, e, EditState.of(name(w.path), w.before, e, line(w, e.text()), tables, List.of()), now);
     now.put(w.path, w.with(e.text()));
-    found.put(w.path, state);
     links.put(w.path, e.applied() > 0 ? links(job, in, w, e.text(), now) : List.of());
     List<String> texts = texts(now);
+    List<String> dropped = dropped(job, in, now, other);
+    if (!dropped.isEmpty()) state = state.doubts(List.of(EiDbBundle.message("ai.act.doubt.other", String.join(", ", dropped))));
+    found.put(w.path, state);
     EditState checked = tied(state, links.get(w.path)).calls(project, name(w.path), w.before, e.text(), texts);
     boolean nothing = e.applied() == 0;
     boolean done = nothing && !fresh && e.failed().isEmpty() && Plan.noNeed(answer);
@@ -536,6 +568,43 @@ public final class PlanRun {
   }
 
   private static final String FRESH_AGAIN = "새 파일의 글 전체를 줄이지 말고 ``` 코드 블록 하나에 처음부터 끝까지 다시 쓴다.";
+
+  /** 답에서 다른 파일의 묶음을 뺀 것. left 에는 뺀 것을 [파일 이름, 묶음] 으로 더한다. */
+  private String mine(Job job, Work w, Map<String, Work> now, String answer, List<String[]> left) {
+    if (!BACK.matcher(w.path).matches()) return answer;
+    Map<String, List<String>> texts = new HashMap<>();
+    texts.put(name(w.path), List.of(w.after));
+    return Plan.mine(answer, name(w.path), (file, block) -> {
+      List<String> all = texts.computeIfAbsent(file, k -> texts(job, now, k));
+      return all.isEmpty() ? null : all.stream().anyMatch(t -> AiEdits.piece(t, block, true).failed().isEmpty());
+    }, left);
+  }
+
+  /** 이름이 file 인 파일들의 지금 글. */
+  private List<String> texts(Job job, Map<String, Work> now, String file) {
+    List<String> out = new ArrayList<>();
+    for (Work x : now.values()) if (name(x.path).equals(file)) out.add(x.after);
+    if (out.isEmpty()) for (VirtualFile f : ReadAction.nonBlocking(() -> new SourceFinder(project, Map.of(), job.near).files(file)).expireWhen(project::isDisposed).executeSynchronously()) out.add(ReadAction.compute(() -> MapperFiles.text(f)));
+    return out;
+  }
+
+  /** 넣지 않은 다른 파일의 묶음 가운데, 뒤 단계에서 할 파일의 것도 이미 되어 있는 것도 아닌 것의 파일 이름들. */
+  private List<String> dropped(Job job, In in, Map<String, Work> now, List<String[]> other) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String[] o : other) {
+      if (later(job, in).stream().anyMatch(x -> name(x.path).equals(o[0]))) continue;
+      if (texts(job, now, o[0]).stream().noneMatch(t -> done(t, o[1]))) out.add(o[0]);
+    }
+    return List.copyOf(out);
+  }
+
+  /** 묶음에서 바꾼 줄이 모두 text 에 이미 있는가. */
+  static boolean done(String text, String block) {
+    Set<String> has = new HashSet<>();
+    for (String l : text.split("\n")) has.add(l.strip());
+    String[] two = block.split("(?m)^[ \\t]*={5,9}[ \\t]*$", 2);
+    return two.length == 2 && two[1].lines().map(String::strip).allMatch(l -> l.isEmpty() || l.startsWith(">>>>>") || has.contains(l));
+  }
 
   /** 이 단계가 고칠 파일. 못 정하면 null. */
   private @Nullable Work target(Job job, In in, Map<String, Work> now, Map<VirtualFile, String> working) {
@@ -572,7 +641,10 @@ public final class PlanRun {
   /** AI 에게 보일 지금 글. 긴 자바 · 매퍼는 about 에 이름이 나온 메서드 · 쿼리만. 너무 길어 보낼 수 없으면 null. */
   private static @Nullable String shown(String text, String path, String about) {
     if (text.length() <= WHOLE) return text;
-    String part = path.endsWith(".java") || path.endsWith(".xml") ? AiParts.pick(text, AiSource.names(about), WHOLE) : null;
+    String part = BACK.matcher(path).matches() ? AiParts.pick(text, AiSource.names(about), WHOLE) : null;
+    // 새로 넣을 이름뿐이면 맨 끝 메서드 · 쿼리를 보여 그 뒤에 넣게 한다.
+    List<String> names = part == null && BACK.matcher(path).matches() ? AiLinks.methods(text) : List.of();
+    if (!names.isEmpty()) part = AiParts.pick(text, Set.of(names.get(names.size() - 1).toLowerCase(Locale.ROOT)), WHOLE);
     return part != null ? part : text.length() <= NewFile.MAX_FILE ? text : null;
   }
 
@@ -660,9 +732,187 @@ public final class PlanRun {
     }
   }
 
-  private AiEdits.Result result(String text, boolean whole, boolean fresh, String answer, Work w) {
-    if (!fresh) return Plan.apply(text, whole, answer);
-    String code = Plan.fresh(answer);
+  /** 자바 · 매퍼 XML. */
+  private static final Pattern BACK = Pattern.compile(".*\\.(?:java|xml)");
+  private static final Pattern BACK_FILE = Pattern.compile("[\\w$]++\\.(?:java|xml)\\b");
+  private static final Pattern NAMESPACE = Pattern.compile("<mapper\\b[^>]*?\\bnamespace\\s*=\\s*\"([^\"]*)\"");
+
+  /**
+   * 답을 text 에 넣는다. 여러 곳에 있는 줄은 묶음 바로 위나 about(이 단계에서 할 일)에 이름이 나온 쿼리 · 메서드에,
+   * 묶음 없이 통째로 쓴 쿼리 · 메서드는 이름이 같은 것의 자리에 넣는다.
+   */
+  static AiEdits.Result applied(String name, String text, boolean whole, String answer, String about) {
+    List<int[]> blocks = BACK.matcher(name).matches() ? AiEdits.blocks(answer) : List.of();
+    if (blocks.isEmpty()) {
+      AiEdits.Result r = Plan.apply(text, whole, answer);
+      String put = r.applied() > 0 || r.failed().isEmpty() || !BACK.matcher(name).matches() || AiEdits.marked(answer) ? null : units(name, text, answer);
+      return put == null ? r : new AiEdits.Result(put, 1, List.of());
+    }
+    String now = text;
+    int applied = 0;
+    List<String> failed = new ArrayList<>();
+    // 묶음마다 이미 넣은 쿼리 · 메서드. 작은 모델은 같은 묶음을 되풀이하곤 해, 다른 쿼리 · 메서드를 말했을 때만 또 넣는다.
+    Map<String, Set<String>> seen = new HashMap<>();
+    StringBuilder rest = new StringBuilder();
+    int from = 0;
+    for (int[] b : blocks) {
+      String block = answer.substring(b[0], b[1]);
+      String told = answer.substring(from, b[0]);
+      rest.append(told);
+      from = b[1];
+      List<String> above = told.lines().filter(l -> !l.isBlank() && !l.strip().startsWith("```")).toList();
+      String put = above.isEmpty() ? null : AnswerWhole.inside(now, block, above.get(above.size() - 1));
+      if (put == null) {
+        AiEdits.Result r = AiEdits.piece(now, block, true);
+        put = r.failed().isEmpty() ? r.text() : listed(now, block, about);
+        if (put == null) {
+          if (!seen.containsKey(block)) failed.addAll(r.failed());
+          continue;
+        }
+      }
+      int at = Arrays.mismatch(now.toCharArray(), put.toCharArray());
+      if (at < 0 || !seen.computeIfAbsent(block, k -> new HashSet<>()).add(AiLinks.method(put, at))) continue;
+      now = put;
+      applied++;
+    }
+    String tail = answer.substring(from);
+    // 쓰다 끊긴 묶음.
+    if (AiEdits.marked(tail)) failed.addAll(AiEdits.piece(now, tail).failed());
+    else rest.append(tail);
+    // 묶음과 함께 코드 블록에 통째로 쓴 새 쿼리. 있는 쿼리면 고친 뒤의 모습을 보인 것이다.
+    if (name.endsWith(".xml")) for (AiMarkdown.Block b : AiMarkdown.parse(rest.toString())) {
+      if (!b.code() || !AnswerMerge.applicable("xml", b.text()) || !same(now, b.text())) continue;
+      AnswerMerge.Result r = AnswerMerge.merge(now, b.text());
+      if (!r.changed().isEmpty() || !r.failed().isEmpty() || r.added().isEmpty() || AiEdits.elided("", b.text())) continue;
+      now = r.text();
+      applied++;
+    }
+    return new AiEdits.Result(now, applied, failed);
+  }
+
+  /** about 의 줄마다 이름이 나온 쿼리 · 메서드 가운데 한 곳에만 들어가면 거기에 넣은 글. */
+  private static @Nullable String listed(String text, String block, String about) {
+    Set<String> out = new HashSet<>();
+    for (String line : about.split("\n")) out.add(AnswerWhole.inside(text, block, line));
+    out.remove(null);
+    return out.size() == 1 ? out.iterator().next() : null;
+  }
+
+  /** code 가 다른 매퍼의 것이 아닌가. */
+  private static boolean same(String mapper, String code) {
+    Matcher a = NAMESPACE.matcher(mapper);
+    Matcher b = NAMESPACE.matcher(code);
+    return !b.find() || a.find() && a.group(1).equals(b.group(1));
+  }
+
+  /** 코드 블록마다 통째로 쓴 쿼리 · 메서드를 넣은 글. 하나라도 넣을 자리를 모르거나 줄여 적었으면 null. */
+  private static @Nullable String units(String name, String text, String answer) {
+    String now = text;
+    String file = name;
+    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
+      if (!b.code()) {
+        file = name;
+        for (Matcher m = BACK_FILE.matcher(b.text()); m.find(); ) file = m.group();
+        continue;
+      }
+      if (!b.closed() || !file.equals(name) || !AnswerMerge.applicable(name.endsWith(".xml") ? "xml" : "java", b.text())) return null;
+      if (name.endsWith(".xml")) {
+        AnswerMerge.Result r = AnswerMerge.merge(now, b.text());
+        if (!r.failed().isEmpty() || !same(now, b.text())) return null;
+        now = r.text();
+      }
+      else now = methods(now, b.text());
+      if (now == null) return null;
+    }
+    return now.equals(text) || AiEdits.omitted(text, now) ? null : now;
+  }
+
+  /** 자바 코드의 메서드들을 text 의 이름 · 파라미터 타입이 같은 메서드와 바꾸고, 그 이름이 없으면 마지막 메서드 뒤에 넣는다. 메서드 말고 text 에 없는 줄이 있거나 자리를 정할 수 없으면 null. */
+  static @Nullable String methods(String text, String code) {
+    Set<String> has = new HashSet<>();
+    for (String l : text.split("\n")) has.add(l.strip());
+    List<String> names = AiLinks.methods(code);
+    List<int[]> units = AiLinks.units(code, false);
+    int at = 0;
+    StringBuilder out = new StringBuilder();
+    for (int[] u : units) {
+      out.append(code, at, u[0]);
+      at = u[1];
+    }
+    out.append(code.substring(at));
+    if (units.isEmpty() || !out.toString().lines().map(String::strip).allMatch(l -> l.isEmpty() || l.equals("}") || l.startsWith("//") || has.contains(l))) return null;
+    String now = text;
+    for (int k = 0; k < units.size(); k++) {
+      String unit = code.substring(units.get(k)[0], units.get(k)[1]);
+      List<String> all = AiLinks.methods(now);
+      List<int[]> places = AiLinks.units(now, false);
+      if (places.isEmpty()) return null;
+      int found = -1;
+      // 안쪽 클래스의 메서드 뒤에 넣지 않게 가장 덜 들여 쓴 것 가운데 마지막.
+      int last = 0;
+      for (int n = 0; n < all.size(); n++) {
+        if (AiEdits.indentAt(now, places.get(n)[0]).length() <= AiEdits.indentAt(now, places.get(last)[0]).length()) last = n;
+        if (!all.get(n).equals(names.get(k)) || !types(now.substring(places.get(n)[0], places.get(n)[1]), names.get(k)).equals(types(unit, names.get(k)))) continue;
+        if (found >= 0) return null;
+        found = n;
+      }
+      if (found < 0 && all.contains(names.get(k))) return null;
+      int[] p = places.get(found < 0 ? last : found);
+      String to = AiEdits.indented(unit, AiEdits.indentAt(code, units.get(k)[0]), AiEdits.indentAt(now, p[0]));
+      if (found < 0) now = now.substring(0, p[1]) + "\n\n" + AiEdits.indentAt(now, p[0]) + to + now.substring(p[1]);
+      else {
+        // 주석이나 어노테이션 없이 쓴 메서드면 원래 것을 남긴다.
+        String old = now.substring(p[0], p[1]);
+        int head = 0;
+        if (to.startsWith("@")) for (Matcher m = LEAD.matcher(old); m.lookingAt(); m.region(head, old.length())) head = m.end();
+        else if (!to.startsWith("/")) head = head(old, names.get(k));
+        now = now.substring(0, p[0]) + old.substring(0, head) + to + now.substring(p[1]);
+      }
+    }
+    return now;
+  }
+
+  private static final Pattern LEAD = Pattern.compile("(?s)(?:/\\*.*?\\*/|//[^\\n]*+)\\s*");
+
+  /** 메서드 글에서 주석 · 어노테이션 줄 뒤, 이름이 있는 줄이 시작하는 자리(들여쓰기 뒤). */
+  private static int head(String unit, String name) {
+    int line = unit.lastIndexOf('\n', declared(unit, name)) + 1;
+    while (Character.isWhitespace(unit.charAt(line))) line++;
+    return unit.charAt(line) == '@' ? 0 : line;
+  }
+
+  private static final Pattern NOT_CODE = Pattern.compile("(?s)/\\*.*?\\*/|//[^\\n]*+|\"(?:\\\\.|[^\"\\\\\\n])*+\"");
+
+  /** unit 에서 선언한 메서드의 여는 괄호 바로 뒤. 주석 · 문자열 안은 보지 않는다. */
+  private static int declared(String unit, String name) {
+    Matcher m = Pattern.compile("(?<![\\w$.@])" + Pattern.quote(name) + "\\s*\\(").matcher(NOT_CODE.matcher(unit).replaceAll(c -> c.group().replaceAll("[^\n]", " ")));
+    return m.find() ? m.end() : 0;
+  }
+
+  /** 메서드의 파라미터 타입들(패키지 · 어노테이션 · 이름을 뺀 것). */
+  private static List<String> types(String unit, String name) {
+    List<String> out = new ArrayList<>();
+    int depth = 0;
+    StringBuilder one = new StringBuilder();
+    for (int k = declared(unit, name); k < unit.length(); k++) {
+      char c = unit.charAt(k);
+      if (c == ')' && depth == 0 || c == ',' && depth == 0) {
+        String type = one.toString().replaceAll("@[\\w.]+(?:\\s*\\([^)]*\\))?|\\bfinal\\b", " ").strip().replaceFirst("\\s*\\b[\\w$]+$", "").replaceAll("\\s|\\b[a-z]\\w*\\.", "");
+        if (!one.toString().isBlank()) out.add(type);
+        if (c == ')') break;
+        one.setLength(0);
+        continue;
+      }
+      if (c == '<' || c == '(') depth++;
+      if (c == '>' || c == ')') depth--;
+      one.append(c);
+    }
+    return out;
+  }
+
+  private AiEdits.Result result(String text, boolean whole, boolean fresh, String answer, Work w, String about) {
+    if (!fresh) return applied(name(w.path), text, whole, answer, about);
+    String code = Plan.fresh(answer, name(w.path));
     if (code == null) return new AiEdits.Result("", 0, List.of(answer.strip()));
     String pack = w.path.endsWith(".java") ? packageOf(w.path) : null;
     if (pack != null && !pack.isEmpty()) {
@@ -804,6 +1054,15 @@ public final class PlanRun {
         else left.computeIfAbsent(to, k -> new ArrayList<>()).add(line);
       }
     }
+    // 계획을 세울 때의 글과 견줘, 단계마다 적용한 것도 본다.
+    Map<String, String> before = new LinkedHashMap<>();
+    Map<String, String> after = new LinkedHashMap<>();
+    for (Work w : now.values()) {
+      if (!BACK.matcher(w.path).matches() || w.after.isEmpty() || w.after.equals(w.origin)) continue;
+      if (w.origin != null) before.put(w.path, w.origin);
+      after.put(w.path, w.after);
+    }
+    watched(job, () -> AnswerLinks.mappers(project, before, after, "", null)).forEach((path, lines) -> left.computeIfAbsent(path, k -> new ArrayList<>()).addAll(lines));
     for (Work w : now.values()) links.put(w.path, left.getOrDefault(w.path, List.of()));
   }
 
@@ -1100,7 +1359,7 @@ public final class PlanRun {
       if (there == null && f.size() == 1) there = work(f.get(0));
       return there != null && !there.path.equals(w.path) && fix(job, there, errors, List.of(), now, found, chat, stop, false);
     }
-    AiEdits.Result e = Plan.apply(w.after, shown.equals(w.after), answer);
+    AiEdits.Result e = applied(name(w.path), w.after, shown.equals(w.after), mine(job, w, now, answer, new ArrayList<>()), around(w.after, where));
     if (e.applied() == 0 || line(w, e.text()) > 0) return false;
     boolean planned = now.containsKey(w.path);
     Work next = w.with(e.text());

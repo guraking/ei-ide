@@ -9,7 +9,7 @@ import ei.db.front.Hunks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -89,6 +89,9 @@ public final class AnswerWhole {
     Map<Integer, List<Piece>> outside = new LinkedHashMap<>();
     // 묶음마다 이미 넣은 파일.
     Map<String, Set<String>> seen = new HashMap<>();
+    // 묶음마다 이미 넣은 쿼리 · 메서드. 원본의 차례와 key.
+    Map<String, Set<String>> spots = new HashMap<>();
+    String prose = prose(said);
     StringBuilder left = new StringBuilder();
     int from = 0;
     int last = -1;
@@ -104,9 +107,20 @@ public final class AnswerWhole {
       else if (seen.containsKey(block)) for (Source s : sources) if (s.path() != null && mentioned(told, s.name())) only.add(s.path());
       if (seen.containsKey(block)) {
         only.removeAll(seen.get(block));
-        if (only.isEmpty()) continue;
+        if (only.isEmpty()) {
+          int put = repeat(block, told, sources, now, spots.get(block), units, outside);
+          if (put >= 0) {
+            last = put;
+            left.append(HOLE);
+          }
+          else if (put == ELSEWHERE) {
+            failed.add(block);
+            left.append(shown(block, left.toString()));
+          }
+          continue;
+        }
       }
-      int put = place(block, told, last, only, sources, now, talk + "\n" + said, units, outside);
+      int put = place(block, told, last, only, sources, now, talk + "\n" + said, talk + "\n" + prose, spots.computeIfAbsent(block, x -> new LinkedHashSet<>()), units, outside);
       Set<String> done = seen.computeIfAbsent(block, x -> new LinkedHashSet<>());
       if (put >= 0) {
         last = put;
@@ -220,31 +234,223 @@ public final class AnswerWhole {
   /**
    * 묶음 하나를 원본에 넣는다. told 는 앞 묶음과 이 묶음 사이의 설명, last 는 앞 묶음을 넣은 원본.
    * only 가 비지 않았으면 그 경로의 파일에만 넣는다. 넣은 원본을, 넣지 못했으면 -1 을 돌려준다.
+   * talk 는 질문 · 앞 대화 · 답, words 는 답에서 코드를 뺀 것. 자바는 코드에 부르는 메서드 이름이 많아 words 만 본다.
    * 여러 파일에 같은 줄이 있으면 told 에 이름이 나온 파일에만 넣고, 어느 파일인지 모르면 넣지 않는다.
    */
-  private static int place(String block, String told, int last, Set<String> only, List<Source> sources, List<String> now, String talk, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+  private static int place(String block, String told, int last, Set<String> only, List<Source> sources, List<String> now, String talk, String words, Set<String> spots, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
     // 파일마다 하나(앞 답으로 고친 글이 먼저). 대화에 붙인 글은 path 가 없어 저마다 하나다.
     Map<String, Integer> fits = new LinkedHashMap<>();
-    Map<Integer, String> to = new HashMap<>();
+    Map<Integer, Put> to = new HashMap<>();
     for (int k = 0; k < now.size(); k++) {
       String key = sources.get(k).path() == null ? "#" + k : sources.get(k).path();
       if (fits.containsKey(key) || !only.isEmpty() && !only.contains(key)) continue;
-      AiEdits.Result r = AiEdits.piece(now.get(k), block);
-      String text = r.failed().isEmpty() ? r.text() : within(now.get(k), block, talk);
-      if (text == null) continue;
+      Put put = put(sources.get(k), now.get(k), block, told, sources.get(k).name().endsWith(".java") ? words : talk);
+      if (put == null) continue;
       fits.put(key, k);
-      to.put(k, text);
+      to.put(k, put);
     }
-    int k = only.size() == 1 && fits.size() == 1 ? fits.values().iterator().next() : choose(block, told, last, sources, List.copyOf(fits.values()));
+    int k = only.size() == 1 && fits.size() == 1 ? fits.values().iterator().next() : choose(block, told, last, sources, List.copyOf(fits.values()), to);
     if (k < 0) return -1;
-    String was = now.get(k);
-    if (to.get(k).equals(was)) return k;
-    now.set(k, to.get(k));
-    if (!MapperDoc.isMapperText(was) && sources.get(k).path() != null) touched(was, to.get(k), k, sources.get(k), units, outside);
+    spots.add(k + AT + to.get(k).unit);
+    settle(k, to.get(k).text, sources, now, units, outside);
     return k;
   }
 
-  private static int choose(String block, String told, int last, List<Source> sources, List<Integer> fits) {
+  private static void settle(int k, String to, List<Source> sources, List<String> now, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+    String was = now.get(k);
+    if (to.equals(was)) return;
+    now.set(k, to);
+    if (sources.get(k).path() != null) touched(was, to, k, sources.get(k), units, outside);
+  }
+
+  private static final String AT = "@";
+  /** 되풀이한 묶음의 줄이, 위에 적었지만 넣지 못한 곳에 있다. */
+  private static final int ELSEWHERE = -2;
+  /** 다른 곳에도 넣으라는 말. */
+  private static final Pattern ALSO = Pattern.compile("에도|(?<!(?:다음|아래|위|이)[와과]\\s{0,3})(?:마찬가지|똑같|동일|같은\\s)");
+
+  /**
+   * 되풀이한 묶음을 바로 위에 적은 다른 쿼리 · 메서드에 넣고 그 원본을 돌려준다. spots 는 이미 넣은 곳들.
+   * 다른 곳에도 넣으라는데 어디인지 모르거나 거기에 넣을 수 없으면 ELSEWHERE, 그냥 되풀이면 -1.
+   */
+  private static int repeat(String block, String told, List<Source> sources, List<String> now, Set<String> spots, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+    boolean missed = false;
+    for (int k = 0; k < now.size(); k++) {
+      String at = k + AT;
+      if (!backend(sources.get(k)) || spots.stream().noneMatch(x -> x.startsWith(at))) continue;
+      List<Unit> all = units(now.get(k));
+      List<Unit> near = near(all, told);
+      if (near.isEmpty() && (ALSO.matcher(lastLine(told)).find() || !named(all, lastLine(told), NAMED).isEmpty())) for (Unit u : all) missed |= !spots.contains(at + u.key) && AiEdits.find(now.get(k).substring(u.from, u.to), block)[0] != AiEdits.NONE;
+      near = near.stream().filter(u -> !spots.contains(at + u.key)).toList();
+      Put put = into(now.get(k), block, near);
+      missed |= put == null && !near.isEmpty();
+      if (put == null) continue;
+      spots.add(at + put.unit);
+      settle(k, put.text, sources, now, units, outside);
+      return k;
+    }
+    return missed ? ELSEWHERE : -1;
+  }
+
+  /** 자바나 매퍼인가. 이름을 적은 쿼리 · 메서드를 찾을 수 있다. */
+  private static boolean backend(Source s) { return s.name().endsWith(".java") || MapperDoc.isMapperText(s.text()); }
+
+  /** 쿼리나 메서드(java) 하나. maker 는 생성자. [from, to) 는 첫 줄의 처음부터 끝 줄의 줄바꿈까지. */
+  private record Unit(String name, String key, boolean java, boolean maker, int from, int to) {}
+
+  /** 묶음을 넣은 글. unit 은 넣은 쿼리 · 메서드의 key, named 는 묶음 바로 위에 적은 이름으로 찾은 것인가. */
+  private record Put(String text, String unit, boolean named) {}
+
+  /** 매퍼의 쿼리들이나 자바의 메서드들. */
+  private static List<Unit> units(String text) {
+    List<Unit> out = new ArrayList<>();
+    if (MapperDoc.isMapperText(text)) AnswerMerge.parts(MapperDoc.parse(text)).forEach((key, n) -> out.add(unit(text, n.attr("id"), key, false, false, n.start, n.end)));
+    else {
+      List<String> names = AiLinks.methods(text);
+      List<String> keys = keys(text, false);
+      List<int[]> at = AiLinks.units(text, false);
+      for (int u = 0; u < at.size(); u++) {
+        String name = names.get(u);
+        boolean maker = Character.isUpperCase(name.charAt(0)) && Pattern.compile("\\b(?:class|record|enum)\\s++" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find();
+        out.add(unit(text, name, keys.get(u), true, maker, at.get(u)[0], at.get(u)[1]));
+      }
+    }
+    return out;
+  }
+
+  private static Unit unit(String text, String name, String key, boolean java, boolean maker, int from, int to) { return new Unit(name, key, java, maker, text.lastIndexOf('\n', from) + 1, to < text.length() && text.charAt(to) == '\n' ? to + 1 : to); }
+
+  /** 묶음을 원본 하나에 넣은 글. 바로 위 줄에 적은 쿼리 · 메서드, 글 전체, 설명과 대화에 나온 쿼리 · 메서드의 차례로 본다. 한 곳을 고를 수 없으면 null. */
+  private static @Nullable Put put(Source s, String now, String block, String told, String talk) {
+    AiEdits.Result r = AiEdits.piece(now, block, s.path() == null || !script(s));
+    if (!backend(s)) return r.failed().isEmpty() ? new Put(r.text(), "", false) : null;
+    int[] at = AiEdits.find(now, block);
+    if (at[0] == AiEdits.NONE) return null;
+    List<Unit> all = units(now);
+    List<Unit> near = near(all, told);
+    Put in = into(now, block, near);
+    if (in != null) return in;
+    // 이름을 적은 쿼리 · 메서드에도 그 줄이 있는데 고를 수 없으면 다른 쿼리 · 메서드의 같은 줄에 넣지 않는다.
+    if (near.stream().noneMatch(u -> u.from <= at[0] && at[0] < u.to)) for (Unit u : near) if (AiEdits.find(now.substring(u.from, u.to), block)[0] != AiEdits.NONE) return null;
+    if (r.failed().isEmpty()) {
+      String unit = "";
+      for (Unit u : all) if (u.from <= at[0] && at[0] < u.to) unit = u.key;
+      return new Put(r.text(), unit, false);
+    }
+    all.removeIf(Unit::maker);
+    List<Unit> said = named(all, told, NAMED);
+    Put guess = into(now, block, said.isEmpty() ? named(all, talk, NAMED) : said);
+    return guess == null ? null : new Put(guess.text, guess.unit, false);
+  }
+
+  /** some 가운데 하나에만 들어가면 거기에 넣은 글. */
+  private static @Nullable Put into(String text, String block, List<Unit> some) {
+    Put found = null;
+    for (Unit u : some) {
+      AiEdits.Result r = AiEdits.piece(text.substring(u.from, u.to), block, true);
+      if (!r.failed().isEmpty() || r.applied() == 0) continue;
+      if (found != null) return null;
+      found = new Put(text.substring(0, u.from) + r.text() + text.substring(u.to), u.key, true);
+    }
+    return found;
+  }
+
+  /** told 의 마지막 줄에 적은 쿼리나 메서드 하나에 묶음을 넣은 글. 이름이 없거나 여럿이거나, 거기에 꼭 한 번 들어가지 않으면 null. */
+  static @Nullable String inside(String text, String block, String told) {
+    Put put = into(text, block, near(units(text), told));
+    return put == null ? null : put.text;
+  }
+
+  private static final Pattern FENCED = Pattern.compile("(?ms)^[ \\t]*+```.*?^[ \\t]*+```[ \\t]*+$");
+
+  /** 답에서 묶음과 코드 블록을 뺀 글. */
+  private static String prose(String said) {
+    StringBuilder b = new StringBuilder();
+    int from = 0;
+    for (int[] at : AiEdits.blocks(said)) {
+      b.append(said, from, at[0]);
+      from = at[1];
+    }
+    return FENCED.matcher(b.append(said.substring(from))).replaceAll("");
+  }
+
+  private static final Pattern FENCE_LINE = Pattern.compile("(?m)^[ \\t]*```.*$");
+  /** 무엇을 고치는지 말하지 않는 줄: 파일 이름이나 「변경 후」 만 있다. */
+  private static final Pattern PLAIN_LINE = Pattern.compile("(?:[\\w$./\\\\-]+\\.(?:java|xml)|변경|수정|기존|파일|코드|전|후|SEARCH|REPLACE|[\\s\\p{P}\\p{S}\\d]++)*+");
+
+  private static String lastLine(String told) {
+    String last = "";
+    for (String l : FENCE_LINE.matcher(told).replaceAll("").split("\n")) if (!l.isBlank()) last = l;
+    return last;
+  }
+
+  /** 바로 위 줄에 적은 쿼리나 메서드. 이름이 여럿이면 「selectCount 에도」 라고 한 것 하나이고, 그것도 없으면 비어 있다. 그 줄에 파일 이름뿐이면 위의 설명을 통틀어 하나만 적었을 때 그것이다. */
+  private static List<Unit> near(List<Unit> all, String told) {
+    String line = lastLine(told);
+    // 클래스 이름만 적은 것은 생성자를 말한 것이 아니다.
+    if (!line.contains("생성자")) all = all.stream().filter(u -> !u.maker).toList();
+    List<Unit> out = named(all, line, NAMED);
+    if (many(out)) out = named(all, line, NAMED_TOO);
+    else if (out.isEmpty() && COUNTS.matcher(line).find()) return all.stream().filter(u -> COUNT_ID.matcher(u.name).find()).toList();
+    else if (out.isEmpty() && PLAIN_LINE.matcher(line).matches()) out = named(all, told, NAMED);
+    return many(out) ? List.of() : out;
+  }
+
+  private static boolean many(List<Unit> some) { return some.stream().map(Unit::name).distinct().count() > 1; }
+
+  /** 「건수 쿼리에도」 처럼 id 없이 말한 건수 쿼리. */
+  private static final Pattern COUNTS = Pattern.compile("(?i)(?:건수|개수|카운트|(?<![\\w$])count)\\s*(?:조회\\s*)?(?:용\\s*)?(?:쿼리|SQL|쪽|에도)");
+  private static final Pattern COUNT_ID = Pattern.compile("(?i)cnt|count|tot");
+  /** 이름 뒤에 올 수 있는 글. 「OrderMapper.xml」 의 파일 이름, 「selectList 처럼」 의 본보기는 고칠 곳이 아니다. */
+  private static final Pattern NAMED = Pattern.compile("(?![\\w$]|\\.(?:java|xml)\\b|[`'\"」)(]*+\\s*+(?:처럼|[와과]\\s*+(?:같|동일|마찬가지|똑같)))");
+  private static final Pattern NAMED_TOO = Pattern.compile("[`'\"」)]*+\\s*+(?:쿼리|메서드)?\\s*+에도");
+
+  /** 글에 이름이 나온 쿼리 · 메서드들. after 는 이름 바로 뒤의 모양. */
+  private static List<Unit> named(List<Unit> all, String told, Pattern after) {
+    Map<String, Boolean> said = new HashMap<>();
+    List<Unit> out = new ArrayList<>();
+    for (Unit u : all) if (said.computeIfAbsent(u.name, n -> named(u, told, after))) out.add(u);
+    return out;
+  }
+
+  private static boolean named(Unit u, String told, Pattern after) {
+    for (int at = told.indexOf(u.name); at >= 0; at = told.indexOf(u.name, at + 1)) {
+      if (at > 0 && word(told.charAt(at - 1)) || !after.matcher(told).region(at + u.name.length(), told.length()).lookingAt()) continue;
+      int owner = at - 1;
+      while (u.java && owner > 0 && told.charAt(at - 1) == '.' && word(told.charAt(owner - 1))) owner--;
+      // 자바에서 「orderMapper.selectList」 는 다른 객체를 부르는 것이다. 「OrderServiceImpl.save」 는 이름이다.
+      if (owner < 0 || owner == at - 1 || !Character.isLowerCase(told.charAt(owner))) return true;
+    }
+    return false;
+  }
+
+  private static boolean word(char c) { return c == '_' || c == '$' || c < 128 && Character.isLetterOrDigit(c); }
+
+  private static final Pattern IMPL = Pattern.compile("구현|(?i:impl)");
+  /** 계층의 이름. 「orderMapper」 같은 변수와 「@Mapper」 는 아니다. */
+  private static final Pattern SERVICE = Pattern.compile("서비스|(?<![\\w$@])(?:[A-Z][\\w$]*)?(?i:service)(?:Impl)?(?![\\w$])");
+  private static final Pattern MAPPER = Pattern.compile("매퍼|(?<![\\w$@])(?:[A-Z][\\w$]*)?(?i:mapper|dao)(?![\\w$])");
+  private static final Pattern CONTROLLER = Pattern.compile("컨트롤러|(?<![\\w$@])(?:[A-Z][\\w$]*)?(?i:controller)(?![\\w$])");
+  /** 다른 계층을 부르는 코드라는 말. */
+  private static final Pattern CALLS = Pattern.compile("호출|주입|부르|부른");
+
+  /** 파일 이름 없이 적은 「서비스 인터페이스에」 같은 말이 가리키는 파일들. 그런 말이 없거나 여러 계층을 말했으면 null. */
+  private static @Nullable List<Integer> role(String told, List<Source> sources, List<Integer> fits) {
+    boolean service = SERVICE.matcher(told).find();
+    boolean mapper = MAPPER.matcher(told).find();
+    boolean controller = CONTROLLER.matcher(told).find();
+    if (CALLS.matcher(told).find() || (service ? 1 : 0) + (mapper ? 1 : 0) + (controller ? 1 : 0) != 1) return null;
+    boolean impl = IMPL.matcher(told).find();
+    List<Integer> out = new ArrayList<>();
+    for (int k : fits) {
+      String name = sources.get(k).name();
+      if (sources.get(k).path() != null && name.matches(mapper ? ".*(?:Mapper|DAO|Dao)\\.java|.*\\.xml" : controller ? ".*Controller\\.java" : impl ? ".*Impl\\.java" : ".*Service(?:Impl)?\\.java")) out.add(k);
+    }
+    if (service && !impl && out.size() > 1) out.removeIf(k -> sources.get(k).name().endsWith("Impl.java"));
+    return out;
+  }
+
+  private static int choose(String block, String told, int last, List<Source> sources, List<Integer> fits, Map<Integer, Put> to) {
     if (fits.isEmpty()) return -1;
     // 붙인 쿼리를 고쳐 달라는 질문이면 그것이 맨 앞에 있다.
     if (fits.get(0) == 0 && sources.get(0).path() == null && !sources.get(0).answer()) return 0;
@@ -261,6 +467,14 @@ public final class AnswerWhole {
         if (fits.contains(k) && named.add(sources.get(k).path())) found = k;
       }
       if (named.size() == 1) return found;
+    }
+    if (!other && fits.size() > 1 && fits.stream().allMatch(k -> sources.get(k).path() != null && !script(sources.get(k)))) {
+      List<Integer> by = fits.stream().filter(k -> to.get(k).named).toList();
+      if (by.size() == 1) return by.get(0);
+      List<Integer> role = role(lastLine(told), sources, fits);
+      if (role == null) role = role(told, sources, fits);
+      if (role != null && role.size() == 1) return role.get(0);
+      if (role != null && (last < 0 || role.stream().noneMatch(k -> sources.get(k).path().equals(sources.get(last).path())))) return -1;
     }
     if (!other && last >= 0) for (int k : fits) if (sources.get(k).path() != null && sources.get(k).path().equals(sources.get(last).path())) return k;
     List<Integer> files = new ArrayList<>();
@@ -284,45 +498,52 @@ public final class AnswerWhole {
     return m.matches() ? (int)m.group(1).lines().filter(l -> !l.isBlank()).count() : 0;
   }
 
-  /** 여러 쿼리에 같은 줄이 있을 때: talk 에 id 가 나온 쿼리 가운데 하나에만 들어가면 거기에 넣는다. */
-  private static @Nullable String within(String text, String block, String talk) {
-    String found = null;
-    for (MapperDoc.Node n : AnswerMerge.parts(MapperDoc.parse(text)).values()) {
-      if (!Pattern.compile("(?<![\\w$])" + Pattern.quote(n.attr("id")) + "(?![\\w$])").matcher(talk).find()) continue;
-      int start = text.lastIndexOf('\n', n.start) + 1;
-      AiEdits.Result r = AiEdits.piece(text.substring(start, n.end), block);
-      if (!r.failed().isEmpty() || r.applied() == 0) continue;
-      if (found != null) return null;
-      found = text.substring(0, start) + r.text() + text.substring(n.end);
-    }
-    return found;
-  }
-
   /** 자바 · 화면에서 방금 바뀐 자리의 메서드를 적어 둔다. 메서드 밖이면 그 줄들과 앞뒤 줄을 적는다. */
   private static void touched(String was, String to, int k, Source s, Map<Integer, Set<String>> units, Map<Integer, List<Piece>> outside) {
+    if (MapperDoc.isMapperText(was)) return;
     String[] a = was.split("\n", -1);
     String[] b = to.split("\n", -1);
     int head = 0;
     while (head < Math.min(a.length, b.length) && a[head].equals(b[head])) head++;
     int tail = 0;
     while (tail < Math.min(a.length, b.length) - head && a[a.length - 1 - tail].equals(b[b.length - 1 - tail])) tail++;
+    List<int[]> all = AiLinks.units(to, script(s));
+    // 앞뒤 메서드와 같은 줄(@Override · 닫는 괄호)로 시작하고 끝나는 새 메서드는 그 줄까지 옮겨 메서드 하나에 맞춘다.
+    if (!script(s) && head + tail == a.length && holder(all, to, b, head, tail) < 0) for (int up = 1; up <= head && b[head - up].equals(b[b.length - tail - up]); up++) {
+      if (holder(all, to, b, head - up, tail + up) < 0) continue;
+      head -= up;
+      tail += up;
+      break;
+    }
     int first = head;
     while (first < b.length - tail - 1 && b[first].isBlank()) first++;
     int offset = AiLinks.offset(to, Math.min(first, b.length - 1) + 1);
-    int last = AiLinks.offset(to, Math.max(first, b.length - tail - 1) + 1);
+    int end = Math.max(first, b.length - tail - 1);
+    while (!script(s) && end > first && b[end].isBlank()) end--;
+    int last = AiLinks.offset(to, end + 1);
     // 그리드 칼럼 · 상수처럼 메서드가 아닌 선언은 그 선언을 통째로 보인다.
     String variable = FrontCheck.variable(s.name(), to, offset, last, LONG_LINES);
     if (variable != null) {
       units.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(VARIABLE + variable);
       return;
     }
-    List<int[]> all = AiLinks.units(to, script(s));
     for (int u = 0; u < all.size(); u++) {
       if (all.get(u)[0] > offset || last >= all.get(u)[1]) continue;
-      units.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(keys(to).get(u));
+      units.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(keys(to, script(s)).get(u));
       return;
     }
     outside.computeIfAbsent(k, x -> new ArrayList<>()).add(new Piece(lines(b, head - AROUND, b.length - tail + AROUND), lines(a, head - AROUND, a.length - tail + AROUND), k));
+  }
+
+  /** 바뀐 줄 [head, 끝에서 tail 앞) 이 앞뒤 빈 줄을 빼고 다 든 메서드의 차례. 없으면 -1. */
+  private static int holder(List<int[]> all, String to, String[] b, int head, int tail) {
+    int end = b.length - tail - 1;
+    while (head < end && b[head].isBlank()) head++;
+    while (end > head && b[end].isBlank()) end--;
+    int from = AiLinks.offset(to, head + 1);
+    int last = AiLinks.offset(to, end + 1);
+    for (int u = 0; u < all.size(); u++) if (all.get(u)[0] <= from && last < all.get(u)[1]) return u;
+    return -1;
   }
 
   private static String lines(String[] all, int from, int to) {
@@ -339,20 +560,25 @@ public final class AnswerWhole {
     List<Piece> out = new ArrayList<>();
     Map<String, MapperDoc.Node> was = AnswerMerge.parts(MapperDoc.parse(s.text()));
     if (!was.isEmpty() || MapperDoc.isMapperText(s.text())) {
+      List<int[]> inside = new ArrayList<>();
       AnswerMerge.parts(MapperDoc.parse(to)).forEach((key, n) -> {
         MapperDoc.Node old = was.get(key);
-        String code = cut(to, n.start, n.end);
+        // 새 쿼리는 바로 위에 새로 쓴 주석까지.
+        int from = old == null ? noted(s.text(), to, n.start) : n.start;
+        inside.add(new int[]{from, n.end});
+        String code = cut(to, from, n.end);
         String before = old == null ? "" : cut(s.text(), old.start, old.end);
         if (!code.equals(before)) out.add(new Piece(code, before, k));
       });
+      if (s.path() != null) out.addAll(around(s.text(), to, was.values().stream().map(n -> new int[]{n.start, n.end}).toList(), inside, k));
       return out;
     }
     if (s.path() == null) {
       out.add(new Piece(to.stripTrailing(), s.text(), k));
       return out;
     }
-    List<String> names = keys(to);
-    List<String> had = keys(s.text());
+    List<String> names = keys(to, script(s));
+    List<String> had = keys(s.text(), script(s));
     List<int[]> all = AiLinks.units(to, script(s));
     List<int[]> old = AiLinks.units(s.text(), script(s));
     for (String key : units) {
@@ -365,6 +591,11 @@ public final class AnswerWhole {
       if (u < 0) continue;
       String code = cut(to, all.get(u)[0], all.get(u)[1]);
       int at = had.indexOf(key);
+      // 파라미터 타입을 바꾼 메서드: 이름이 같고 고친 글에는 없는 것이 하나일 때.
+      if (at < 0 && !script(s)) {
+        List<String> gone = had.stream().filter(h -> !names.contains(h) && h.startsWith(key.substring(0, key.indexOf('(') + 1))).toList();
+        if (gone.size() == 1) at = had.indexOf(gone.get(0));
+      }
       int[] o = at < 0 ? null : old.get(at);
       String before = o == null ? "" : cut(s.text(), o[0], o[1]);
       if (!code.equals(before)) out.add(new Piece(code, before, k));
@@ -372,17 +603,80 @@ public final class AnswerWhole {
     return out;
   }
 
+  /** at 의 바로 위에 붙은, was 에 없던 주석의 자리. 없으면 at. */
+  private static int noted(String was, String to, int at) {
+    String head = to.substring(0, at).stripTrailing();
+    int open = head.endsWith("-->") ? head.lastIndexOf("<!--") : -1;
+    return open < 0 || was.contains(head.substring(open)) ? at : open;
+  }
+
+  /** 매퍼에서 쿼리 밖(쿼리 위의 주석 · 다른 태그)이 바뀐 곳마다, 안 바뀐 앞뒤 줄과 함께. old · now 는 쿼리들의 자리. */
+  private static List<Piece> around(String was, String to, List<int[]> old, List<int[]> now, int k) {
+    String[] a = was.split("\n", -1);
+    String[] b = to.split("\n", -1);
+    boolean[] inA = covered(was, a.length, old);
+    boolean[] inB = covered(to, b.length, now);
+    List<Piece> out = new ArrayList<>();
+    List<Hunks.Change> changes = PlanRun.changes(was, to);
+    for (int i = 0; i < changes.size(); i++) {
+      Hunks.Change c = changes.get(i);
+      int[] x = bare(inA, c.fromA(), c.toA());
+      int[] y = bare(inB, c.fromB(), c.toB());
+      if (lines(a, x[0], x[1]).isBlank() && lines(b, y[0], y[1]).isBlank()) continue;
+      // 옆의 바뀐 줄은 저마다의 조각에 있다. 그 앞까지만 보인다.
+      int up = x[0] > c.fromA() || y[0] > c.fromB() ? 0 : Math.min(AROUND, c.fromA() - (i == 0 ? 0 : changes.get(i - 1).toA()));
+      int down = x[1] < c.toA() || y[1] < c.toB() ? 0 : Math.min(AROUND, (i + 1 == changes.size() ? a.length : changes.get(i + 1).fromA()) - c.toA());
+      out.add(new Piece(lines(b, y[0] - up, y[1] + down), lines(a, x[0] - up, x[1] + down), k));
+    }
+    return out;
+  }
+
+  /** 줄마다 at 의 자리에 드는가. at 은 앞에서부터의 차례다. */
+  private static boolean[] covered(String text, int size, List<int[]> at) {
+    boolean[] out = new boolean[size];
+    int line = 0;
+    int read = 0;
+    for (int[] one : at) {
+      for (; read < one[0]; read++) if (text.charAt(read) == '\n') line++;
+      out[line] = true;
+      for (; read < one[1]; read++) if (text.charAt(read) == '\n') out[++line] = true;
+    }
+    return out;
+  }
+
+  /** [from, to) 에서 쿼리 밖의 줄이 처음 이어진 곳. */
+  private static int[] bare(boolean[] in, int from, int to) {
+    while (from < to && in[from]) from++;
+    int end = from;
+    while (end < to && !in[end]) end++;
+    return new int[]{from, end};
+  }
+
   private static String statement(Source s, String text, String key) {
     int[] at = FrontCheck.statement(s.name(), text, key.substring(VARIABLE.length()));
     return at == null ? "" : cut(text, at[0], at[1]);
   }
 
-  /** 메서드 이름과 같은 이름 가운데 몇 번째인지. */
-  private static List<String> keys(String text) {
+  /** 메서드 이름과 같은 이름 가운데 몇 번째인지. 자바는 오버로드를 가리게 이름 뒤에 파라미터 타입을 붙인다. */
+  private static List<String> keys(String text, boolean script) {
     List<String> names = AiLinks.methods(text);
+    List<int[]> at = script ? List.of() : AiLinks.units(text, false);
     List<String> out = new ArrayList<>();
-    for (int k = 0; k < names.size(); k++) out.add(names.get(k) + "#" + Collections.frequency(names.subList(0, k), names.get(k)));
+    Map<String, Integer> count = new HashMap<>();
+    for (int k = 0; k < names.size(); k++) {
+      String key = names.get(k) + (script ? "" : types(text.substring(at.get(k)[0], at.get(k)[1]), names.get(k)));
+      out.add(key + "#" + (count.merge(key, 1, Integer::sum) - 1));
+    }
     return out;
+  }
+
+  private static final String PARAMS = "\\s*+(\\((?:[^()]++|\\((?:[^()]++|\\([^()]*+\\))*+\\))*+\\))\\s*+(?:throws[^{;]*+)?\\{";
+
+  /** 「(String,List<Long>)」 처럼 파라미터의 타입만. */
+  private static String types(String method, String name) {
+    Matcher m = Pattern.compile("(?<![\\w$.])" + Pattern.quote(name) + PARAMS).matcher(method);
+    if (!m.find()) return "()";
+    return m.group(1).replaceAll("@[\\w.]++(?:\\s*+\\((?:[^()]|\\([^()]*+\\))*+\\))?|\\bfinal\\b", " ").replaceAll("\\s++[\\w$]++\\s*+(?=[,)])", "").replaceAll("\\s++", "");
   }
 
   private static boolean script(Source s) { return !s.name().endsWith(".java") && !s.name().endsWith(".xml"); }
@@ -396,7 +690,7 @@ public final class AnswerWhole {
 
   private static String label(Source s, Piece p) {
     List<String> names = AiLinks.methods(p.code());
-    Matcher id = Pattern.compile("^<\\w+[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"").matcher(p.code());
+    Matcher id = Pattern.compile("^(?:<!--(?:[^-]|-(?!->))*+-->\\s*+)?<\\w+[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"").matcher(p.code());
     String name = id.find() ? id.group(1) : names.isEmpty() ? "" : names.get(0);
     if (s.path() == null) return name.isEmpty() ? "" : "\n`" + name + "`";
     // index.js 만으로는 어느 폴더의 것인지 모른다.
@@ -476,6 +770,18 @@ public final class AnswerWhole {
     return out;
   }
 
+  /** 묶음의 SEARCH 줄이 많이 든 자바 · 매퍼부터. 화면 파일의 차례는 그대로다. */
+  private static List<Source> likely(String block, List<Source> sources) {
+    Matcher m = PARTS.matcher(block.strip());
+    Set<String> want = new LinkedHashSet<>();
+    if (m.matches()) for (String l : m.group(1).split("\n")) if (!l.isBlank()) want.add(l.strip());
+    Map<Source, Long> count = new HashMap<>();
+    for (Source s : sources) count.put(s, script(s) ? 0 : s.text().lines().map(String::strip).filter(want::contains).distinct().count());
+    List<Source> out = new ArrayList<>(sources);
+    out.sort(Comparator.comparingLong((Source s) -> -count.get(s)));
+    return out;
+  }
+
   /** 견준 것을 짚어 한 번 더 묻는 글. */
   public static String again(Result r, List<Source> sources) {
     StringBuilder b = new StringBuilder("[Moa 확인] 위 답을 원본과 비교했다.\n");
@@ -483,7 +789,7 @@ public final class AnswerWhole {
       b.append("아래 묶음은 원본에서 자리를 찾지 못했거나 여러 곳이다. 묶음 바로 앞에 고치는 파일 이름과 쿼리 id 를 적고, SEARCH 에는 원본에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다.\n");
       for (String f : r.failed()) {
         b.append(f.strip()).append("\n---\n");
-        for (Source s : sources) {
+        for (Source s : likely(f, sources)) {
           String near = AiEdits.nearest(s.text(), f.replaceFirst("(?s)^\\s*<{5,}[^\\n]*\\n", ""));
           if (near.isEmpty()) continue;
           b.append(s.name()).append(" 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near).append("---\n");

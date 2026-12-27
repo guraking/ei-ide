@@ -3,7 +3,10 @@ package ei.db.mybatis;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiMethod;
+import ei.db.ai.AiMarkdown;
+import ei.db.front.AiEdits;
 import ei.db.front.FieldNames;
 import ei.db.front.FrontCheck;
 import ei.db.front.FrontFlow;
@@ -22,7 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** AI 가 고친 화면 파일을 프로젝트의 다른 파일 · 부르는 API 의 DTO 와 견준다. 화면 스레드에서 부르지 않는다. */
+/** AI 가 고친 화면 파일을 프로젝트의 다른 파일 · 부르는 API 의 DTO 와, 매퍼 XML · 인터페이스 · DTO 는 서로 견준다. 화면 스레드에서 부르지 않는다. */
 public final class AnswerLinks {
   private AnswerLinks() {}
 
@@ -70,6 +73,40 @@ public final class AnswerLinks {
     }
     catch (RuntimeException e) {
       LOG.warn("고친 화면을 다른 파일과 견주지 못했습니다", e);
+      return Map.of();
+    }
+  }
+
+  /**
+   * 매퍼 XML · 매퍼 인터페이스 · DTO 를 {@link MapperLinks} 로 서로 견준다. 색인이 끝나기를 기다린다. before 와 after 는 고친 파일의 경로 → 글(새 파일은 before 에 없다).
+   * answer 의 코드 블록에 통째로 쓴 쿼리는 「교체」 로 들어갈 매퍼에 넣어 본다. open 은 보고 있는 파일. 결과는 경로 → 새로 어긋난 것들. 견주지 못하면 빈 것.
+   */
+  public static Map<String, List<String>> mappers(Project project, Map<String, String> before, Map<String, String> after, String answer, @Nullable VirtualFile open) {
+    List<AiMarkdown.Block> codes = new ArrayList<>();
+    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !AiEdits.marked(b.text()) && after.values().stream().noneMatch(t -> t.strip().equals(b.text().strip()))) codes.add(b);
+    if (codes.isEmpty() && after.keySet().stream().noneMatch(p -> p.endsWith(".java") || p.endsWith(".xml"))) return Map.of();
+    try {
+      return CodeFlow.read(project, () -> {
+        Map<String, String> was = new LinkedHashMap<>(before);
+        Map<String, String> now = new LinkedHashMap<>(after);
+        StringBuilder loose = new StringBuilder();
+        for (AiMarkdown.Block b : codes) {
+          VirtualFile f = b.text().stripLeading().startsWith("<") && AnswerMerge.applicable(b.lang(), b.text()) ? MapperFiles.of(project, b.text(), open) : null;
+          if (f == null) {
+            loose.append(b.text()).append('\n');
+            continue;
+          }
+          was.putIfAbsent(f.getPath(), MapperFiles.text(f));
+          now.put(f.getPath(), AnswerMerge.merge(now.getOrDefault(f.getPath(), was.get(f.getPath())), b.text()).text());
+        }
+        return MapperLinks.problems(project, was, now, loose.toString());
+      });
+    }
+    catch (ProcessCanceledException e) {
+      throw e;
+    }
+    catch (RuntimeException e) {
+      LOG.warn("고친 매퍼 · DTO 를 서로 견주지 못했습니다", e);
       return Map.of();
     }
   }

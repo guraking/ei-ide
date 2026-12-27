@@ -153,6 +153,13 @@ public final class AnswerKeepCheck {
     // JSX 의 태그 사이에서는 // 가 글자로 나온다.
     eq(AnswerKeep.of("a.jsx", "const A = () => (\n  <b>\n    a\n  </b>\n)\n", "const A = () => (\n  <b>\n    b\n  </b>\n)\n") == null, true);
     eq(AnswerKeep.can("a.json"), false);
+    // 자바의 문자열에 든 태그는 구역이 아니다. 화면 파일의 스크립트에서는 구역이 끝날 수 있다.
+    String alert = "class A {\n    void a() {\n        out.println(\"<script>alert(1);</script>\");\n    }\n}\n";
+    eq(AnswerKeep.of("A.java", alert, alert.replace("(1)", "(2)")), "class A {\n    // void a() {\n    //     out.println(\"<script>alert(1);</script>\");\n    // }\n    void a() {\n        out.println(\"<script>alert(2);</script>\");\n    }\n}\n");
+    eq(AnswerKeep.of("a.js", "const a = '<script>1'\n", "const a = '<script>2'\n") == null, true);
+    // 문자열 안의 빈칸만 달라도 바뀐 코드다.
+    eq(AnswerKeep.of("A.java", "class A {\n    String a = \"저장 됨\";\n}\n", "class A {\n    String a = \"저장됨\";\n}\n"), "class A {\n    // String a = \"저장 됨\";\n    String a = \"저장됨\";\n}\n");
+    eq(AnswerKeep.of("A.java", "class A {\n  String a = \"저장 됨\";\n}\n", "class A {\n    String a = \"저장 됨\";\n}\n"), "class A {\n    String a = \"저장 됨\";\n}\n");
     // 들여쓰기만 다른 줄은 남기지 않는다.
     eq(AnswerKeep.of("a.ts", "const a = 1\n", "  const a = 1\n"), "  const a = 1\n");
     System.out.println("AnswerKeepCheck 통과");

@@ -2,9 +2,11 @@ package ei.db.ai;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -89,12 +91,16 @@ public final class AiNames {
   /** 매퍼의 쿼리들이 쓰다가 고친 뒤 안 쓰는 칼럼 · 별칭(「쿼리id: 이름」)과, 없어진 쿼리의 id. 다른 조각으로 옮긴 것은 뺀다. */
   public static List<String> dropped(String before, String after) {
     List<String> out = new ArrayList<>();
+    if (before.equals(after)) return out;
+    Map<String, String> left = new HashMap<>();
+    Matcher m = STATEMENT.matcher(after);
+    while (m.find()) left.put(m.group(2), m.group());
+    Map<String, Integer> had = counts(before);
+    Map<String, Integer> has = counts(after);
     Matcher was = STATEMENT.matcher(before);
     while (was.find()) {
       String id = was.group(2);
-      String now = null;
-      Matcher m = STATEMENT.matcher(after);
-      while (m.find()) if (m.group(2).equals(id)) now = m.group();
+      String now = left.get(id);
       if (now == null) {
         out.add(id);
         continue;
@@ -103,19 +109,27 @@ public final class AiNames {
       Set<String> names = new LinkedHashSet<>();
       Matcher u = USED.matcher(TAG.matcher(was.group()).replaceAll(" "));
       while (u.find()) names.add(u.group(1) != null ? u.group(1) : u.group(2) != null ? u.group(2) : u.group());
+      Map<String, Integer> kept = counts(now);
       for (String n : names) {
-        Pattern p = word(n);
-        if (!p.matcher(now).find() && count(p, after) < count(p, before)) out.add(id + ": " + n);
+        String name = n.toUpperCase(Locale.ROOT);
+        if (!kept.containsKey(name) && has.getOrDefault(name, 0) < had.getOrDefault(name, 0)) out.add(id + ": " + n);
       }
     }
     return out;
   }
 
-  private static int count(Pattern p, String text) {
-    int n = 0;
-    Matcher m = p.matcher(text);
-    while (m.find()) n++;
-    return n;
+  private static final Pattern WORD = Pattern.compile("(?:(?i:GET|SET|IS)(?=[\\w$]))?+([\\w$]*+)");
+
+  /** 낱말(대문자)마다 나온 수. get · set 을 붙인 꼴은 붙인 이름과 뗀 이름으로 다 센다. */
+  private static Map<String, Integer> counts(String text) {
+    Map<String, Integer> out = new HashMap<>();
+    Matcher m = WORD.matcher(text);
+    while (m.find()) {
+      if (m.group().isEmpty()) continue;
+      out.merge(m.group().toUpperCase(Locale.ROOT), 1, Integer::sum);
+      if (m.start(1) > m.start()) out.merge(m.group(1).toUpperCase(Locale.ROOT), 1, Integer::sum);
+    }
+    return out;
   }
 
   private static final Pattern IS_FIELD = Pattern.compile("(?m)^\\s*(?:private|protected|public)\\s+boolean\\s+(is([A-Z])(\\w*))\\s*[;=]");

@@ -137,6 +137,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1914,12 +1915,24 @@ public final class AiChatWindow extends JPanel implements Disposable {
       k.msgs().add(AiChat.Message.user(fix));
       Reply second = reply(k);
       AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk);
+      String text = second.text();
+      // 틀린 것만 다시 쓴 답이면 앞 답에서 넣은 묶음과 새 파일도 같이 넣는다.
+      String both = better == null ? text : together(k, r, first.text(), text, from);
+      if (!both.equals(text)) {
+        AnswerWhole.Result joined = compared(k, both, from, question, talk);
+        boolean drops = false;
+        for (int n = 0; n < r.after().size(); n++) drops |= r.after().get(n) != null && better.after().get(n) == null;
+        if (joined.problems() <= better.problems() || drops && joined.problems() < r.problems()) {
+          better = joined;
+          text = both;
+        }
+      }
       boolean code = better != null && !better.pieces().isEmpty();
       if (better != null) for (AiMarkdown.Block b : AiMarkdown.parse(second.text())) code |= b.code();
       if (code && better.problems() < r.problems()) {
         r = better;
         reply = second;
-        said = second.text();
+        said = text;
       }
       // 이어지는 질문은 고른 답만 보고 답한다.
       k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
@@ -1964,6 +1977,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
     if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
     return new Fixed(reply, shown, String.join("\n", left), made, all);
+  }
+
+  /** second 가 다시 쓰지 않은, first 에서 자리를 찾은 묶음과 새 파일을 더한 답. r 은 first 를 넣어 본 것이고, 화면 파일만 고쳤으면 second 그대로. */
+  private String together(Talk k, AnswerWhole.Result r, String first, String second, Originals from) throws IOException, InterruptedException {
+    Collection<AnswerApply.Made> made = created(k, first, from).values();
+    if (made.stream().allMatch(m -> ei.db.front.FrontCheck.reads(m.path())) && r.pieces().stream().allMatch(p -> p.source() < 0 || ei.db.front.FrontCheck.reads(from.sources().get(p.source()).name()))) return second;
+    String both = AiEdits.together(first, second, r.failed());
+    Set<String> has = new HashSet<>();
+    for (AnswerApply.Made m : created(k, both, from).values()) has.add(m.path());
+    StringBuilder out = new StringBuilder(both);
+    for (AnswerApply.Made m : made) if (has.add(m.path())) out.append("\n\n새 파일: ").append(SourceFinder.path(project, m.path())).append("\n```").append(m.path().substring(m.path().lastIndexOf('.') + 1)).append('\n').append(m.code().stripTrailing()).append("\n```\n");
+    return out.toString();
   }
 
   /** 답에서 새로 만들 파일들(코드 → 파일). */
@@ -2014,6 +2039,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (b.code() && !b.lang().isEmpty() && !ei.db.front.FrontCheck.reads("a." + AiMarkdown.extension(b.lang()))) written.add(b.text());
     Map<String, List<String>> links = mine.isEmpty() ? Map.of() : watched(() -> AnswerLinks.of(project, after, mine.keySet(), written, talk, Map.of()));
     for (Map.Entry<String, List<String>> e : links.entrySet()) {
+      for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
+    }
+    Map<String, String> before = new LinkedHashMap<>();
+    for (AnswerWhole.Source s : from.sources()) if (after.containsKey(s.path())) before.putIfAbsent(s.path(), s.text());
+    for (Map.Entry<String, List<String>> e : watched(() -> AnswerLinks.mappers(project, before, after, answer, k.current())).entrySet()) {
       for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }
     // 지우라고 한 것은 빠진 것이 아니다.

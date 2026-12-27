@@ -39,7 +39,9 @@ public final class FrontLinks {
   private static final String NO_CLASS = "CSS 와 다른 화면 어디에도 없는 class: ";
   /** 이 화면이 부르는 API 의 DTO 와 견준 것({@link FieldNames}). */
   public static final String NO_FIELD = "부르는 API 의 DTO 에 없는 필드(쓴 이름 → 비슷한 DTO 필드): ";
-  private static final List<String> HEADS = List.of(NO_FILE, NO_EXPORT, NO_COMPONENT, NO_PROP, NO_EMIT, NO_FUNCTION);
+  /** 뒤의 것들은 매퍼 XML · 인터페이스 · DTO 끼리 견준 것(MapperLinks)의 머리글이다. */
+  private static final List<String> HEADS = List.of(NO_FILE, NO_EXPORT, NO_COMPONENT, NO_PROP, NO_EMIT, NO_FUNCTION,
+                                                    "매퍼 인터페이스에 없는 쿼리 id: ", "매퍼 XML 에 없는 쿼리 id: ", "파라미터 타입에 없는 이름: ", "결과 DTO 에 없는 칼럼 · 필드: ", "인터페이스에 없는데 @Override 한 메서드: ");
 
   /** 알리기만 할 것인가: 스크립트가 찾는 자리 표시로 일부러 붙인 class 일 수 있다. */
   public static boolean soft(String line) { return line.contains(NO_CLASS); }

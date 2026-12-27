@@ -99,6 +99,7 @@ public final class FixFileCheck {
     AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");
     eq(r.text().equals(half.text()) && r.applied() == 0 && r.failed().size() == 1, true);
     omitted();
+    edits();
     System.out.println("FixFileCheck 통과");
   }
 
@@ -123,5 +124,54 @@ public final class FixFileCheck {
 
   private static void eq(Object now, Object want) {
     if (!now.equals(want)) throw new AssertionError(now + " ≠ " + want);
+  }
+
+  private static String change(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
+
+  /** 다시 물은 답에 앞 답의 묶음 더하기, 조각을 넣을 때의 들여쓰기. */
+  private static void edits() {
+    String text = "package a;\n\nimport java.util.List;\n\nclass A {\n  private B b;\n\n  int save() {\n    return b.save();\n  }\n\n  int close() {\n    return b.close();\n  }\n}\n";
+    String add = change("import java.util.List;", "import java.util.List;\nimport java.util.Map;");
+    String field = change("  private B b;", "  private B b;\n  private C c;");
+    String bad = change("    return b.save(1);", "    c.log();\n    return b.save();");
+    String good = change("    return b.save();", "    c.log();\n    return b.save();");
+    String first = add + field + bad;
+    AiEdits.Result e = AiEdits.apply(text, first);
+    eq(e.failed().size(), 1);
+    // 못 넣은 묶음만 다시 쓴 답이면 앞의 묶음이 남는다.
+    String both = AiEdits.together(first, good, e.failed());
+    eq(AiEdits.apply(text, both), new AiEdits.Result(text.replace("List;\n", "List;\nimport java.util.Map;\n").replace("b;\n", "b;\n  private C c;\n").replace("    return b.save", "    c.log();\n    return b.save"), 3, List.of()));
+    // 묶음을 통째로 적은 failed 도 같다.
+    eq(AiEdits.together(first, good, List.of(bad)), both);
+    // 못 넣은 것을 빠뜨린 답이면 그 묶음을 버리지 않는다. 다르게 고쳐 쓴 것은 고친 것이다.
+    eq(AiEdits.apply(text, AiEdits.together(first, field, e.failed())).failed().size(), 1);
+    eq(AiEdits.apply(text, AiEdits.together(first, change("    return b.close();", "    c.end();\n    return b.close();"), e.failed())).failed().size(), 0);
+    // 모두 다시 쓴 답이나 묶음이 없는 답은 그대로다.
+    eq(AiEdits.together(first, add + field + good, e.failed()), add + field + good);
+    eq(AiEdits.together(first, "그대로", e.failed()), "그대로");
+    // 다시 쓴 묶음은 두 번 넣지 않는다. 같은 줄에 다르게 더한 것도 다시 쓴 것이다.
+    eq(AiEdits.apply(text, AiEdits.together(first, change("  private B b;", "  private B b;\n  private final C c;") + good, e.failed())).text().contains("private C c;"), false);
+    eq(AiEdits.apply(text, AiEdits.together(first, change("import java.util.List;", "import java.util.List;\nimport java.util.Map;") + good, e.failed())).applied(), 3);
+    // 두 쿼리에 같은 줄을 더하다 하나만 못 넣었으면, 그것만 다시 쓴 답이 앞의 것을 지우지 않는다. 설명은 묶음 앞에 남는다.
+    String cond = "   AND A.USE_YN = 'Y'";
+    String list = change(" WHERE A.NO = 1", " WHERE A.NO = 1\n" + cond);
+    String count = change(" WHERE A.NO = 2", " WHERE A.NO = 2\n" + cond);
+    String again = AiEdits.together("`selectList`\n```xml\n" + list + "```\n`selectCount`\n" + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), "`selectCount`\n" + count, List.of(" WHERE A.X = 2\n"));
+    eq(again.contains("`selectList`\n" + list) && again.endsWith("`selectCount`\n" + count), true);
+    eq(again.contains("A.X = 2"), false);
+    eq(AiEdits.together(list + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), count, List.of(" WHERE A.X = 2\n")).contains("A.NO = 1"), true);
+
+    // 첫 줄이 더 깊은 조각도 뒤의 줄이 밀리지 않는다. 자바 · 매퍼가 아니면 앞의 규칙 그대로다.
+    String java = "package a;\n\n/**\n * A\n */\n@X(\"a\")\nclass A {\n  int a;\n}\n";
+    eq(AiEdits.put(java, " * A\n */\n@X(\"a\")\nclass A {", " * A\n */\n@X(\"b\")\nclass A {"), java.replace("\"a\"", "\"b\""));
+    eq(AiEdits.put(java.replace("class A", "    class A"), "  int a;\n}", "  long a;\n}"), java.replace("class A", "    class A").replace("int a", "long a"));
+    // 문자열 안만 다른 조각은 같은 것이 아니고, 빈 줄만 다른 조각도 같은 것이 아니다.
+    eq(AiEdits.put(java, "@X(\"a \")", "@X(\"a \")") == null, true);
+    eq(AiEdits.put(java, "@X(\"a\")\n\nclass A {", "x") == null, true);
+    // 탭으로 들여쓴 소스에 빈칸으로 적은 답: 안 바꾼 줄은 그대로, 새 줄은 탭으로.
+    String tab = "package a;\nclass A {\n\tvoid a() {\n\t\tb();\n\t}\n}\n";
+    eq(AiEdits.apply(tab, change("    void a() {\n        b();\n    }", "    void a() {\n        if (c) {\n            b();\n        }\n    }")).text(), tab.replace("\t\tb();\n", "\t\tif (c) {\n\t\t\tb();\n\t\t}\n"));
+    // SEARCH 의 첫 줄보다 덜 들여쓴 새 줄.
+    eq(AiEdits.apply(tab, change("  b();", "if (c)\n  b();")).text(), tab.replace("\t\tb();\n", "\tif (c)\n\t\tb();\n"));
   }
 }

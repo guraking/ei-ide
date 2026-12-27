@@ -66,7 +66,7 @@ final class AnswerKeep {
         if (p.at < 0) break;
         line = line(after, p.at);
         if (line != from) continue;
-        note = comment(p.style, lines);
+        note = comment(p.style, lines, ext(name).equals("java"));
         if (note == null) return null;
       }
       // 주석 안에서 바뀐 것은 남기지 않는다.
@@ -107,7 +107,7 @@ final class AnswerKeep {
         r = new int[]{Math.min(r[0], u[0]), Math.max(r[1], u[1])};
         unit = true;
       }
-      if (!unit && bare(old, r).equals(bare(after.split("\n", -1), new int[]{c.fromB(), c.toB()}))) continue;
+      if (!unit && bare(ext, old, r).equals(bare(ext, after.split("\n", -1), new int[]{c.fromB(), c.toB()}))) continue;
       int[] last = out.isEmpty() ? null : out.get(out.size() - 1);
       if (last != null && r[0] < last[1]) last[1] = Math.max(last[1], r[1]);
       else out.add(r);
@@ -115,7 +115,10 @@ final class AnswerKeep {
     return out;
   }
 
-  private static String bare(String[] lines, int[] r) { return String.join("", List.of(lines).subList(r[0], r[1])).replaceAll("\\s", ""); }
+  private static String bare(String ext, String[] lines, int[] r) {
+    String text = String.join("\n", List.of(lines).subList(r[0], r[1]));
+    return ext.equals("java") ? AnswerMerge.bare(text) : text.replaceAll("\\s", "");
+  }
 
   /** 고치기 전의 줄 line 이 고친 글에서는 몇째 줄인지. */
   private static int shifted(int line, List<Hunks.Change> changes) {
@@ -169,9 +172,9 @@ final class AnswerKeep {
     return depth > 0;
   }
 
-  /** 줄들을 주석으로. 끝에 줄바꿈이 붙는다. 스크립트 구역을 넘는 줄이면 null. */
-  private static @Nullable String comment(Style style, List<String> lines) {
-    if (SECTION_EDGE.matcher(String.join("\n", lines)).find() && style != Style.XML && style != Style.JSP) return null;
+  /** 줄들을 주석으로. 끝에 줄바꿈이 붙는다. 스크립트 구역을 넘는 줄이면 null. 자바에는 구역이 없다. */
+  private static @Nullable String comment(Style style, List<String> lines, boolean java) {
+    if (!java && SECTION_EDGE.matcher(String.join("\n", lines)).find() && style != Style.XML && style != Style.JSP) return null;
     StringBuilder b = new StringBuilder();
     if (style == Style.SLASHES || style == Style.DASHES) {
       int indent = Integer.MAX_VALUE;

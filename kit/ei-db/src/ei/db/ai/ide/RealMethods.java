@@ -19,7 +19,9 @@ import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
+import com.intellij.psi.PsiImplicitClass;
 import com.intellij.psi.PsiImportList;
+import com.intellij.psi.PsiImportStatement;
 import com.intellij.psi.PsiJavaCodeReferenceElement;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
@@ -46,6 +48,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -83,6 +86,14 @@ public final class RealMethods {
   private static final Pattern NAME = Pattern.compile("(?<![\\w$])[A-Za-z_$][\\w$]{2,}");
   private static final Pattern HELPER = Pattern.compile(".*(?:Utils?|Helper|Builder|Provider|Sender|Producer|Publisher)");
   private static final Pattern DECLARES_TYPE = Pattern.compile("(?m)^\\s*(?:(?:@[\\w.]+(?:\\([^)\\n]*\\))?|public|protected|private|abstract|final|static|sealed|non-sealed)\\s+)*(?:class|interface|enum|record)\\s+\\w+");
+  /** 답에 적힌 이름만으로 import 를 찾아 주는, 업무 코드가 쓰는 라이브러리. */
+  private static final Pattern EVERYDAY = Pattern.compile("(?:java\\.(?:io|math|net|nio|sql|text|time|util)|(?:javax|jakarta)\\.(?:annotation|persistence|servlet|transaction|validation)|org\\.(?:slf4j|mybatis\\.spring|apache\\.(?:commons|ibatis)|springframework\\.(?:beans|boot|cache|context|core|data|format|http|jdbc|scheduling|security|stereotype|transaction|ui|util|validation|web))|lombok|com\\.fasterxml\\.jackson)\\..*");
+  /** import 를 적지 않아도 보이는 것. 답을 감쌀 때 java.util 은 통째로 import 한다. */
+  private static final Pattern SEEN = Pattern.compile("java\\.(?:lang|util)\\.\\w+");
+  /** 같은 이름의 어노테이션이 여럿이면 먼저 보는 것: @Param 은 MyBatis, @Transactional 은 스프링의 것. */
+  private static final List<String> ANNOTATIONS_FIRST = List.of("org.apache.ibatis.", "org.springframework.");
+  /** 메서드만 준 조각의 위에 적은 package · import. */
+  private static final Pattern IMPORT = Pattern.compile("(?m)^[ \\t]*(?:(import)\\s[\\w\\s.*]+|package\\s[\\w\\s.]+);[ \\t]*\\n?");
   private static final Pattern XML_ID = Pattern.compile("<(?:select|insert|update|delete)\\b[^>]*?\\bid\\s*=\\s*[\"'](\\w+)");
   /** 대화에 보내는 글 길이(글자): 클래스 하나 · 모두 · 사용 예 하나. 노트북에서 읽는 시간이 이 길이에 비례한다. */
   private static final int CLASS_LIMIT = 2_000;
@@ -189,6 +200,33 @@ public final class RealMethods {
     Map<String, PsiClass> out = new LinkedHashMap<>();
     for (PsiClass c : all) if (c.getQualifiedName() != null && !KNOWN.matcher(c.getQualifiedName()).matches()) out.putIfAbsent(c.getQualifiedName(), c);
     return out.size() > SAME_NAME ? List.of() : List.copyOf(out.values());
+  }
+
+  /** 답이 import 없이 쓴 이름의 클래스: 프로젝트 · 라이브러리에 하나뿐인 것, 없으면 업무 코드가 쓰는 라이브러리의 것. 어느 것인지 모르면 null. */
+  private static @Nullable PsiClass toImport(Project project, String name, String code) {
+    boolean annotation = Pattern.compile("@" + Pattern.quote(name) + "(?![\\w$])").matcher(code).find();
+    Map<String, PsiClass> own = new LinkedHashMap<>();
+    Map<String, PsiClass> known = new LinkedHashMap<>();
+    boolean seen = false;
+    for (PsiClass c : PsiShortNamesCache.getInstance(project).getClassesByName(name, GlobalSearchScope.allScope(project))) {
+      String q = c.getQualifiedName();
+      if (q == null) continue;
+      if (!KNOWN.matcher(q).matches()) own.putIfAbsent(q, c);
+      else if (SEEN.matcher(q).matches()) seen = true;
+      else if (EVERYDAY.matcher(q).matches() && c.getContainingClass() == null && c.hasModifierProperty(PsiModifier.PUBLIC) && c.isAnnotationType() == annotation) known.putIfAbsent(q, c);
+    }
+    if (!own.isEmpty()) {
+      PsiClass one = own.values().iterator().next();
+      return own.size() == 1 && one.getContainingClass() == null ? one : null;
+    }
+    if (seen) return null;
+    if (known.size() == 1) return known.values().iterator().next();
+    for (String first : annotation ? ANNOTATIONS_FIRST : List.of("java.")) {
+      List<PsiClass> some = new ArrayList<>();
+      for (Map.Entry<String, PsiClass> e : known.entrySet()) if (e.getKey().startsWith(first)) some.add(e.getValue());
+      if (some.size() == 1) return some.get(0);
+    }
+    return null;
   }
 
   private static @Nullable PsiJavaFile java(Project project, @Nullable VirtualFile f) {
@@ -401,19 +439,26 @@ public final class RealMethods {
     Matcher m = TYPE_NAME.matcher(code);
     while (m.find()) names.add(m.group());
     for (String n : names) {
-      List<PsiClass> found = classes(project, n);
-      if (found.size() == 1 && found.get(0).getContainingClass() == null && head.indexOf("." + n + ";") < 0 && !code.contains("." + n + ";")) head.append("import ").append(found.get(0).getQualifiedName()).append(";\n");
+      if (head.indexOf("." + n + ";") >= 0 || code.contains("." + n + ";")) continue;
+      PsiClass found = toImport(project, n, code);
+      if (found != null) head.append("import ").append(found.getQualifiedName()).append(";\n");
     }
     StringBuilder fields = new StringBuilder();
     if (context != null && context.getClasses().length > 0) for (PsiField f : context.getClasses()[0].getFields()) if (f.getContainingFile() == context && f.isPhysical()) fields.append(f.getText()).append('\n');
     boolean type = DECLARES_TYPE.matcher(code).find();
-    List<String> shapes = type
-        ? List.of(code.contains("import ") || code.stripLeading().startsWith("package ") ? withImports(code, head.toString()) : head + code)
-        : List.of(head + "class " + SNIPPET + " {\n" + fields + code + "\n}", head + "class " + SNIPPET + " {\n" + fields + "void answer__() {\n" + code + "\n}\n}");
+    String whole = !type ? "" : code.contains("import ") || code.stripLeading().startsWith("package ") ? withImports(code, head.toString()) : head + code;
+    Matcher i = IMPORT.matcher(code);
+    while (i.find()) if (i.group(1) != null) head.append(i.group().strip()).append('\n');
+    code = i.replaceAll("");
+    String open = head + "class " + SNIPPET + " {\n" + fields;
+    List<String> shapes = List.of(type ? whole : open + code + "\n}", type ? open + code + "\n}" : open + "void answer__() {\n" + code + "\n}\n}");
     PsiJavaFile best = null;
     int errors = Integer.MAX_VALUE;
     for (String s : shapes) {
+      if (type && errors == 0) break;
       PsiJavaFile f = file(project, s);
+      // 클래스와 클래스 없는 메서드를 섞어 적은 답은 통째로 감싼다.
+      if (type && s.equals(whole) && Arrays.stream(f.getClasses()).anyMatch(c -> c instanceof PsiImplicitClass)) continue;
       int n = PsiTreeUtil.findChildrenOfType(f, PsiErrorElement.class).size();
       if (n >= errors) continue;
       best = f;
@@ -443,7 +488,7 @@ public final class RealMethods {
       if (on == null || on instanceof PsiSuperExpression || name == null || ref.multiResolve(true).length > 0) continue;
       PsiElement target = on instanceof PsiReferenceExpression r ? r.resolve() : null;
       if (target == null && on instanceof PsiReferenceExpression r && !r.isQualified() && TYPE_NAME.matcher(r.getText()).matches()) {
-        if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call)));
+        if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0 && !unread(project, file, r.getText())) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call)));
         continue;
       }
       PsiClass c = target instanceof PsiClass t ? t : PsiUtil.resolveClassInClassTypeOnly(on.getType());
@@ -463,6 +508,18 @@ public final class RealMethods {
       out.add(new Invented(c.getName() + "." + name, List.copyOf(real.subList(0, Math.min(SIMILAR, real.size()))), name, owners, in(call)));
     }
     return out;
+  }
+
+  /** 프로젝트에 붙지 않은 라이브러리(그 패키지도 못 읽는 것)에서 import 했을 수 있는 이름인가. 있는지 알 수 없다. */
+  private static boolean unread(Project project, PsiFile file, String name) {
+    PsiImportList list = file instanceof PsiJavaFile j ? j.getImportList() : null;
+    if (list == null) return false;
+    for (PsiImportStatement i : list.getImportStatements()) {
+      String q = i.getQualifiedName();
+      if (q == null || !i.isOnDemand() && !q.endsWith("." + name)) continue;
+      if (JavaPsiFacade.getInstance(project).findPackage(i.isOnDemand() ? q : StringUtil.getPackageName(q)) == null) return true;
+    }
+    return false;
   }
 
   private static @Nullable String in(PsiElement call) {

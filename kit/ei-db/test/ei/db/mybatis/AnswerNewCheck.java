@@ -14,6 +14,11 @@ public final class AnswerNewCheck {
     eq(paths("### 1. **새 파일:** `web\\src\\api\\plant.js`\n\n" + code("js", "export const a = 1")), "[web/src/api/plant.js]");
     // 경로를 안 적은 자바 · 매퍼는 패키지와 namespace 로 안다.
     eq(paths(code("java", JAVA) + code("xml", XML)), "[a/b/plant/dto/PlantDto.java, PlantMapper.xml]");
+    // 한 줄에 붙여 쓴 어노테이션, 파일 이름은 public 인 것의 이름. 주석 속의 낱말은 이름이 아니다.
+    eq(paths(code("java", "package a.b;\n\n@Data @Table(name = \"PLANT(A)\") public class PlantVo {\n}")), "[a/b/PlantVo.java]");
+    eq(paths(code("java", "package a.b;\n\nclass Row {\n}\n\npublic sealed interface Plant permits Row {\n}")), "[a/b/Plant.java]");
+    eq(paths(code("java", "package a.b;\n\n/**\n * 공장\n class 설명 x\n */\nclass Row {\n}\n\nclass Cell {\n}")), "[a/b/Row.java]");
+    eq(paths(code("java", "package a.b;\n\n@Data")), "[]");
     // 소제목이나 맨 위 주석에만 적은 이름
     eq(paths("### 화면 (`PlantList.vue`)\n" + code("vue", VUE)), "[PlantList.vue]");
     eq(paths(code("js", "// src/api/plant.js\nimport request from '@/utils/request'\nexport const a = 1")), "[src/api/plant.js]");

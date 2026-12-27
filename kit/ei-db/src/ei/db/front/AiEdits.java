@@ -1,12 +1,15 @@
 package ei.db.front;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -58,16 +61,105 @@ public final class AiEdits {
     return out;
   }
 
+  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, names 는 바로 위 줄의 이름들, less · more 는 뺀 줄과 더한 줄. */
+  private record Edit(String head, String block, String search, String to, Set<String> names, Set<String> less, Set<String> more) {
+    /** 바로 위에 서로 다른 곳을 적었다. */
+    boolean apart(Edit o) { return !names.containsAll(o.names) && !o.names.containsAll(names); }
+
+    /** 더한 줄이 o 에 다 있거나 같은 줄을 뺐다. */
+    boolean in(Edit o) { return !more.isEmpty() && lines(o.to).containsAll(more) || !Collections.disjoint(less, o.less); }
+  }
+
+  /**
+   * 다시 물은 답(second)의 앞에, first 에서 자리를 찾은 묶음 가운데 second 가 다시 쓰지 않은 것을 위의 설명과 함께 더한 답.
+   * failed 는 first 에서 자리를 찾지 못한 묶음이나 그 SEARCH. second 가 묶음을 모두 다시 썼으면 second 그대로다. 묶음 없는 코드 블록은 옮기지 않는다.
+   */
+  public static String together(String first, String second, List<String> failed) {
+    List<Edit> was = edits(first);
+    List<Edit> now = edits(second);
+    if (now.isEmpty() || now.size() >= was.size()) return second;
+    List<String> left = new ArrayList<>(failed.stream().map(String::strip).toList());
+    List<Edit> missed = new ArrayList<>();
+    // 같은 SEARCH 가 여럿이면 앞의 것은 들어갔고 뒤의 것이 들어가지 못했다.
+    for (int k = was.size() - 1; k >= 0; k--) if (left.remove(was.get(k).search.strip()) || left.remove(was.get(k).block.strip())) missed.add(was.get(k));
+    // 들어가지 못한 묶음을 다시 쓴 것은 다른 묶음을 다시 쓴 것으로 보지 않는다.
+    Map<Edit, Edit> fixed = new IdentityHashMap<>();
+    for (Edit m : missed) for (Edit n : now) if (!fixed.containsKey(n) && !m.apart(n) && m.in(n)) {
+      fixed.put(n, m);
+      break;
+    }
+    // 앞의 어느 묶음과도 짝이 없는 묶음은 못 들어간 것을 다르게 고쳐 쓴 것이다. 그보다 많이 남은 것은 버리지 않고 둔다.
+    long free = now.stream().filter(n -> !fixed.containsKey(n) && was.stream().noneMatch(w -> !missed.contains(w) && (w.in(n) || w.search.strip().equals(n.search.strip())))).count();
+    StringBuilder out = new StringBuilder();
+    for (Edit w : was) {
+      boolean again = fixed.containsValue(w) || missed.contains(w) && free-- > 0;
+      for (Edit n : now) {
+        Edit m = fixed.get(n);
+        again |= !w.apart(n) && (w.in(n) && (m == null || !m.more.equals(w.more)) || m == null && w.search.strip().equals(n.search.strip()));
+      }
+      out.append(w.head);
+      if (!again) out.append(w.block).append('\n');
+    }
+    return out + "\n" + second;
+  }
+
+  /** 설명에 적은 파일 · 메서드 · 쿼리의 이름. 확장자는 뺀다. */
+  private static final Pattern TOLD = Pattern.compile("(?<![\\w$])(?!(?:java|xml|vue|[jt]sx?|jsp|html?|s?css)\\b)[A-Za-z_$][\\w$]{2,}");
+
+  private static List<Edit> edits(String answer) {
+    String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
+    List<Edit> out = new ArrayList<>();
+    int from = 0;
+    boolean code = false;
+    for (Matcher m = BLOCK.matcher(a); m.find(); from = m.end()) {
+      List<String> said = new ArrayList<>();
+      for (String l : a.substring(from, m.start()).split("\n")) {
+        if (l.strip().startsWith("```")) code = !code;
+        else if (!code) said.add(l);
+      }
+      String head = String.join("\n", said).strip();
+      Set<String> names = new HashSet<>();
+      for (Matcher n = TOLD.matcher(head.substring(head.lastIndexOf('\n') + 1)); n.find(); ) names.add(n.group());
+      Set<String> less = lines(m.group(1));
+      Set<String> more = lines(m.group(2));
+      more.removeAll(less);
+      less.removeAll(lines(m.group(2)));
+      out.add(new Edit(head.isEmpty() ? "" : "\n" + head + "\n", m.group(), m.group(1), m.group(2), names, less, more));
+    }
+    return out;
+  }
+
+  /** 이름이 있는 줄들. */
+  private static Set<String> lines(String text) {
+    Set<String> out = new HashSet<>();
+    for (String l : text.split("\n")) if (NAME.matcher(l).find()) out.add(l.strip());
+    return out;
+  }
+
   /** 고친 묶음을 쓰려던 답인가. 모양이 깨진 것도 센다. */
   public static boolean marked(String answer) { return MARK.matcher(answer).find(); }
 
   /** 조각 하나를 넣는다. 파일 전체 답으로 보지 않는다. */
   public static Result piece(String text, String block) { return apply(text, block, -1); }
 
+  /** 조각 하나를 넣는다. backend 면 text 가 자바 · 매퍼의 일부라도 빈 줄 · 빈칸만 다른 SEARCH 를 받는다. */
+  public static Result piece(String text, String block, boolean backend) { return apply(text, block, -1, backend); }
+
+  /** 자바 · 매퍼에서 묶음의 SEARCH 가 있는 자리 [시작, 끝). 없으면 시작이 NONE, 여러 곳이면 MANY. */
+  public static int[] find(String text, String block) {
+    Matcher m = BLOCK.matcher(block.replace("\r", ""));
+    return m.find() ? find(text, m.group(1), true) : new int[]{NONE, NONE, SAME};
+  }
+
+  /** 자바 파일이나 매퍼의 글인가. */
+  private static final Pattern BACKEND = Pattern.compile("(?m)^[ \\t]*+package\\s++[\\w.$]++\\s*+;|<mapper(?=[\\s>])");
+
   public static Result apply(String text, String answer) { return apply(text, answer, 1); }
 
   /** mayLose 는 파일 전체 답에서 줄어들어도 되는 줄의 비율. 음수면 전체 답을 받지 않는다(줄여 보낸 글에 대한 답). */
-  static Result apply(String text, String answer, double mayLose) {
+  static Result apply(String text, String answer, double mayLose) { return apply(text, answer, mayLose, BACKEND.matcher(text).find()); }
+
+  private static Result apply(String text, String answer, double mayLose, boolean backend) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     String now = text;
     int applied = 0;
@@ -83,7 +175,7 @@ public final class AiEdits {
       }
       // 작은 모델은 같은 묶음을 되풀이하곤 한다. 한 번만 넣는다.
       if (seen.contains(m.group(1) + "\0" + m.group(2))) continue;
-      String next = replace(now, m.group(1), m.group(2));
+      String next = replace(now, m.group(1), m.group(2), backend, backend);
       if (next == null) failed.add(m.group(1));
       else if (!next.equals(now)) {
         now = next;
@@ -100,7 +192,7 @@ public final class AiEdits {
     while (m.find()) {
       end = m.end();
       String[] two = LINE.split(m.group(1), 2);
-      String next = two.length == 2 ? replace(now, two[0], two[1]) : widen(now, two[0]);
+      String next = two.length == 2 ? replace(now, two[0], two[1], backend, backend) : widen(now, two[0]);
       if (next == null) failed.add(m.group(1));
       else if (!next.equals(now)) {
         now = next;
@@ -348,19 +440,60 @@ public final class AiEdits {
   }
 
   /** text 에서 was 가 있는 자리를 now 로 바꾼 글. 들여쓰기는 text 의 것을 따른다. 없거나 여러 곳이면 null. */
-  public static String put(String text, String was, String now) { return was.isBlank() ? null : replace(text, was.strip() + "\n", now.strip() + "\n"); }
+  public static String put(String text, String was, String now) {
+    if (was.isBlank()) return null;
+    boolean backend = BACKEND.matcher(text).find();
+    // 첫 줄이 뒤의 줄보다 깊으면 그 차이를 남긴다.
+    boolean deep = backend && !indent(solid(was)).isEmpty();
+    return replace(text, (deep ? solid(was) : was.strip()) + "\n", (deep ? solid(now) : now.strip()) + "\n", backend, false);
+  }
 
-  /** search 가 한 곳에만 있으면 바꾼 글. 주석 안에도 있으면 주석이 아닌 곳을 고른다. 그대로 없으면 줄 앞뒤 빈칸을 무시하고 찾는다. 없거나 여러 곳이면 null. */
-  private static String replace(String text, String search, String to) {
-    if (search.isBlank()) return null;
+  /** 앞의 빈 줄과 뒤의 빈칸을 뺀 글. 첫 줄의 들여쓰기는 둔다. */
+  private static String solid(String s) { return s.replaceFirst("\\A(?:[ \\t]*+\\n)++", "").stripTrailing(); }
+
+  /**
+   * search 가 한 곳에만 있으면 바꾼 글. 없거나 여러 곳이면 null.
+   * backend 면 소스에 있던 줄은 소스 그대로 두고 새 줄의 들여쓰기만 옮긴다. spaced 면 빈 줄 · 빈칸만 다른 자리도 찾는다.
+   */
+  private static String replace(String text, String search, String to, boolean backend, boolean spaced) {
+    int[] at = find(text, search, spaced);
+    if (at[0] < 0) return null;
+    String source = text.substring(at[0], at[1]);
+    if (at[2] == SAME) return text.substring(0, at[0]) + to + text.substring(at[1]);
+    String[] want = solid(search).split("\n");
+    if (backend) return text.substring(0, at[0]) + fitted(source, search, to) + text.substring(at[1]);
+    if (at[2] == LIKE) to = typed(source, to);
+    // AI 가 줄 앞 빈칸을 빼거나 더했으면 원래 들여쓰기에 맞춘다.
+    String[] lines = source.split("\n", -1);
+    String has = indent(lines[0]);
+    String said = indent(want[0]);
+    // 첫 줄의 빈칸만 빠뜨린 답이면 나머지 줄은 적은 그대로 쓴다.
+    boolean firstOnly = false;
+    for (int k = 1; said.isEmpty() && k < want.length; k++) firstOnly |= !indent(want[k]).isEmpty() && indent(want[k]).equals(indent(lines[k]));
+    StringBuilder b = new StringBuilder();
+    for (String line : to.isEmpty() ? new String[0] : to.stripTrailing().split("\n", -1)) {
+      b.append(line.isBlank() ? "" : firstOnly && !indent(line).isEmpty() ? line : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
+    }
+    return text.substring(0, at[0]) + b + text.substring(at[1]);
+  }
+
+  /** 찾은 모양: 글자 그대로, 줄 앞뒤 빈칸만 다름, 따옴표 · 하이픈의 모양만 다름, 빈 줄 · 빈칸의 수만 다름. */
+  private static final int SAME = 0;
+  private static final int STRIPPED = 1;
+  private static final int LIKE = 2;
+  private static final int SPACED = 3;
+
+  /** search 의 자리 {시작, 끝 줄의 줄바꿈 뒤, 찾은 모양}. 주석 안에도 있으면 주석이 아닌 곳을 고른다. 없으면 시작이 NONE, 여러 곳이면 MANY. */
+  private static int[] find(String text, String search, boolean spaced) {
+    if (search.isBlank()) return new int[]{NONE, NONE, SAME};
     int at = line(text, search, 0);
     if (at >= 0 && line(text, search, at + 1) >= 0) {
       String live = live(text);
       at = line(live, search, 0);
-      if (at < 0 || line(live, search, at + 1) >= 0) return null;
+      if (at < 0 || line(live, search, at + 1) >= 0) return new int[]{MANY, MANY, SAME};
     }
-    if (at >= 0) return text.substring(0, at) + to + text.substring(at + search.length());
-    String[] want = search.stripTrailing().replaceFirst("^\\s*\\n", "").split("\n");
+    if (at >= 0) return new int[]{at, at + search.length(), SAME};
+    String[] want = solid(search).split("\n");
     List<int[]> lines = new ArrayList<>();
     for (int from = 0; from < text.length(); ) {
       int end = text.indexOf('\n', from);
@@ -368,24 +501,108 @@ public final class AiEdits {
       lines.add(new int[]{from, end});
       from = end + 1;
     }
-    int found = only(text, lines, want, false);
-    if (found == NONE) {
-      found = only(text, lines, want, true);
-      if (found >= 0) to = typed(text.substring(lines.get(found)[0], lines.get(found + want.length - 1)[1]), to);
+    int how = STRIPPED;
+    int found = only(text, lines, want, how);
+    if (found == NONE) found = only(text, lines, want, how = LIKE);
+    if (found == NONE && spaced) {
+      lines.removeIf(l -> blank(text, l[0], l[1]));
+      want = solid(search).lines().filter(l -> !l.isBlank()).toArray(String[]::new);
+      found = only(text, lines, want, how = SPACED);
+      if (found >= 0 && quoted(text, lines.get(found)[0], lines.get(found + want.length - 1)[1])) found = NONE;
     }
-    if (found < 0) return null;
-    // AI 가 줄 앞 빈칸을 빼거나 더했으면 원래 들여쓰기에 맞춘다.
-    String has = indent(text.substring(lines.get(found)[0], lines.get(found)[1]));
-    String said = indent(want[0]);
-    // 첫 줄의 빈칸만 빠뜨린 답이면 나머지 줄은 적은 그대로 쓴다.
-    boolean firstOnly = false;
-    for (int k = 1; said.isEmpty() && k < want.length; k++) firstOnly |= !indent(want[k]).isEmpty() && indent(want[k]).equals(indent(text.substring(lines.get(found + k)[0], lines.get(found + k)[1])));
+    return found < 0 ? new int[]{found, found, how} : new int[]{lines.get(found)[0], Math.min(text.length(), lines.get(found + want.length - 1)[1] + 1), how};
+  }
+
+  private static boolean blank(String text, int from, int to) {
+    while (from < to && Character.isWhitespace(text.charAt(from))) from++;
+    return from == to;
+  }
+
+  private static final String TEXT_BLOCK = "\"\"\"";
+
+  /** [from, to) 가 자바의 여러 줄 문자열에 걸쳐 있는가. */
+  private static boolean quoted(String text, int from, int to) {
+    boolean in = false;
+    int at = text.indexOf(TEXT_BLOCK);
+    for (; at >= 0 && at < from; at = text.indexOf(TEXT_BLOCK, at + TEXT_BLOCK.length())) in = !in;
+    return in || at >= 0 && at < to;
+  }
+
+  /** 들여쓰기 한 단계의 빈칸 수를 알 수 없을 때. */
+  private static final int STEP = 4;
+
+  /** source 를 to 로 바꾼 글. search 에도 있는 줄은 source 의 줄 그대로, 새 줄의 들여쓰기는 search 와 source 의 들여쓰기를 견주어 옮긴다. */
+  private static String fitted(String source, String search, String to) {
+    boolean usual = !plain(search).equals(search) && plain(source).equals(source);
+    List<String> has = new ArrayList<>();
+    List<String> want = new ArrayList<>();
+    List<String> now = new ArrayList<>();
+    // 줄마다 바로 위의 빈 줄들.
+    List<String> was = gaps(source, has);
+    List<String> said = gaps(search, want);
+    List<String> gaps = gaps(to, now);
+    int[] pair = same(want.stream().map(String::strip).toList(), now.stream().map(String::strip).toList());
+    Map<String, String> indents = new HashMap<>();
+    for (int k = 0; k < want.size(); k++) indents.putIfAbsent(indent(want.get(k)), indent(has.get(k)));
+    // 탭만 쓰는 소스와 빈칸만 쓰는 소스는 새 줄도 그렇게 쓴다. 주석의 「 * 」 앞 빈칸은 세지 않는다.
+    List<String> own = has.stream().filter(l -> !l.stripLeading().startsWith("*")).toList();
+    boolean tabs = own.stream().anyMatch(l -> l.startsWith("\t")) && own.stream().noneMatch(l -> indent(l).contains(" "));
+    boolean spaces = has.stream().noneMatch(l -> indent(l).contains("\t"));
+    String from = tabs ? step(want, now) : spaces ? "\t" : "";
+    String into = tabs ? "\t" : spaces ? step(has, has) : "";
     StringBuilder b = new StringBuilder();
-    for (String line : to.isEmpty() ? new String[0] : to.stripTrailing().split("\n", -1)) {
-      b.append(line.isBlank() ? "" : firstOnly && !indent(line).isEmpty() ? line : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
+    for (int k = 0; k < now.size(); k++) {
+      String line = now.get(k);
+      int p = pair[k];
+      String gap = gaps.get(k).replaceAll("[^\n]", "");
+      if (k == 0 && !said.get(0).isEmpty()) gap = "";
+      else if (k > 0 && p > 0 && gap.lines().count() == said.get(p).lines().count() && (pair[k - 1] == p - 1 || gap.isEmpty())) gap = was.get(p);
+      String indent = indent(line);
+      String body = p < 0 ? (usual ? plain(line) : line).strip() : has.get(p).strip();
+      b.append(gap).append(p >= 0 && indent.equals(indent(want.get(p))) ? has.get(p) : moved(indent, indents, from, into) + body + (p < 0 ? line.substring(line.stripTrailing().length()) : "")).append('\n');
     }
-    int end = lines.get(found + want.length - 1)[1];
-    return text.substring(0, lines.get(found)[0]) + b + (end < text.length() ? text.substring(end + 1) : "");
+    return b.toString();
+  }
+
+  /** 빈 줄이 아닌 줄을 out 에 담고, 줄마다 바로 위의 빈 줄들을 돌려준다. */
+  private static List<String> gaps(String text, List<String> out) {
+    List<String> gaps = new ArrayList<>();
+    StringBuilder gap = new StringBuilder();
+    for (String l : text.split("\n")) {
+      if (l.isBlank()) gap.append(l).append('\n');
+      else {
+        out.add(l);
+        gaps.add(gap.toString());
+        gap.setLength(0);
+      }
+    }
+    return gaps;
+  }
+
+  /** 두 글의 줄들이 쓰는 들여쓰기 한 단계만큼의 빈칸. 한 칸 차이는 맞춘 자리라 세지 않는다. */
+  private static String step(List<String> a, List<String> b) {
+    TreeSet<Integer> sizes = new TreeSet<>();
+    for (List<String> lines : List.of(a, b)) for (String l : lines) if (!indent(l).contains("\t") && !l.stripLeading().startsWith("*")) sizes.add(indent(l).length());
+    int step = Integer.MAX_VALUE;
+    int before = Integer.MAX_VALUE;
+    for (int n : sizes) {
+      if (n - before > 1) step = Math.min(step, n - before);
+      before = n;
+    }
+    return " ".repeat(step == Integer.MAX_VALUE ? STEP : step);
+  }
+
+  /** 답의 들여쓰기를 소스의 것으로. 짝이 없으면 가장 가까운 짝에서 더 들어가거나 덜 들어간 만큼 옮긴다. 그만큼에서는 from 을 into 로 바꾼다. */
+  private static String moved(String indent, Map<String, String> indents, String from, String into) {
+    String near = null;
+    for (String i : indents.keySet()) if (indent.startsWith(i) && (near == null || i.length() > near.length())) near = i;
+    if (near != null) return indents.get(near) + (from.isEmpty() ? indent.substring(near.length()) : indent.substring(near.length()).replace(from, into));
+    for (String i : indents.keySet()) if (i.startsWith(indent) && (near == null || i.length() < near.length())) near = i;
+    if (near == null) return indent;
+    String has = indents.get(near);
+    String less = near.substring(indent.length());
+    int cut = (from.isEmpty() ? less : less.replace(from, into)).length();
+    return cut <= has.length() ? has.substring(0, has.length() - cut) : indent;
   }
 
   /** 여러 줄을 감싼 주석. 문자열에 든 /* 를 세지 않게 줄 앞에서 시작한 것만 본다. */
@@ -394,23 +611,20 @@ public final class AiEdits {
   /** 주석을 가린 글. 길이와 줄은 그대로다. 주석으로 남긴 기존 코드에도 같은 줄이 있을 때 쓴다. */
   private static String live(String text) { return COMMENT.matcher(text).replaceAll(m -> m.group().replaceAll("[^\n]", "\1")); }
 
-  private static final int NONE = -1;
-  private static final int MANY = -2;
+  public static final int NONE = -1;
+  public static final int MANY = -2;
 
-  /** want 의 줄들이 이어서 있는 첫 줄의 차례. 없으면 NONE, 여러 곳이면 MANY. like 면 모양만 다른 따옴표 · 하이픈 · 빈칸을 같게 본다. */
-  private static int only(String text, List<int[]> lines, String[] want, boolean like) {
-    int found = first(text, lines, want, like);
-    return found == MANY ? first(live(text), lines, want, like) : found;
+  /** want 의 줄들이 이어서 있는 첫 줄의 차례. 없으면 NONE, 여러 곳이면 MANY. how 는 같게 볼 모양. */
+  private static int only(String text, List<int[]> lines, String[] want, int how) {
+    int found = first(text, lines, want, how);
+    return found == MANY ? first(live(text), lines, want, how) : found;
   }
 
-  private static int first(String text, List<int[]> lines, String[] want, boolean like) {
+  private static int first(String text, List<int[]> lines, String[] want, int how) {
     int found = NONE;
     for (int i = 0; i + want.length <= lines.size(); i++) {
       boolean same = true;
-      for (int k = 0; same && k < want.length; k++) {
-        String line = text.substring(lines.get(i + k)[0], lines.get(i + k)[1]);
-        same = like ? plain(line).strip().equals(plain(want[k]).strip()) : line.strip().equals(want[k].strip());
-      }
+      for (int k = 0; same && k < want.length; k++) same = alike(text, lines.get(i + k)[0], lines.get(i + k)[1], want[k], how);
       if (!same) continue;
       if (found >= 0) return MANY;
       found = i;
@@ -418,8 +632,50 @@ public final class AiEdits {
     return found;
   }
 
+  /** text 의 [from, to) 가 want 와 같은가. 줄 앞뒤 빈칸은 보지 않는다. SPACED 여도 문자열 안의 빈칸은 글자 그대로 견준다. */
+  private static boolean alike(String text, int from, int to, String want, int how) {
+    int k = 0;
+    int end = want.length();
+    boolean plain = how != STRIPPED;
+    while (from < to && Character.isWhitespace(plain ? usual(text.charAt(from)) : text.charAt(from))) from++;
+    while (to > from && Character.isWhitespace(plain ? usual(text.charAt(to - 1)) : text.charAt(to - 1))) to--;
+    while (k < end && Character.isWhitespace(plain ? usual(want.charAt(k)) : want.charAt(k))) k++;
+    while (end > k && Character.isWhitespace(plain ? usual(want.charAt(end - 1)) : want.charAt(end - 1))) end--;
+    if (!plain) return to - from == end - k && text.regionMatches(from, want, k, end - k);
+    char quote = 0;
+    boolean escaped = false;
+    while (from < to && k < end) {
+      char a = usual(text.charAt(from++));
+      char b = usual(want.charAt(k++));
+      if (how == SPACED && quote == 0 && Character.isWhitespace(a) && Character.isWhitespace(b)) {
+        while (Character.isWhitespace(usual(text.charAt(from)))) from++;
+        while (Character.isWhitespace(usual(want.charAt(k)))) k++;
+        continue;
+      }
+      if (a != b) return false;
+      if (escaped) escaped = false;
+      else if (quote != 0 && a == '\\') escaped = true;
+      else if (quote == 0 && (a == '"' || a == '\'')) quote = a;
+      else if (a == quote) quote = 0;
+    }
+    return from == to && k == end;
+  }
+
+  /** 모양만 다른 따옴표 · 하이픈 · 빈칸을 보통 글자로. */
+  private static char usual(char c) {
+    return switch (c) {
+      case '‘', '’', '‚', '‛' -> '\'';
+      case '“', '”', '„', '‟' -> '"';
+      case '‐', '‑', '‒', '–', '—', '―' -> '-';
+      case '\u00a0' -> ' ';
+      default -> c;
+    };
+  }
+
   private static String plain(String s) {
-    return s.replaceAll("[‘’‚‛]", "'").replaceAll("[“”„‟]", "\"").replaceAll("[‐‑‒–—―]", "-").replace('\u00a0', ' ');
+    char[] c = s.toCharArray();
+    for (int k = 0; k < c.length; k++) c[k] = usual(c[k]);
+    return new String(c);
   }
 
   /** AI 가 문자를 다르게 적은 답을 소스의 문자로 되돌린다: 안 바꾼 줄은 소스 그대로, 바꾼 줄은 소스에 그런 문자가 없을 때만 보통 문자로. */
