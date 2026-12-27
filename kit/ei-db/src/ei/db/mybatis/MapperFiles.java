@@ -1,5 +1,6 @@
 package ei.db.mybatis;
 
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
@@ -66,9 +67,11 @@ public final class MapperFiles {
     return seen == null || named ? null : open;
   }
 
-  /** 저장 전 편집까지 든 글. 읽지 못하면 빈 글. */
+  /** 저장 전 편집까지 든 글. 읽지 못하면 빈 글. 화면 스레드에서도 부른다. */
   public static String text(VirtualFile file) {
-    Document d = FileDocumentManager.getInstance().getDocument(file);
-    return d == null ? "" : d.getText();
+    return ReadAction.compute(() -> {
+      Document d = FileDocumentManager.getInstance().getDocument(file);
+      return d == null ? "" : d.getText();
+    });
   }
 }

@@ -98,7 +98,27 @@ public final class FixFileCheck {
     FixFile half = file("Half.xml", head + gap.substring(0, gap.length() * 7 / 10) + save + "\n</mapper>", FixSpot.Kind.UPDATE, save);
     AiEdits.Result r = half.apply("```xml\n" + half.shown() + "\n" + "<!-- 더 -->\n".repeat(800) + "```");
     eq(r.text().equals(half.text()) && r.applied() == 0 && r.failed().size() == 1, true);
+    omitted();
+    edits();
     System.out.println("FixFileCheck 통과");
+  }
+
+  /** 아래 줄을 설명하는 주석은 줄임이 아니고, 없어진 줄을 대신하는 주석은 새 줄 위에 있어도 줄임이다. */
+  private static void omitted() {
+    String load = "async function load() {\n  const params = { ...search.value, page: 1 }\n  const res = await getList(params)\n  rows.value = res.data\n}";
+    String call = "  const res = await getList({ ...search.value, size: 10 })\n  rows.value = res.data\n}";
+    for (String note : List.of("const params = { ...search.value, page: 1 }", "검색 조건을 그대로 넘긴다", "조회 중...", "검색 조건(...search)을 그대로 보낸다")) eq(AiEdits.omitted(load, "async function load() {\n  // " + note + "\n" + call), false);
+    eq(AiEdits.omitted(load, load.replace("  rows.value = res.data\n", "  // rows.value = res.data\n")), false);
+    String fold = "function load() {\n  if (form.value.id) {\n    call({ id: form.value.id, all: 1 })\n  } else {\n    call({ page: 1, all: 1 })\n  }\n}";
+    for (String note : List.of("다른 조건은 서버에서 처리", "id 가 있으면 함께 전달, 나머지는 페이지 조건")) eq(AiEdits.omitted(fold, "function load() {\n  // " + note + "\n  call(form.value, all)\n}"), false);
+    String save = "function save(row) {\n  form.value.no = row.no\n  form.value.qty = row.qty\n  form.value.amt = row.amt\n  send(form.value)\n}";
+    for (String note : List.of("기존 값 유지", "기존 조건", "나머지 필드", "나머지는 그대로", "값 설정은 그대로", "값 매핑 ...", "이하 생략", "다른 필드", "keep the rest", "same as before")) eq(AiEdits.omitted(save, "function save(row) {\n  // " + note + "\n  form.value.use = row.use\n  send(form.value)\n}"), true);
+    // 줄임표 노릇을 하는 기호. 길게 이은 것은 구분선이다.
+    for (String note : List.of("⋮", ":", "…", "· · ·")) eq(AiEdits.omitted(save, "function save(row) {\n  // " + note + "\n  send(form.value)\n}"), true);
+    eq(AiEdits.omitted(save, "// ::::::::::::::::::::\n" + save), false);
+    // 함수마다 같은 줄로 끝나도, 줄임표 자리에 있던 마지막 함수가 빠지지 않는다.
+    String two = "const a = () => {\n  one()\n  search()\n}\n\nconst b = () => {\n  two()\n  search()\n}\n\nend()\n";
+    eq(AiEdits.omitted(two, "const a = () => {\n  one(1)\n  search()\n}\n\n// 기존 코드 유지\n\nend()\n"), true);
   }
 
   private static String asked(FixFile f) { return FixFile.prompt("이메일", "", "", List.of(f), List.of(), f).user(); }
@@ -110,5 +130,93 @@ public final class FixFileCheck {
 
   private static void eq(Object now, Object want) {
     if (!now.equals(want)) throw new AssertionError(now + " ≠ " + want);
+  }
+
+  private static String change(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
+
+  /** 다시 물은 답에 앞 답의 묶음 더하기, 조각을 넣을 때의 들여쓰기. */
+  private static void edits() {
+    String text = "package a;\n\nimport java.util.List;\n\nclass A {\n  private B b;\n\n  int save() {\n    return b.save();\n  }\n\n  int close() {\n    return b.close();\n  }\n}\n";
+    String add = change("import java.util.List;", "import java.util.List;\nimport java.util.Map;");
+    String field = change("  private B b;", "  private B b;\n  private C c;");
+    String bad = change("    return b.save(1);", "    c.log();\n    return b.save();");
+    String good = change("    return b.save();", "    c.log();\n    return b.save();");
+    String first = add + field + bad;
+    AiEdits.Result e = AiEdits.apply(text, first);
+    eq(e.failed().size(), 1);
+    // 못 넣은 묶음만 다시 쓴 답이면 앞의 묶음이 남는다.
+    String both = AiEdits.together(first, good, e.failed());
+    eq(AiEdits.apply(text, both), new AiEdits.Result(text.replace("List;\n", "List;\nimport java.util.Map;\n").replace("b;\n", "b;\n  private C c;\n").replace("    return b.save", "    c.log();\n    return b.save"), 3, List.of()));
+    // 묶음을 통째로 적은 failed 도 같다.
+    eq(AiEdits.together(first, good, List.of(bad)), both);
+    // 못 넣은 것을 빠뜨린 답이면 그 묶음을 버리지 않는다. 다르게 고쳐 쓴 것은 고친 것이다.
+    eq(AiEdits.apply(text, AiEdits.together(first, field, e.failed())).failed().size(), 1);
+    eq(AiEdits.apply(text, AiEdits.together(first, change("    return b.close();", "    c.end();\n    return b.close();"), e.failed())).failed().size(), 0);
+    // 모두 다시 쓴 답이나 묶음이 없는 답은 그대로다.
+    eq(AiEdits.together(first, add + field + good, e.failed()), add + field + good);
+    eq(AiEdits.together(first, "그대로", e.failed()), "그대로");
+    // 다시 쓴 묶음은 두 번 넣지 않는다. 같은 줄에 다르게 더한 것도 다시 쓴 것이다.
+    eq(AiEdits.apply(text, AiEdits.together(first, change("  private B b;", "  private B b;\n  private final C c;") + good, e.failed())).text().contains("private C c;"), false);
+    eq(AiEdits.apply(text, AiEdits.together(first, change("import java.util.List;", "import java.util.List;\nimport java.util.Map;") + good, e.failed())).applied(), 3);
+    // 두 쿼리에 같은 줄을 더하다 하나만 못 넣었으면, 그것만 다시 쓴 답이 앞의 것을 지우지 않는다. 설명은 묶음 앞에 남는다.
+    String cond = "   AND A.USE_YN = 'Y'";
+    String list = change(" WHERE A.NO = 1", " WHERE A.NO = 1\n" + cond);
+    String count = change(" WHERE A.NO = 2", " WHERE A.NO = 2\n" + cond);
+    String again = AiEdits.together("`selectList`\n```xml\n" + list + "```\n`selectCount`\n" + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), "`selectCount`\n" + count, List.of(" WHERE A.X = 2\n"));
+    eq(again.contains("`selectList`\n" + list) && again.endsWith("`selectCount`\n" + count), true);
+    eq(again.contains("A.X = 2"), false);
+    eq(AiEdits.together(list + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), count, List.of(" WHERE A.X = 2\n")).contains("A.NO = 1"), true);
+    // 설명에 다른 영문 낱말이 있거나 파일 이름만 적었어도 같은 곳이다. 앞에서 넣은 다른 쿼리의 묶음은 남는다.
+    for (String say : List.of("`A.xml` 의 `selectCount`: SEARCH 를 원본과 같게 고쳤습니다.", "`A.xml`", "")) {
+      String fixed = AiEdits.together("`A.xml` 의 `selectList`: useYn 조건\n" + list + "`A.xml` 의 `selectCount`: 건수에도 useYn 조건\n" + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), say + "\n" + count, List.of(" WHERE A.X = 2\n"));
+      eq(fixed.contains(list) && !fixed.contains("A.X = 2") && fixed.endsWith(count), true);
+    }
+    // 같은 SEARCH 로 여러 파일을 고쳤으면 다시 쓴 것 하나만 바꾼다.
+    String port = "  int a();";
+    String mapper = "매퍼에\n" + change(port, port + "\n  int b();");
+    String wrong = change("  int x();", port + "\n  int d();");
+    eq(AiEdits.together(mapper + "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + wrong, "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + change("  int y();", "  int y();\n  int d();"), List.of("  int x();\n")).contains(mapper), true);
+
+    // 묶음 없이 쓴 코드도 다시 쓰지 않았으면 있던 차례대로 남고, 다시 썼거나 못 넣은 것은 옮기지 않는다.
+    String code = "`B.java` 의 `close`\n```java\nvoid close() {\n  end();\n}\n```\n";
+    for (String all : List.of(add + code + bad, code + bad, add + bad + code)) {
+      String kept = AiEdits.together(all, good, List.of(bad));
+      eq(kept.contains(code) && kept.contains(good) && !kept.contains(bad) && kept.contains(add) == all.contains(add), true);
+    }
+    eq(AiEdits.together(code + bad, good + code.replace("end();", "end(1);"), List.of(bad)).contains("  end();"), false);
+    eq(AiEdits.together(code + bad, good, List.of(bad, "void close() {\n  end();\n}")), good);
+    // 두 파일에 같은 줄을 더하고 못 들어간 파일만 코드로 다시 썼으면, 다른 파일의 묶음은 남긴다. 두 파일을 다 다시 썼으면 둘 다 뺀다.
+    String nm = "  private String nm;";
+    String other = change("  int x;", "  int x;\n" + nm);
+    String pair = "`ADto.java`\n" + change("  int a;", "  int a;\n" + nm) + "`BDto.java`\n" + other;
+    String redo = "`BDto.java`\n```java\n" + nm + "\n```\n";
+    String kept = AiEdits.together(pair, redo, List.of(other));
+    eq(kept.contains("  int a;"), true);
+    eq(kept.contains("  int x;"), false);
+    eq(AiEdits.together(pair, "`ADto.java`\n```java\n" + nm + "\n```\n" + redo, List.of(other)).contains("SEARCH"), false);
+    eq(AiEdits.together("`ADto.java`\n```java\n" + nm + "\n```\n" + "`BDto.java`\n" + other, redo, List.of(other)).contains("ADto.java"), true);
+    // 줄바꿈 없는 빈칸만 있는 줄도 빈 줄이다.
+    String gap = "package a;\nclass A {\n  int a() {\n    int n = 0;\n\n    n = b();\n\n    return n;\n  }\n}\n";
+    String body = "    int n = 0;\n\n    n = b();\n\n    return n;";
+    String to = gap.replace("b()", "c()");
+    eq(AiEdits.apply(gap, change(body.replace("\n\n", "\n\u00a0\n"), body.replace("b()", "c()"))).text(), to);
+    eq(AiEdits.apply(gap.replace("0;\n\n", "0;\n\u00a0\n"), change(body, body.replace("b()", "c()"))).text().replace("\u00a0", ""), to);
+
+    // 첫 줄이 더 깊은 조각도 뒤의 줄이 밀리지 않는다. 자바 · 매퍼가 아니면 앞의 규칙 그대로다.
+    String java = "package a;\n\n/**\n * A\n */\n@X(\"a\")\nclass A {\n  int a;\n}\n";
+    eq(AiEdits.put(java, " * A\n */\n@X(\"a\")\nclass A {", " * A\n */\n@X(\"b\")\nclass A {"), java.replace("\"a\"", "\"b\""));
+    eq(AiEdits.put(java.replace("class A", "    class A"), "  int a;\n}", "  long a;\n}"), java.replace("class A", "    class A").replace("int a", "long a"));
+    // 문자열 안만 다른 조각은 같은 것이 아니고, 빈 줄만 다른 조각도 같은 것이 아니다.
+    eq(AiEdits.put(java, "@X(\"a \")", "@X(\"a \")") == null, true);
+    eq(AiEdits.put(java, "@X(\"a\")\n\nclass A {", "x") == null, true);
+    // 탭으로 들여쓴 소스에 빈칸으로 적은 답: 안 바꾼 줄은 그대로, 새 줄은 탭으로.
+    // 탭을 쓰는 파일에는 빈칸 4개씩을 탭으로 바꾼다. SQL 은 첫 단계만 바꾸고, 줄 맞춤뿐인 것은 그대로 둔다.
+    eq(AiEdits.indented("void a() {\n    if (b) {\n        c();\n    }\n}", "", "\t"), "void a() {\n\t\tif (b) {\n\t\t\tc();\n\t\t}\n\t}");
+    eq(AiEdits.indented("<select>\n    SELECT A\n         , B\n</select>", "", "\t", 1), "<select>\n\t\tSELECT A\n\t\t     , B\n\t</select>");
+    eq(AiEdits.indented("<if>\n   AND A = 1\n</if>", "", "\t"), "<if>\n\t   AND A = 1\n\t</if>");
+    String tab = "package a;\nclass A {\n\tvoid a() {\n\t\tb();\n\t}\n}\n";
+    eq(AiEdits.apply(tab, change("    void a() {\n        b();\n    }", "    void a() {\n        if (c) {\n            b();\n        }\n    }")).text(), tab.replace("\t\tb();\n", "\t\tif (c) {\n\t\t\tb();\n\t\t}\n"));
+    // SEARCH 의 첫 줄보다 덜 들여쓴 새 줄.
+    eq(AiEdits.apply(tab, change("  b();", "if (c)\n  b();")).text(), tab.replace("\t\tb();\n", "\tif (c)\n\t\tb();\n"));
   }
 }

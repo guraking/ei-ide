@@ -42,6 +42,14 @@ public final class FrontFlow {
     Collection<String> withWord(String word);
     /** 화면 파일의 import 경로를 tsconfig · jsconfig 의 별칭으로 푼 후보 경로들(확장자 없음). */
     List<String> aliases(String from, String spec);
+    /** 화면 소스로 읽지 않는 것(그림 · 묶은 파일)까지, path 나 「path.확장자」 가 디스크에 있는가. */
+    default boolean exists(String path) { return false; }
+    /** 화면 파일이 아닌 CSS · SCSS 와 다국어 메시지 파일: 경로 → 글. */
+    default Map<String, String> extras() { return Map.of(); }
+    /** 프로젝트에 소스가 있는 npm 패키지: 이름 → 소스 폴더. */
+    default Map<String, String> packages() { return Map.of(); }
+    /** 화면 소스로 읽지 않는 스크립트(.min.js · 아주 큰 파일)의 글. name 은 폴더를 뗀 파일 이름이고, 프로젝트에 없으면 null. */
+    default @org.jetbrains.annotations.Nullable String script(String name) { return null; }
     /** 취소됐으면 예외를 던진다. */
     void check();
   }
@@ -122,6 +130,8 @@ public final class FrontFlow {
   /** 첫 문자열 파라미터를 언제나 API 주소로 볼 함수 이름들(설정). */
   private final Set<String> callNames;
   private final Map<String, FrontDoc> docs = new HashMap<>();
+  /** 몇 파일만 다른 소스를 읽는 것. 글이 같은 파일은 거기서 읽은 것을 쓴다. 없으면 null. */
+  private final FrontFlow base;
   private final Map<String, String> resolved = new HashMap<>();
   private final Map<String, Map<String, Integer>> votes = new HashMap<>();
   private Map<String, List<String>> byName;
@@ -130,9 +140,12 @@ public final class FrontFlow {
   private boolean cut;
   private final Set<Object> active = new HashSet<>();
 
-  public FrontFlow(Files files, Collection<String> callNames) {
+  public FrontFlow(Files files, Collection<String> callNames) { this(files, callNames, null); }
+
+  FrontFlow(Files files, Collection<String> callNames, FrontFlow base) {
     this.files = files;
     this.callNames = new HashSet<>(callNames);
+    this.base = base;
   }
 
   /** 파일을 읽은 것. 없으면 null. */
@@ -140,7 +153,7 @@ public final class FrontFlow {
     if (docs.containsKey(path)) return docs.get(path);
     files.check();
     String text = files.text(path);
-    FrontDoc d = text == null ? null : FrontDoc.of(path, text);
+    FrontDoc d = text == null ? null : base != null && text.equals(base.files.text(path)) ? base.doc(path) : FrontDoc.of(path, text);
     docs.put(path, d);
     return d;
   }
@@ -148,16 +161,16 @@ public final class FrontFlow {
   // ---------------------------------------------------------------- 스코프
 
   /** 파라미터로 받은 식: 부른 쪽 스코프의 토큰 범위. */
-  private record Arg(Scope scope, int from, int to) {}
+  record Arg(Scope scope, int from, int to) {}
 
   /** 식을 읽는 자리: 파일, 그 자리의 토큰들, 파라미터 값. code 는 토큰을 가진 문서(어트리뷰트 식이면 짧은 문서), doc 은 이름을 찾을 파일. */
-  private record Scope(FrontDoc doc, FrontDoc code, Map<String, Arg> args) {
+  record Scope(FrontDoc doc, FrontDoc code, Map<String, Arg> args) {
     Scope(FrontDoc doc) { this(doc, doc, Map.of()); }
     Tok tok(int i) { return code.tok(i); }
   }
 
   /** 이름이 가리키는 것. def 가 null 이면 파일 전체(import * as). */
-  private record Target(FrontDoc doc, Def def, Map<String, Arg> args) {
+  record Target(FrontDoc doc, Def def, Map<String, Arg> args) {
     Scope scope() { return new Scope(doc, doc, args); }
   }
 
@@ -287,8 +300,9 @@ public final class FrontFlow {
       for (String n : given) if (Pattern.compile("(?<![\\w$])" + Pattern.quote(e.getKey()) + "\\s*\\??\\.\\s*" + Pattern.quote(n) + "(?![\\w$])").matcher(d.text).find()) return true;
     }
     if (path.endsWith(".vue")) {
+      Set<String> tried = new HashSet<>();
       for (Tag t : d.tags) {
-        if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+        if (!tried.add(t.name()) || !t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
         FrontDoc c = component(d, t.name());
         if (c != null && c.path.equals(path)) return true;
       }
@@ -329,6 +343,30 @@ public final class FrontFlow {
       todo = next;
     }
     return List.copyOf(out);
+  }
+
+  /** path 와 그 조각들이 쓰는, 다른 폴더의 컴포넌트와 import 한 파일들. 많이 쓰는 것부터 limit 개. */
+  public List<String> commons(String path, int limit) {
+    List<String> from = new ArrayList<>(List.of(path));
+    from.addAll(parts(path));
+    Map<String, Integer> found = new LinkedHashMap<>();
+    for (String p : from) {
+      FrontDoc d = doc(p);
+      if (d == null) continue;
+      for (Tag t : d.tags) {
+        if (!t.name().contains("-") && (t.name().isEmpty() || !Character.isUpperCase(t.name().charAt(0)))) continue;
+        FrontDoc c = component(d, t.name());
+        if (c != null && !from.contains(c.path)) found.merge(c.path, 1, Integer::sum);
+      }
+      for (Map.Entry<String, Import> e : d.imports.entrySet()) {
+        Target t = lookup(new Scope(d), -1, e.getKey());
+        String to = t == null ? path(p, e.getValue().spec()) : t.doc.path;
+        if (to != null && !from.contains(to)) found.merge(to, 1, Integer::sum);
+      }
+    }
+    List<String> out = new ArrayList<>(found.keySet());
+    out.sort(Comparator.comparingInt(p -> -found.get(p)));
+    return List.copyOf(out.subList(0, Math.min(out.size(), limit)));
   }
 
   /** 거슬러 올라가는 단계 수(API ← 스토어 ← composable ← 자식 화면 ← 화면)와 화면 수. */
@@ -396,7 +434,7 @@ public final class FrontFlow {
   }
 
   /** 앞에서부터 같은 폴더 수. */
-  private static int common(String a, String b) {
+  static int common(String a, String b) {
     String[] x = a.split("/");
     String[] y = b.split("/");
     int n = 0;
@@ -865,6 +903,24 @@ public final class FrontFlow {
     return out;
   }
 
+  private static final Pattern SCRIPT_FILE = Pattern.compile("([^/?]+\\.js)(?![\\w.])");
+  /** Tiles 의 배치 화면. 모든 화면에 자기 스크립트를 붙인다. */
+  private static final String LAYOUT = "insertAttribute";
+
+  /** d 와 같은 페이지에 붙는 스크립트 가운데 화면 소스로 읽지 않은 것(압축한 라이브러리 · 인터넷의 것)의 파일 이름들. */
+  Set<String> unread(FrontDoc d) {
+    String file = d.path.substring(d.path.lastIndexOf('/') + 1);
+    Set<FrontDoc> pages = new LinkedHashSet<>(List.of(d));
+    for (String p : files.withWord(file.replaceFirst("\\.\\w+$", ""))) if (String.valueOf(files.text(p)).contains(file) && doc(p).includes.stream().anyMatch(i -> d.path.equals(include(p, i)))) pages.add(doc(p));
+    for (String p : files.withWord(LAYOUT)) if (doc(p) != null) pages.add(doc(p));
+    Set<String> out = new LinkedHashSet<>();
+    for (FrontDoc page : pages) for (FrontDoc x : pageScripts(page)) for (String inc : x.includes) {
+      Matcher m = SCRIPT_FILE.matcher(inc);
+      if (m.find() ? include(x.path, inc) == null : inc.matches("(?i)(?:https?:)?//.*")) out.add(m.hasMatch() ? m.group(1) : inc);
+    }
+    return out;
+  }
+
   /** script src · include 경로를 파일로. 컨텍스트 경로 · 자원 매핑(/resources)은 알 수 없어 뒤에서부터 맞는 파일을 찾는다. */
   private String include(String from, String spec) {
     String key = from + "\n<" + spec;
@@ -1119,19 +1175,73 @@ public final class FrontFlow {
   }
 
   /** 태그 이름이 가리키는 컴포넌트 파일: import 한 것, 없으면 같은 이름의 가장 가까운 파일(전역 등록). */
-  private FrontDoc component(FrontDoc d, String tag) {
+  FrontDoc component(FrontDoc d, String tag) {
     for (Map.Entry<String, Import> e : d.imports.entrySet()) {
       if (!flat(e.getKey()).equals(flat(tag))) continue;
       Target t = lookup(new Scope(d), -1, e.getKey());
       String p = t == null ? path(d.path, e.getValue().spec()) : t.doc.path;
-      return p == null ? null : doc(p);
+      String vue = t != null || p == null ? null : vue(p, e.getValue().name(), new HashSet<>());
+      return p == null ? null : doc(vue == null ? p : vue);
     }
+    String own = registered(d.path, tag);
+    if (own != null) return doc(own);
     String pascal = pascal(tag);
     for (String suffix : List.of("/" + tag + ".vue", "/" + pascal + ".vue", "/" + pascal + "/index.vue")) {
       String file = nearest(d.path, suffix);
       if (file != null) return doc(file);
     }
     return null;
+  }
+
+  /** 파일 p 가 name 으로 다시 내보내는 .vue. 정의가 없는 script setup 화면도 찾는다. 없으면 null. */
+  private String vue(String p, String name, Set<String> seen) {
+    if (p.endsWith(".vue")) return p;
+    FrontDoc d = doc(p);
+    if (d == null || !seen.add(p + "\n" + name)) return null;
+    Import in = d.reexports.get(name);
+    // import Grid from './Grid.vue'; export { Grid } · export default Grid
+    if (in == null) in = d.imports.get(d.exportNames.getOrDefault(name, name));
+    if (in == null && name.equals(FrontDoc.DEFAULT_NAME)) for (Def x : d.defs) if (x.kind == Kind.DEFAULT && x.size() == 1) in = d.imports.get(d.tok(x.from).text());
+    if (in != null) {
+      String to = path(p, in.spec());
+      return to == null ? null : vue(to, in.name(), seen);
+    }
+    for (String spec : d.exportAll) {
+      String to = path(p, spec);
+      String found = to == null || to.endsWith(".vue") ? null : vue(to, name, seen);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  private static final Pattern REGISTERED = Pattern.compile("\\.component\\(\\s*['\"]([\\w-]+)['\"]\\s*,\\s*(?:([\\w$]+)|\\(\\)\\s*=>\\s*import\\(\\s*['\"]([^'\"]+))");
+  private record Registered(String at, String to) {}
+  private Map<String, List<Registered>> globals;
+
+  /** app.component('BaseGrid', Grid) 로 등록한 파일. 한 창에 앱이 여럿이면 가까운 쪽의 것이고, 없거나 어느 것인지 모르면 null. */
+  @org.jetbrains.annotations.Nullable String registered(String from, String tag) {
+    if (globals == null) {
+      globals = new HashMap<>();
+      for (String p : files.withWord("component")) {
+        files.check();
+        Matcher m = REGISTERED.matcher(String.valueOf(files.text(p)));
+        while (m.find()) {
+          Import in = m.group(2) == null ? null : doc(p).imports.get(m.group(2));
+          String to = m.group(3) != null ? path(p, m.group(3)) : in != null ? path(p, in.spec()) : null;
+          if (to != null) globals.computeIfAbsent(flat(m.group(1)), k -> new ArrayList<>()).add(new Registered(p, to));
+        }
+      }
+    }
+    String best = null;
+    int most = -1;
+    for (Registered r : globals.getOrDefault(flat(tag), List.of())) {
+      int n = common(r.at, from);
+      if (n == most && !r.to.equals(best)) best = null;
+      if (n <= most) continue;
+      best = r.to;
+      most = n;
+    }
+    return best;
   }
 
   /** before 뒤에 틀림없는 호출이 하나라도 있으면 true. */
@@ -1383,13 +1493,13 @@ public final class FrontFlow {
   }
 
   /** order-list → OrderList */
-  private static String pascal(String tag) {
+  static String pascal(String tag) {
     StringBuilder b = new StringBuilder();
     for (String w : tag.split("-")) if (!w.isEmpty()) b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
     return b.toString();
   }
 
-  private static String flat(String name) { return name.replaceAll("[-_:]", "").toLowerCase(Locale.ROOT); }
+  static String flat(String name) { return name.replaceAll("[-_:]", "").toLowerCase(Locale.ROOT); }
 
   /** mapActions("order", ["search"]) 로 가져온 이름이면 그 액션을 따라간다. */
   private boolean vuex(Scope s, List<String> chain, List<Site> trail, List<Call> out, int depth) {
@@ -1619,7 +1729,7 @@ public final class FrontFlow {
   }
 
   /** 파일이 내보내는 이름의 정의. 다시 내보내는 것(index 파일)도 따라간다. */
-  private Target exported(FrontDoc d, String name, Set<String> seen) {
+  Target exported(FrontDoc d, String name, Set<String> seen) {
     if (!seen.add(d.path + "\n" + name)) return null;
     if (name.equals(FrontDoc.ALL)) return new Target(d, null, Map.of());
     Import re = d.reexports.get(name);
@@ -1656,7 +1766,7 @@ public final class FrontFlow {
   }
 
   /** 정의 안의 이름: 객체 프로퍼티 · 클래스 메서드 · composable 이 돌려주는 것 · 스토어 액션 · 파일이 내보내는 것. */
-  private Target member(Target t, String name, int depth) {
+  Target member(Target t, String name, int depth) {
     if (depth > MAX_DEPTH) return null;
     if (t.def == null) {
       Target e = exported(t.doc, name, new HashSet<>());
@@ -1731,7 +1841,7 @@ public final class FrontFlow {
   }
 
   /** 함수가 돌려주는 식들의 토큰 범위. 안쪽 함수의 return 은 뺀다. */
-  private static List<int[]> returns(FrontDoc d, Def f) {
+  static List<int[]> returns(FrontDoc d, Def f) {
     List<int[]> out = new ArrayList<>();
     if (!d.tok(f.body).is("{")) {
       int from = f.body;
@@ -1776,10 +1886,24 @@ public final class FrontFlow {
         found = pick(normal(a));
         if (found != null) break;
       }
+      if (found == null) found = ofPackage(clean);
       if (found == null) found = bySuffix(from, clean);
     }
     resolved.put(key, found);
     return found;
+  }
+
+  /** 공통 소스를 패키지 이름으로 가져온 것: @group/common · @group/common/BaseGrid.vue. */
+  private String ofPackage(String spec) {
+    for (Map.Entry<String, String> e : files.packages().entrySet()) {
+      if (!spec.equals(e.getKey()) && !spec.startsWith(e.getKey() + "/")) continue;
+      String rest = spec.substring(e.getKey().length()).replaceFirst("^/(?:dist|lib|es)(?=/|$)", "");
+      for (String dir : List.of("/src", "", "/lib", "/packages")) {
+        String found = pick(normal(e.getValue() + dir + (rest.isEmpty() ? "/index" : rest)));
+        if (found != null) return found;
+      }
+    }
+    return null;
   }
 
   /** 같은 별칭은 같은 프런트 프로젝트 안에서 같은 뜻이라 src 앞까지만 구분한다. */
@@ -1809,6 +1933,12 @@ public final class FrontFlow {
       if (found != null) return found;
     }
     return null;
+  }
+
+  /** 이름이 name 인 파일들. */
+  List<String> named(String name) {
+    nearest("", "/" + name);
+    return byName.getOrDefault(name, List.of());
   }
 
   /** 이 글로 끝나는 파일 가운데 from 과 앞 경로가 가장 길게 같은 것. */
@@ -1841,7 +1971,7 @@ public final class FrontFlow {
     return null;
   }
 
-  private static String normal(String path) {
+  static String normal(String path) {
     List<String> out = new ArrayList<>();
     for (String p : path.split("/", -1)) {
       if (p.equals("..") && !out.isEmpty()) out.remove(out.size() - 1);

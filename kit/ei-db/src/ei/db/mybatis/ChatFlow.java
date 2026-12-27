@@ -29,6 +29,7 @@ import ei.db.front.FixSpot;
 import ei.db.front.FrontFlow;
 import ei.db.front.Samples;
 import ei.db.front.NameGuess;
+import ei.db.front.Publish;
 import ei.db.front.UrlMatch;
 import org.jetbrains.annotations.Nullable;
 
@@ -50,7 +51,7 @@ import java.util.regex.Pattern;
 /** 「AI 대화」 에 같이 보낼, 물어본 파일에서 이어지는 파일들: 화면 → API → 컨트롤러 → 서비스 → 매퍼 · 쿼리 · DTO. 화면 스레드 · 읽기 동작 안에서 부르지 않는다. */
 public final class ChatFlow {
   /** 이어지는 파일 하나: 지금 글과, 흐름이 지나가는 메서드 · 쿼리 이름(소문자). */
-  public record Stop(VirtualFile file, String text, Set<String> uses) {}
+  public record Stop(VirtualFile file, String text, Set<String> uses, boolean part) {}
 
   /** 이어지는 파일들과, 서버 쪽을 끝내 못 찾은 API 의 이름들(주소를 읽었으면 주소도). */
   public record Flow(List<Stop> stops, List<String> broken) {}
@@ -75,6 +76,10 @@ public final class ChatFlow {
   private static final Set<String> SCRIPTS = Set.of("js", "ts", "mjs", "cjs");
   /** 안내에 적는, 못 찾은 API 수. */
   private static final int MAX_BROKEN = 8;
+  /** 같이 보내는 공통 컴포넌트 · 함수 파일 수와 스타일 파일 수. */
+  private static final int MAX_COMMONS = 5;
+  private static final int MAX_STYLES = 2;
+  private static final Pattern SCREEN = Pattern.compile("(?i).*\\.(?:vue|jsx|tsx|jsp|html?)");
   /** 서버 쪽 다음 단계를 담는 필드의 타입 이름. */
   private static final Pattern LAYER = Pattern.compile(".*(?:Service|ServiceImpl|Mapper|Dao|DAO|Repository|Validator|Manager|Facade|Handler|Component|Client|Converter)");
   /** QtyUtil.toNumber( 처럼 클래스 이름으로 부른 곳. */
@@ -100,6 +105,7 @@ public final class ChatFlow {
     List<VirtualFile> begin = new ArrayList<>(starts);
     // 화면 쪽 이웃. 자리가 남을 때만 보내게 맨 뒤에 둔다.
     Set<VirtualFile> fronts = new LinkedHashSet<>();
+    Map<VirtualFile, String> styles = new LinkedHashMap<>();
     ProgressManager.getInstance().runProcess(() -> {
       for (VirtualFile f : starts) {
         if (CodeFlow.isFront(f)) {
@@ -143,13 +149,43 @@ public final class ChatFlow {
         if (fresh) for (VirtualFile f : all) if (CodeFlow.isFront(f)) for (String p : source.flow().routes(f.getPath())) fronts.add(source.front(p).file());
       }
       for (VirtualFile f : fronts) out.putIfAbsent(f, Set.of());
+      shared(begin, out, styles);
     }, indicator);
     List<Stop> stops = new ArrayList<>();
     out.forEach((f, uses) -> {
       String text = starts.contains(f) ? "" : ReadAction.compute(() -> f.isValid() ? MapperFiles.text(f) : "");
-      if (!text.isEmpty()) stops.add(new Stop(f, text, uses));
+      if (!text.isEmpty()) stops.add(new Stop(f, text, uses, false));
     });
+    styles.forEach((f, rules) -> stops.add(new Stop(f, rules, Set.of(), true)));
     return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)));
+  }
+
+  /** 물어본 화면이 쓰는 다른 폴더의 공통 컴포넌트 · 함수를 out 에, 퍼블리싱 HTML 을 out 에, 쓰는 class 의 스타일을 styles 에 더한다. */
+  private void shared(List<VirtualFile> begin, Map<VirtualFile, Set<String>> out, Map<VirtualFile, String> styles) {
+    Set<String> screens = new LinkedHashSet<>();
+    for (VirtualFile f : begin) if (CodeFlow.isFront(f)) screens.add(f.getPath());
+    // 서버 쪽에서 시작했으면 이어진 첫 화면.
+    if (screens.isEmpty()) for (VirtualFile f : out.keySet()) if (screens.isEmpty() && CodeFlow.isFront(f) && SCREEN.matcher(f.getName()).matches()) screens.add(f.getPath());
+    if (screens.isEmpty()) return;
+    FrontSource source = FrontSource.read(project);
+    FrontFlow flow = source.flow();
+    Set<String> used = new LinkedHashSet<>();
+    for (String p : screens) {
+      for (String c : flow.commons(p, MAX_COMMONS)) {
+        out.putIfAbsent(source.front(c).file(), Set.of());
+        // 버튼 · 표의 class 는 공통 컴포넌트 안에 있다.
+        used.addAll(Publish.classes(source.text(c)));
+      }
+      if (source.text(p) != null) used.addAll(Publish.classes(source.text(p)));
+      for (String part : flow.parts(p)) used.addAll(Publish.classes(source.text(part)));
+    }
+    if (used.isEmpty()) return;
+    String html = Publish.markup(source, source.all(), screens.iterator().next(), used);
+    if (html != null) out.putIfAbsent(source.front(html).file(), Set.of());
+    Publish.styles(source.extras(), used, MAX_STYLES).forEach((p, rules) -> {
+      VirtualFile f = LocalFileSystem.getInstance().findFileByPath(p);
+      if (f != null && !begin.contains(f)) styles.put(f, rules);
+    });
   }
 
   /** 새로 만드는 기능이 본뜰 만한 화면(화면이 없는 프로젝트면 컨트롤러) 파일들. 좋은 것부터. */

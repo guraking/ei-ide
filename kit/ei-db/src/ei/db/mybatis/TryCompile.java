@@ -251,7 +251,8 @@ final class TryCompile {
     Files.createDirectories(out);
     Files.createDirectories(src);
     Map<String, String> real = new LinkedHashMap<>();
-    List<String> args = new ArrayList<>(List.of("-d", slash(out.toString()), "-encoding", "UTF-8", "-nowarn", "-g:source,lines", "-Xmaxerrs", "200",
+    // -Xmaxerrs 0 은 에러를 모두 적으라는 말이다. 일부만 적으면 고치기 전 것과 견줄 수 없다.
+    List<String> args = new ArrayList<>(List.of("-d", slash(out.toString()), "-encoding", "UTF-8", "-nowarn", "-g:source,lines", "-Xmaxerrs", "0",
                                                 "-XDshould-stop.ifError=FLOW", "-XDshouldStopPolicyIfError=FLOW"));
     if (!u.level().isEmpty()) args.addAll(List.of("-source", u.level(), "-target", u.level()));
     if (u.processors().isEmpty()) args.add("-proc:none");
@@ -285,8 +286,8 @@ final class TryCompile {
     if (output.isTimeout()) throw new IOException(EiDbBundle.message("ai.act.compile.timeout"));
     List<JavacErrors.Error> errors = new ArrayList<>();
     for (JavacErrors.Error e : JavacErrors.parse(output.getStdout())) errors.add(new JavacErrors.Error(real.getOrDefault(e.file(), e.file()), e.line(), e.message(), e.code(), e.detail()));
-    // javac 자체가 실패했는데 읽을 에러가 없다(옵션을 모름 · 메모리 부족).
-    if (output.getExitCode() != 0 && errors.isEmpty() && !stop.getAsBoolean()) throw new IOException(cut(output.getStdout().strip()));
+    // 파일을 적은 에러가 하나도 없으면 javac 자체가 실패한 것이다(옵션 · 판을 모름 · 메모리 부족).
+    if (output.getExitCode() != 0 && errors.stream().allMatch(e -> e.file().isEmpty()) && !stop.getAsBoolean()) throw new IOException(cut(output.getStdout().replaceAll("(?m)^Picked up .*\\R", "").strip()));
     return errors;
   }
 

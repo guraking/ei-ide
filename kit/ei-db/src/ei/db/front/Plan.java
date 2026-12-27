@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -250,7 +251,7 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern WANTED = Pattern.compile("(?:이게|오게|가게|르게|리게|지게|으로|로|처럼|개발|신규|생성|연동)$");
   /** 잘못된 것을 말한 문장: 「값이 안 나와」 「에러나」. */
   private static final Pattern BROKEN = Pattern.compile("(?:안\\s*(?:돼|됨|되네|되는데|나와|나옴|나오네|눌려|눌림|먹어|먹혀|먹힘|떠|뜸|보여|보임|열려|열림|닫혀|닫힘|바뀌어|바뀜|맞아|맞음|들어가|지워져|저장돼|저장됨)"
-    + "|(?:에러|오류|예외|undefined|null|NaN|하얗게|빈\\s*화면\\S?|깨져|두\\s*번|중복\\S?)\\s*(?:나|남|나와|나옴|떠|뜸|발생|발생해|보여|호출돼|저장돼)|이상해|이상함|틀려|깨져|느려|느림)(?:요|서|네|네요)?$");
+    + "|(?:에러|오류|예외|exception|undefined|null|NaN|하얗게|틀리게|다르게|잘못|빈\\s*화면|깨져|두\\s*번|중복)\\s*(?:만|으로|로|이|가|은|는|도)?\\s*(?:나|남|난다|나와|나옴|나온다|떠|뜸|뜬다|발생|발생해|발생함|발생한다|보여|보임|눌려|호출돼|저장돼)|이상해|이상함|틀려|틀림|깨져|깨짐|깨지|느려|느림)(?:요|서|네|네요)?$", Pattern.CASE_INSENSITIVE);
   /** 「해 줘」 로 끝나도 코드를 바꾸는 일이 아닌 것. */
   private static final Pattern ANSWER = Pattern.compile("(?:비교|추천|답|답변|번역|계산|예상|추정|추적|조언|제안|읽어|가르쳐|골라|세어|풀어서|풀이|짚어|따라가|이해시켜|도와)\\S*\\s*(?:줘|줘요|주세요|주라|줄래|부탁\\S*)$");
   private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
@@ -297,8 +298,40 @@ public record Plan(List<String> questions, List<Step> steps) {
     return DO.matcher(s).find() && end || CHANGE.matcher(s).find() && (end || !mark && !ASKS.matcher(s).find());
   }
 
-  /** 지우라고 한 일인가. */
-  public static boolean removes(String text) { return Pattern.compile("삭제|제거|빼[고줘기]|뺀다|지우|지운|없애|없앤").matcher(text).find(); }
+  /** 지우거나 빼라는 말. asked 는 해 달라는 말이라 무엇이든 지우라는 것이고, 나머지(한다 · 하고)는 「주문을 삭제한다」 처럼 만들 기능일 수 있다. */
+  private static final Pattern REMOVES = Pattern.compile("(?m)(?<asked>(?:삭제|제거)\\s*(?:좀\\s*)?(?:해\\s*(?:줘|주세요|주십|달라|버려)|하세요|하십시오|하자|하라|부탁|하고\\s*싶)|제거(?=\\s*(?:[.!,;)]|$))|빼\\s*(?:줘|주세요|주십|자|라|버려|고\\s*싶)|지(?:워\\s*(?:줘|주세요|주십|라|버려)|우(?:자|세요|고\\s*싶))|없애\\s*(?:줘|주세요|주십|자|라|버려|고\\s*싶))"
+                                                         + "|(?:삭제|제거)\\s*(?:하고|한다|합니다|함|할\\s*것|필요)|삭제(?=\\s*(?:[.!,;)]|$))|(?<cut>빼(?:고|기)|뺀다|뺍니다|뺌|지우고|지운다|지웁니다|없애고|없앤다|없앱니다)");
+  private static final Pattern TAIL = Pattern.compile("[`'\"」)]*\\s*(?:을|를|은|는|이|가|도|만)?\\s*(?:좀|모두|전부|다|같이|함께|바로)?\\s*$");
+  /** 코드에만 있는 것의 이름으로 끝나는 말. */
+  private static final Pattern CODE_WORD = Pattern.compile("(?:칼럼|컬럼|필드|조건|조건문|메서드|메소드|함수|주석|버튼|단추|쿼리|파라미터|변수|상수|어노테이션|임포트|태그|속성|별칭|조인|정렬|구문|블록|클래스|로직|기능|체크박스|팝업|부분|줄|호출|의존성|검증|이거|이것|그거|여기)$|^[`'\"@]*(?!TB_|T_)[A-Za-z_$][\\w$.@()]*$");
+  /** 데이터의 이름이기도 해, 삭제가 아니라 빼거나 지우라고 할 때만 코드로 보는 말. */
+  private static final Pattern MAYBE_CODE = Pattern.compile("(?:코드|로그|파일|항목|메뉴|처리|탭|링크)$");
+  private static final Pattern UNUSED = Pattern.compile("중복(?:된|되는)?\\s*코드|안\\s*쓰|쓰지\\s*않|쓰이지|사용\\s*(?:하지|안)|미사용|불필요|필요\\s*없");
+  /** 「SELECT 에서 비고를」 처럼 코드의 어디에서 빼는지 적은 말. */
+  private static final Pattern FROM_CODE = Pattern.compile("(?:SELECT|INSERT|UPDATE|WHERE|목록|쿼리|화면|그리드|표|폼|엑셀|매퍼|DTO|VO|응답)\\s*(?:절|문|항목)?\\s*에서\\s+\\S");
+  /** 값에서 빼는 것이라 코드를 지우라는 말이 아니다. */
+  private static final Pattern VALUES = Pattern.compile("(?:공백|빈칸|여백|하이픈|대시|중복|문자|쉼표|콤마|개행|줄바꿈|소수점|(?<!조)건|행|데이터)$");
+  private static final Pattern WHEN = Pattern.compile("누르면|클릭|(?:선택|체크)[한된]|(?:삭제|취소|탈퇴|해지|반려|만료)[한된](?!\\s*(?:칼럼|컬럼|필드|메서드|변수))|일괄|여러\\s*건|하면|되면");
+  /** 데이터를 지울 때 같이 할 일을 말한 것. */
+  private static final Pattern DELETES = Pattern.compile("(?:삭제|탈퇴|취소|해지)(?:할\\s*때|하면|되면)|(?:지우|없애)면|지울\\s*때");
+
+  /** 코드를 지우라고 한 일인가. 「삭제 기능 추가」 · 「삭제 여부」 · 「주문을 삭제한다」 · 「취소 건은 빼고 합계」 처럼 만들 기능이나 값을 말한 것은 아니다. */
+  public static boolean removes(String text) {
+    for (Matcher m = REMOVES.matcher(text); m.find(); ) {
+      int from = m.start();
+      while (from > 0 && ".!?\n:：;,".indexOf(text.charAt(from - 1)) < 0) from--;
+      String clause = text.substring(from, m.start());
+      String what = TAIL.matcher(clause.stripTrailing()).replaceFirst("");
+      what = what.substring(Math.max(what.lastIndexOf(' '), what.lastIndexOf('\t')) + 1);
+      if (VALUES.matcher(what).find()) continue;
+      if (CODE_WORD.matcher(what).find() || UNUSED.matcher(clause).find()) return true;
+      if (DELETES.matcher(clause).find()) continue;
+      boolean asked = m.group("asked") != null;
+      if ((asked || m.group("cut") != null) && (MAYBE_CODE.matcher(what).find() || FROM_CODE.matcher(clause).find())) return true;
+      if (asked && !WHEN.matcher(clause).find()) return true;
+    }
+    return false;
+  }
 
   private static final Pattern ADDED = Pattern.compile("(?<![\\w$.])([a-z][\\w$]*)(?:\\s*\\([^)]*\\))?[`'」]?\\s*(?:\\([^)]*\\)\\s*)?(?:필드|메서드|프로퍼티|속성|변수)[을를]?\\s*(?:새로\\s*)?(?:추가|만든|만들|선언|생성)");
 
@@ -527,14 +560,6 @@ public record Plan(List<String> questions, List<Step> steps) {
   /** 답의 고친 묶음을 넣는다. whole 이 false 면 줄여 보낸 글이라 파일 전체 답은 받지 않는다(보내지 않은 코드가 사라진다). */
   public static AiEdits.Result apply(String text, boolean whole, String answer) { return AiEdits.apply(text, answer, whole ? FixFile.MAY_LOSE : -1); }
 
-  /** 한 번 더 물은 답을 넣는다. 원래 글에 다 못 넣으면 앞 답을 넣은 글에 넣어 본다. */
-  public static AiEdits.Result apply(String text, boolean whole, AiEdits.Result first, String second) {
-    AiEdits.Result fresh = apply(text, whole, second);
-    if (fresh.applied() > 0 && fresh.failed().isEmpty()) return fresh;
-    AiEdits.Result onTop = AiEdits.apply(first.text(), second, -1);
-    return onTop.applied() > 0 && onTop.failed().isEmpty() ? new AiEdits.Result(onTop.text(), first.applied() + onTop.applied(), List.of()) : fresh;
-  }
-
   /** 답에서 넣지 못한 묶음 · 지어낸 이름을 짚어 한 번 더 묻는 글. */
   public static String again(String text, List<String> failed, List<String> invented, List<String> strange, List<String> absent, List<String> doubts, int errorLine) {
     StringBuilder b = new StringBuilder();
@@ -543,7 +568,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       for (String f : failed) b.append(f.length() > SHOWN ? f.substring(0, SHOWN) + "…" : f.strip()).append("\n---\n");
       StringBuilder near = new StringBuilder();
       for (String f : failed) {
-        String lines = AiEdits.nearest(text, f);
+        String lines = AiEdits.nearest(text, MARKS.matcher(f).replaceAll(""));
         if (!lines.isEmpty() && near.indexOf(lines) < 0) near.append(lines).append("---\n");
       }
       if (!near.isEmpty()) b.append("[지금 글] 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near);
@@ -557,18 +582,66 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   private static final int SHOWN = 600;
+  /** 쓰다 끊긴 묶음의 첫 줄과, 가운데 줄부터 끝까지. 나머지가 찾던 줄들이다. */
+  private static final Pattern MARKS = Pattern.compile("(?s)\\A\\s*<{5,}[^\\n]*(?:\\n|\\z)|(?m:^)[ \\t]*={5,9}[ \\t]*(?:\\n.*|\\z)");
 
   private static final Pattern CODE = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n(.*?)^[ \\t]*```[ \\t]*$");
 
-  /** 새 파일 답에서 코드. 블록이 여럿이면 가장 긴 것, 끊겼거나 줄여 적었으면 null. */
-  public static String fresh(String answer) {
+  /** 글에서 가장 마지막에 적은 파일 이름 뒤의 글이 이러면, 그 파일을 말만 한 것이 아니라 그 파일에 넣는다는 말이다. */
+  private static final Pattern INTO = Pattern.compile("^[`*\"'」)]*\\s*(?:파일)?\\s*(?:[:：(]|$|의\\s|에(?!서|\\s*(?:더한|추가한|있는|만든|적은))|[을를]\\s)");
+
+  /**
+   * 답에서 다른 파일에 넣을 묶음을 뺀 것.
+   *
+   * @param name 이번 파일의 이름
+   * @param fits (파일 이름, 묶음) 이 그 파일에 들어가는가. 모르는 파일이면 null
+   * @param left 뺀 묶음마다 [파일 이름, 묶음]
+   */
+  public static String mine(String answer, String name, BiFunction<String, String, Boolean> fits, List<String[]> left) {
+    String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
+    StringBuilder out = new StringBuilder();
+    int from = 0;
+    // 파일 이름 없이 이어 쓴 묶음은 앞 묶음과 같은 파일의 것이다.
+    String at = "";
+    boolean into = false;
+    for (int[] b : AiEdits.blocks(a)) {
+      String above = a.substring(from, b[0]);
+      out.append(above);
+      String block = a.substring(b[0], b[1]);
+      from = b[1];
+      String last = "";
+      for (String l : above.split("\n")) if (!l.isBlank() && !l.strip().startsWith("```")) last = l;
+      if (!last.isEmpty()) at = "";
+      for (Matcher m = FILE.matcher(last); m.find(); ) {
+        String file = slash(m.group());
+        file = file.substring(file.lastIndexOf('/') + 1);
+        if (at.equals(name)) continue;
+        at = file;
+        into = INTO.matcher(last.substring(m.end())).find();
+      }
+      Boolean other = at.isEmpty() || at.equals(name) ? Boolean.FALSE : fits.apply(at, block);
+      boolean here = other == null || other ? Boolean.TRUE.equals(fits.apply(name, block)) : true;
+      if (here && !(Boolean.TRUE.equals(other) && into)) out.append(block);
+      else left.add(new String[]{at, block});
+    }
+    return out.append(a.substring(from)).toString();
+  }
+
+  /** 자바는 파일과 이름이 같은 타입을, XML 은 태그를 쓴 코드만 그 파일의 것이다. */
+  private static boolean fits(String name, String code) {
+    if (name.endsWith(".java")) return Pattern.compile("(?m)^(?!\\s*+(?:\\*|//|/\\*)).*\\b(?:class|interface|enum|record)\\s+" + Pattern.quote(name.replaceFirst("\\.java$", "")) + "\\b").matcher(code).find();
+    return !name.endsWith(".xml") || code.stripLeading().startsWith("<");
+  }
+
+  /** 새 파일 name 의 답에서 코드. 블록이 여럿이면 그 파일의 것 가운데 가장 긴 것, 그 파일의 것이 없거나 끊겼거나 줄여 적었으면 null. */
+  public static String fresh(String answer, String name) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     String best = null;
     int end = 0;
     Matcher m = CODE.matcher(a);
     while (m.find()) {
       end = m.end();
-      if (best == null || m.group(1).length() > best.length()) best = m.group(1);
+      if (fits(name, m.group(1)) && (best == null || m.group(1).length() > best.length())) best = m.group(1);
     }
     if (best == null || best.isBlank() || a.substring(end).contains("```") || AiEdits.elided("", best)) return null;
     return best.stripTrailing() + "\n";

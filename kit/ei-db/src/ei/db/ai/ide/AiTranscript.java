@@ -45,6 +45,7 @@ import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
+import ei.db.front.AiEdits;
 import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerMerge;
@@ -439,8 +440,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       waiting(text);
     }
 
-    /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. */
-    void changed(Map<String, Shown> shown) { this.shown = shown; }
+    /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. 글이 그대로면 다시 그리지 않으므로 이미 다 받은 코드에도 버튼 · 바뀐 줄을 단다. */
+    void changed(Map<String, Shown> shown) {
+      this.shown = shown;
+      for (View v : views) if (!v.open()) v.done();
+    }
 
     /** 받은 답을 다듬은 글로 바꾼다. */
     void settle(String text) {
@@ -738,8 +742,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 이 코드에 보일 버튼들. 원본이 없는 조각만 커서 자리에 넣는다. */
     static List<Put> of(String lang, String code, @Nullable Shown s) {
-      // 자리를 찾지 못해 바꿀 줄만 보인 것은 넣을 수 있는 코드가 아니다.
-      if (lang.equals("diff")) return List.of();
+      // 자리를 찾지 못해 바꿀 줄만 보인 것 · 원본에 끼우지 않은 SEARCH/REPLACE 는 넣을 수 있는 코드가 아니다.
+      if (lang.equals("diff") || AiEdits.marked(code)) return List.of();
       if (s != null && s.created != null) return List.of(CREATE);
       if (s != null && s.was.isBlank() && s.apply != null) return List.of(ADD);
       if (s != null ? s.was.isBlank() : !AnswerMerge.applicable(lang, code)) return List.of(CARET);
@@ -897,6 +901,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       boolean fresh = s != null && s.created != null;
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
       links.setVisible(true);
+      links.revalidate();
+      links.repaint();
     }
 
     @Override

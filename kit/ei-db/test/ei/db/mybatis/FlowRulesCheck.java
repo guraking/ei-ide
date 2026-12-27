@@ -90,10 +90,16 @@ public class FlowRulesCheck {
     eq(FlowRules.hasTable("SELECT * FROM OTHER.TB_USER, TB_USER", "APP", "TB_USER"), true);
 
     eq(FlowRules.skippedFront("src/views/User.vue"), false);
+    eq(FlowRules.skippedFront("src/views/out/OutOrder.vue"), false);
+    eq(FlowRules.skippedFront("out/production/src/a.js"), true);
     eq(FlowRules.skippedFront("node_modules/a/index.js"), true);
     eq(FlowRules.skippedFront("web/dist/app.js"), true);
     eq(FlowRules.skippedFront("bin/static/js/app.js"), true);
     eq(FlowRules.skippedFront("src/dist.js"), false);
+    eq(FlowRules.skippedFront("src/order-api/target/classes/mapper/OrderMapper.xml"), true);
+    eq(FlowRules.skippedFront("src/order-web/target/classes/static/js/order.js"), true);
+    eq(FlowRules.skippedFront("src/order-web/bin/main/static/js/order.js"), true);
+    eq(FlowRules.skippedFront("src/views/out/main/OutMain.vue"), false);
 
     eq(FlowRules.isDtoName("UserDto"), true);
     eq(FlowRules.isDtoName("UserVO"), true);

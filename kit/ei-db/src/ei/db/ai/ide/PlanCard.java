@@ -333,6 +333,7 @@ final class PlanCard extends NonOpaquePanel {
         step.on = on.isSelected();
         // 만든 단계를 빼면 그 단계와 뒤의 결과도 다시 만든다.
         if (step.state != PlanRun.State.READY && step.state != PlanRun.State.APPLIED) plan.reset(plan.steps.indexOf(step));
+        plan.settle(request);
         PlanCard.this.refresh();
       });
       dir.setForeground(NamedColorUtil.getInactiveTextColor());

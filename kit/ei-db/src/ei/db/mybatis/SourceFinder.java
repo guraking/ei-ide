@@ -4,8 +4,8 @@ import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootManager;
+import com.intellij.openapi.util.io.FileUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
-import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
@@ -439,23 +439,17 @@ public final class SourceFinder {
 
   // ---------------------------------------------------------------- 새 파일
 
-  /** 새 파일의 절대 경로. 프로젝트 폴더 바로 아래의 폴더부터 적었으면 거기에, 아니면 {@link #newPath}. */
-  public @Nullable String place(String path) {
-    String base = project.getBasePath();
-    boolean full = path.startsWith("/") || path.matches("[A-Za-z]:.*") || base == null || !path.contains("/");
-    return full || LocalFileSystem.getInstance().findFileByPath(base + "/" + path.substring(0, path.indexOf('/'))) == null ? newPath(path) : newPath(base + "/" + path);
-  }
-
-  /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
+  /** 새 파일의 절대 경로. 적은 폴더가 실제 폴더와 가장 깊게 맞는 자리(같으면 프로젝트 폴더)에, 폴더를 안 적었으면 이름 끝이 같은 파일(…Dto.java)이 있는 폴더에 둔다. 자리를 못 정하면 null. */
   public @Nullable String newPath(String path) {
     String p = path.replace('\\', '/');
     String base = project.getBasePath();
-    if (p.matches("[A-Za-z]:/.*") || p.startsWith("/")) return p.contains("/../") || base == null || !VfsUtilCore.isAncestor(new java.io.File(base), new java.io.File(p), true) ? null : p;
+    if (p.matches("[A-Za-z]:/.*") || p.startsWith("/")) return p.contains("/../") || !inside(p) ? null : p;
     if (List.of(p.split("/")).contains("..")) return null;
     int slash = p.lastIndexOf('/');
     if (slash < 0) {
       VirtualFile s = sample(null, p);
-      VirtualFile dir = s != null ? s.getParent() : near.isEmpty() ? null : near.get(0).getParent();
+      // 화면 폴더에 자바 파일을, 자바 폴더에 화면 파일을 두지 않는다.
+      VirtualFile dir = s != null ? s.getParent() : near.isEmpty() || p.endsWith(".java") || near.get(0).getName().endsWith(".java") ? null : near.get(0).getParent();
       return dir == null ? null : dir.getPath() + "/" + p;
     }
     List<VirtualFile> roots = new ArrayList<>();
@@ -467,11 +461,22 @@ public final class SourceFinder {
     }
     Collections.addAll(roots, ProjectRootManager.getInstance(project).getContentRoots());
     Collections.addAll(roots, ProjectRootManager.getInstance(project).getContentSourceRoots());
-    String[] dirs = p.substring(0, slash).split("/");
+    // views/order/OrderPopup.vue 처럼 가운데부터 적은 것은 고치는 파일의 위 폴더들에서 찾는다.
+    for (VirtualFile n : near) {
+      VirtualFile root = ProjectFileIndex.getInstance(project).getContentRootForFile(n);
+      if (root != null) for (VirtualFile d = n.getParent(); d != null && !d.equals(root); d = d.getParent()) roots.add(d);
+    }
+    roots.removeIf(r -> r == null || !r.isInLocalFileSystem());
+    VirtualFile best = deepest(roots, p.substring(0, slash).split("/"));
+    return best == null ? null : best.getPath() + "/" + p;
+  }
+
+  /** dirs 의 폴더가 가장 깊게까지 있는 곳. 같으면 앞의 것. */
+  static @Nullable VirtualFile deepest(List<VirtualFile> roots, String[] dirs) {
+    for (VirtualFile r : List.copyOf(roots)) roots.add(above(r, dirs));
     VirtualFile best = null;
     int most = -1;
     for (VirtualFile r : roots) {
-      if (r == null || !r.isInLocalFileSystem()) continue;
       VirtualFile at = r;
       int n = 0;
       while (n < dirs.length && at.findChild(dirs[n]) instanceof VirtualFile c && c.isDirectory()) {
@@ -482,7 +487,30 @@ public final class SourceFinder {
       most = n;
       best = r;
     }
-    return best == null ? null : best.getPath() + "/" + p;
+    return best;
+  }
+
+  /** 프로젝트 폴더나, 같은 창에 붙인 다른 폴더의 안인가. */
+  private boolean inside(String path) {
+    String base = project.getBasePath();
+    if (base != null && FileUtil.isAncestor(base, path, true)) return true;
+    for (VirtualFile r : ProjectRootManager.getInstance(project).getContentRoots()) if (FileUtil.isAncestor(r.getPath(), path, true)) return true;
+    return false;
+  }
+
+  /** dirs 가 root 자신의 이름부터 적은 것이면(front/src/views, root 는 …/front) 그 이름이 시작되는 폴더, 아니면 root. 이름이 같은 폴더가 root 안에도 있으면(front/front/src) 안의 것을 적은 것이다. */
+  private static VirtualFile above(VirtualFile root, String[] dirs) {
+    if (dirs.length > 1 && root.findChild(dirs[0]) instanceof VirtualFile c && c.findChild(dirs[1]) != null) return root;
+    VirtualFile out = root;
+    VirtualFile up = root;
+    String head = "";
+    for (String dir : dirs) {
+      up = up.getParent();
+      if (up == null) break;
+      head += "/" + dir;
+      if (root.getPath().endsWith(head)) out = up;
+    }
+    return out;
   }
 
   /** 새 파일이 모양 · 인코딩 · 줄바꿈을 따를 파일: 같은 폴더(dir)나 고치는 파일에 가까운 폴더에서 이름 끝이 같은 것(OrderDto → …Dto). 없으면 같은 폴더의 확장자가 같은 것. */

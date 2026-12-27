@@ -61,8 +61,8 @@ public final class PlanCheck {
     String text = "class A {\n  int a;\n}\n";
     eq(Plan.apply(text, true, "<<<<<<< SEARCH\n  int a;\n=======\n  int a;\n  int b;\n>>>>>>> REPLACE\n").text(), "class A {\n  int a;\n  int b;\n}\n");
     eq(Plan.apply(text, false, "```java\nclass A {}\n```").applied(), 0);
-    eq(Plan.fresh("```java\nclass N {}\n```"), "class N {}\n");
-    eq(Plan.fresh("만들 수 없습니다"), null);
+    eq(Plan.fresh("```java\nclass N {}\n```", "N.java"), "class N {}\n");
+    eq(Plan.fresh("만들 수 없습니다", "N.java"), null);
 
     String out = """
       C:\\w\\A.java:3: error: cannot find symbol
@@ -110,6 +110,8 @@ public final class PlanCheck {
     eq(Plan.idle("remainDays 필드 추가. null 체크는 필요 없음"), false);
     eq(Plan.idle("값이 없으면 빈칸으로 보인다"), false);
     eq(Plan.removes("비고 칼럼을 빼줘") && !Plan.removes("남은 일수를 표시해줘"), true);
+    removes();
+    others();
     String grows = "### 계획\n1. 파일: a/OrderService.java\n   할 일: 값을 넣는다\n2. 파일: b/OrderList.vue\n   할 일: OrderDto 의 새 필드 (남은 일수) 를 표에 추가\n";
     eq(Plan.parse(grows).forgotten().toString(), "[OrderDto]");
     eq(Plan.parse(grows + "3. 파일: a/OrderDto.java\n   할 일: remainDays 필드 추가\n").forgotten().toString(), "[]");
@@ -131,10 +133,10 @@ public final class PlanCheck {
     eq(Plan.markdown(titled.steps().get(0).task()), "- `onDtChange`: `cond.bgnDt` 에 넣는다\n- `required`: 뺀다\n");
     eq(Plan.markdown("save() 가 TB_ORDER 를 읽는다. API 는 그대로\n\n2. OrderDto.java 의 null 확인"), "- `save()` 가 `TB_ORDER` 를 읽는다. API 는 그대로\n- `OrderDto.java` 의 null 확인\n");
     // 고쳐 달라는 말이 없으면 분석이다.
-    for (String q : List.of("이 화면 분석해줘", "저장 흐름 설명해줘", "위험한 코드 있는지 찾아줘", "수정할 곳 알려줘", "왜 null 이 들어가?", "고치지 말고 문제만 봐줘", "고치지 마. 왜 느린지 알려줘", "수정하지 말고 고칠 곳만 알려줘", "분석만 해줘", "이거 수정하면 어떻게 돼?", "저장 처리 흐름", "에러 처리 어떻게 하고 있어?", "정렬 설정 설명해줘", "이거 연결해주는 데가 어디야?", "비교해줘", "소스도 보여줘", "호출하는 곳도 보여줘", "어떤 API 쓰는지 보여줘", "이거 왜 안돼", "이게 어디로", "둘 중 하나 추천해줘", "에러 원인", "이 부분 읽어줘", "이 코드 이해가 안돼", "흐름 좀 짚어줘"))
+    for (String q : List.of("이 화면 분석해줘", "저장 흐름 설명해줘", "위험한 코드 있는지 찾아줘", "수정할 곳 알려줘", "왜 null 이 들어가?", "고치지 말고 문제만 봐줘", "고치지 마. 왜 느린지 알려줘", "수정하지 말고 고칠 곳만 알려줘", "분석만 해줘", "이거 수정하면 어떻게 돼?", "저장 처리 흐름", "에러 처리 어떻게 하고 있어?", "정렬 설정 설명해줘", "이거 연결해주는 데가 어디야?", "비교해줘", "소스도 보여줘", "호출하는 곳도 보여줘", "어떤 API 쓰는지 보여줘", "이거 왜 안돼", "이게 어디로", "둘 중 하나 추천해줘", "에러 원인", "이 부분 읽어줘", "이 코드 이해가 안돼", "에러가 왜 나", "에러가 나는 이유", "어디서 오류가 나", "저장하면 에러가 나?", "흐름 좀 짚어줘"))
       eq(q + Plan.explains(q, false), q + true);
     for (String q : List.of("null 체크 추가해줘", "목록에 납기일 보여줘", "버그 찾아서 고쳐줘", "정렬을 최신순으로 바꿔 줄 수 있어?", "조회 조건에 상태를 넣어줘", "쿼리 짜줘", "수량이 비었을 때 막아줘", "null 처리 해줘", "날짜 형식 맞춰 주세요", "버튼 숨겨줄 수 있어?", "수정해줘 속도 개선", "속도 개선해줘", "에러 고쳐줘", "컬럼 추가해줘",
-                           "조회 건수도 보여줘", "로딩바 보여줘", "저장 후 재조회 해줘", "금액 콤마 찍어줘", "필수값 체크해줘", "권한 없으면 버튼 안보이게", "글자색 빨간색으로", "재고 조회 화면 개발해줘", "재고 관리 기능 개발", "API 연동해줘", "값이 안 나와", "에러나", "버튼이 안 눌려", "undefined 나와",
+                           "조회 건수도 보여줘", "로딩바 보여줘", "저장 후 재조회 해줘", "금액 콤마 찍어줘", "필수값 체크해줘", "권한 없으면 버튼 안보이게", "글자색 빨간색으로", "재고 조회 화면 개발해줘", "재고 관리 기능 개발", "API 연동해줘", "값이 안 나와", "에러나", "버튼이 안 눌려", "undefined 나와", "조회 결과가 없으면 에러가 나", "저장하면 오류가 나요", "조회하면 에러가 떠", "저장하면 오류가 발생해", "수량이 undefined 로 나와", "합계가 틀리게 나와", "버튼이 두 번 눌려", "중복으로 저장돼", "글자가 깨지네",
                            "selectStockList 에서 네 곳만 고쳐줘.\n1) 날짜 조건을 범위 비교로\nSELECT 컬럼, 주석은 한 글자도 바꾸지 마. 전체를 다시 쓰지 마", "주석은 건드리지 말고 속도 개선해줘"))
       eq(q + Plan.explains(q, false), q + false);
     // 계획을 두고 주고받는 중에는 묻는 말만 분석이다.
@@ -162,6 +164,59 @@ public final class PlanCheck {
     eq(put("a('x');\na('x');\n", "a(‘x’);", "c();"), "a('x');\na('x');\n");
     System.out.println("PlanCheck " + count + " ok");
   }
+
+  /** 코드를 지우라는 말만 가린다. 지우는 기능 · 삭제 여부 · 값에서 빼는 것은 아니다. */
+  private static void removes() {
+    for (String s : List.of("비고 칼럼 삭제해줘", "비고 칼럼을 빼줘", "미사용 메서드 제거", "custNm 조건 삭제", "불필요한 조인 없애줘", "주석 지워줘", "이 필드 제거하고 싶어", "사용 안하는 import 삭제 부탁해", "SELECT 에서 비고를 뺀다",
+                            "조건을 삭제하고 정렬을 추가해줘", "로그를 지우고 저장만 해줘", "(+) 조인을 빼고 스칼라 서브쿼리로 바꿔줘", "등록할 때 시퀀스 selectKey 빼고 INSERT 에 바로 쓰게 해줘", "배송일 칼럼 빼줘", "이 조건은 빼고 조회해줘", "엑셀 버튼을 없애줘",
+                            "비고 제거", "- saveOrder: 안 쓰는 변수를 삭제한다", "orderMemo 를 삭제한다", "- selectOrderList: NVL 을 뺀다", "@Transactional 제거해주세요", "이거 지워줘", "삭제 버튼 제거해줘", "삭제 기능은 빼줘", "더 이상 쓰지 않는 로그 삭제할 것", "화면에서 전화번호 빼줘",
+                            "중복 코드 제거하고 공통 메서드로 뽑아줘", "저장할 때 뜨는 알림 지워줘", "비고는 목록에서 빼줘", "로그인할 때 비밀번호 검사 빼줘"))
+      eq(s + Plan.removes(s), s + true);
+    for (String s : List.of("주문 삭제 기능 추가해줘", "주문 삭제 기능을 추가해줘", "주문 삭제 API 만들어줘", "삭제 여부(DEL_YN) 조건 추가해줘", "삭제 여부를 조건으로 받을 수 있게 해줘", "삭제된 주문도 조회되게 해줘", "할인 금액을 빼고 합계를 보여줘", "첨부파일 삭제 시 이력 남겨줘",
+                            "주문 삭제하는 메서드 추가해줘", "삭제할 때 권한 확인", "- deleteOrder: 주문을 삭제한다", "- deleteOrder: orderNo 로 삭제한다", "삭제해도 되는지 확인하는 로직 추가", "남은 일수를 표시해줘", "삭제를 여러 건으로 바꿔줘", "삭제 로그 추가해줘",
+                            "삭제여부 컬럼도 목록에 보이게 해줘. 삭제된 사용자도 구분하게", "상세랑 삭제에 userId 빈값 체크 넣어줘", "삭제 결과에 메시지도 내려줘", "삭제에 롤백 조건 넣어줘", "삭제할 때 자기 자신은 못 지우게 해줘", "updateUser 에서 수정자 null 이면 빼고 저장해줘",
+                            "삭제 버튼 추가해줘", "선택한 주문을 일괄 삭제해줘", "버튼을 누르면 삭제하고 목록을 다시 조회해줘", "전화번호에서 하이픈을 빼고 저장해줘", "앞뒤 공백을 제거해줘", "목록에서 중복 제거해줘", "취소된 건은 빼고 보여줘", "- deleteFile: 첨부 파일을 삭제한다",
+                            "TB_ORDER 를 삭제하고 이력을 남긴다", "- deleteOrder: 주문 삭제", "deleteOrder 를 호출하게 해줘", "삭제 요청 목록 조회 추가해줘", "휴지통에서 지운 주문을 복구해줘",
+                            "회원 삭제할 때 주문도 같이 지워줘", "게시글을 지우면 첨부파일도 지워줘", "주문을 삭제하면 이력도 삭제해줘", "삭제된 주문은 목록에서 빼줘", "중복 제거하고 정렬해줘"))
+      eq(s + Plan.removes(s), s + false);
+  }
+
+  /** 다른 파일의 이름 아래 쓴 묶음과 코드 블록은 이번 파일의 것이 아니다. */
+  private static void others() {
+    String own = block("  int save(Order o);", "  int save(Order o);\n  int cancel(Order o);");
+    String other = block("  int update(Order o);", "  int update(Order o);\n  int cancel(Order o);");
+    String both = block("  Order one(long no);", "  Order one(long no);\n  int cancels(List<Long> nos);");
+    java.util.Map<String, String> texts = java.util.Map.of("OrderService.java", "interface OrderService {\n  Order one(long no);\n  int save(Order o);\n}\n", "OrderMapper.java", "interface OrderMapper {\n  Order one(long no);\n  int update(Order o);\n}\n");
+    java.util.function.BiFunction<String, String, Boolean> fits = (f, b) -> texts.containsKey(f) ? AiEdits.piece(texts.get(f), b).failed().isEmpty() : null;
+    List<String[]> left = new java.util.ArrayList<>();
+    String said = "OrderService.java\n" + own + "`com/a/OrderMapper.java`:\n" + both + other;
+    String mine = Plan.mine(said, "OrderService.java", fits, left);
+    eq(mine.contains(own.strip()) && !mine.contains(both.strip()) && !mine.contains(other.strip()), true);
+    eq(left.size() + left.get(0)[0] + left.get(1)[0], "2OrderMapper.javaOrderMapper.java");
+    // 이름만 말했거나, 그 파일에는 없는 줄이거나, 이름을 적지 않은 묶음은 그대로 둔다.
+    for (String s : List.of(own, "OrderMapper.java 의 update 를 부른다.\n" + own, "`OrderMapper.java` 에 있는 one 과 같은 자리\n" + both, "OrderDto.java 의 값을 쓴다\n" + own, "`OrderMapper.java`\n" + block("  int nothing();", "  int x();"))) {
+      left.clear();
+      eq(Plan.mine(s, "OrderService.java", fits, left).contains("SEARCH") && left.isEmpty(), true);
+    }
+    // 모르는 파일의 이름 아래 있고 이번 파일에 없는 줄이면 뺀다.
+    eq(Plan.mine("OrderDto.java\n" + block("  private long no;", "  private String no;"), "OrderService.java", fits, left).contains("SEARCH"), false);
+
+    String itf = "public interface CancelService {\n  int cancel(long no);\n}\n";
+    String impl = "@Service\npublic class CancelServiceImpl implements CancelService {\n  @Override\n  public int cancel(long no) { return 0; }\n}\n";
+    String two = "```java\n" + itf + "```\n```java\n" + impl + "```\n";
+    eq(Plan.fresh(two, "CancelService.java"), itf);
+    eq(Plan.fresh(two, "CancelServiceImpl.java"), impl);
+    eq(Plan.fresh("```java\n// class CancelService 를 쓴다\n" + impl + "```", "CancelService.java"), null);
+    eq(Plan.fresh("```java\n" + itf + "```\n```xml\n<mapper namespace=\"a.CancelMapper\">\n</mapper>\n```", "CancelMapper.xml"), "<mapper namespace=\"a.CancelMapper\">\n</mapper>\n");
+    eq(Plan.fresh("```java\n" + itf + "```", "CancelMapper.xml"), null);
+    eq(Plan.fresh("```vue\n<template/>\n```\n```js\nconst a = 1\nconst b = 2\n```", "Cancel.vue"), "const a = 1\nconst b = 2\n");
+
+    // 쓰다 끊긴 묶음은 표시 줄이 아니라 찾던 줄과 비슷한 곳을 보인다.
+    String text = "class A {\n  @RequestMapping(\"/a\")\n  String a() {\n    x();\n    return \"order/list\";\n  }\n}";
+    eq(Plan.again(text, List.of("<<<<<<< SEARCH\n    return \"order/list\";\n=======\n    model.add("), List.of(), List.of(), List.of(), List.of(), 0).contains("5:     return"), true);
+  }
+
+  private static String block(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
 
   private static String put(String text, String search, String to) { return Plan.apply(text, true, "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE").text(); }
 }
