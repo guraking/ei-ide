@@ -92,6 +92,7 @@ public final class AnswerWholeCheck {
     AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);
 
     // 바꿀 곳만 적은 답은 완성된 쿼리가 된다. 같은 줄이 두 쿼리에 있으면 말한 쿼리를 고친다.
+    same();
     AnswerWhole.Result r = AnswerWhole.of(FIX, List.of(file), "selectStockList 속도 개선해줘");
     eq(r.failed(), List.of());
     eq(r.lost(), List.of());
@@ -1809,4 +1810,21 @@ public final class AnswerWholeCheck {
   private static void has(String text, String... parts) { for (String p : new ArrayList<>(List.of(parts))) if (!text.contains(p)) throw new AssertionError("없음: " + p + "\n---\n" + text); }
 
   private static void hasNot(String text, String... parts) { for (String p : parts) if (text.contains(p)) throw new AssertionError("있음: " + p + "\n---\n" + text); }
+
+  /** 조건의 서브쿼리를 MAX() 로 감싼 것은 칼럼이 빠진 것이 아니고, 이름이 같은 파일은 제목에 폴더가 보인다. */
+  private static void same() {
+    String was = "<mapper>\n<select id=\"selectPlan\">\nSELECT A.ID\n     , B.REV_NO\n  FROM TB_PLAN A\n  LEFT OUTER JOIN TB_REV B\n    ON B.REV_NO = (SELECT P.REV_NO FROM TB_PART P WHERE P.ID = A.PART_ID)\n WHERE A.USE_YN = 'Y'\n</select>\n</mapper>\n";
+    List<String> lost = AnswerLoss.of("PlanMapper.xml", was, was.replace("SELECT P.REV_NO FROM", "SELECT MAX(P.REV_NO) FROM"));
+    if (!lost.isEmpty()) throw new AssertionError("MAX 로 감싼 조건: " + lost);
+    for (String gone : List.of(was.replace("     , B.REV_NO\n", ""), was.replace("B.REV_NO\n  FROM", "MAX(B.REV_NO)\n  FROM"))) {
+      if (AnswerLoss.of("PlanMapper.xml", was, gone).isEmpty()) throw new AssertionError("조회 칼럼이 빠지거나 이름이 바뀐 것은 알린다: " + gone);
+    }
+    List<AnswerWhole.Source> two = List.of(new AnswerWhole.Source("List.vue", "/p/web/orderNew/List.vue", "<script setup>\nconst a = 1;\n</script>\n", false),
+                                           new AnswerWhole.Source("List.vue", "/p/web/orderDetail/tab/List.vue", "<script setup>\nconst b = 1;\n</script>\n", false),
+                                           new AnswerWhole.Source("Other.vue", "/p/web/orderDetail/tab/Other.vue", "<script setup>\nconst c = 1;\n</script>\n", false));
+    StringBuilder answer = new StringBuilder();
+    for (String[] e : new String[][]{{"orderNew/List.vue", "a"}, {"orderDetail/tab/List.vue", "b"}, {"Other.vue", "c"}}) answer.append("`").append(e[0]).append("`:\n<<<<<<< SEARCH\nconst ").append(e[1]).append(" = 1;\n=======\nconst ").append(e[1]).append(" = 2;\n>>>>>>> REPLACE\n\n");
+    String text = AnswerWhole.of(answer.toString(), two, "고쳐줘").text();
+    for (String title : List.of("`orderNew/List.vue`", "`tab/List.vue`", "`Other.vue`")) if (!text.contains("\n" + title + "\n```")) throw new AssertionError("제목 " + title + "\n" + text);
+  }
 }

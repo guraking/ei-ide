@@ -606,7 +606,7 @@ public class AiCheck {
     eq(index.search("공급사 목록", 100_000, Set.of(legacy)), List.of());
     // 이름을 부른 파일: 확장자까지 적으면 그 파일만, 같은 이름이 너무 많으면 뺀다.
     eq(index.named("SupPartLinkMapper 전체 소스 보여줘"), List.of(xml));
-    eq(index.named("suppartlinkmapper.xml 과 Legacy 봐줘"), List.of(legacy, xml));
+    eq(index.named("suppartlinkmapper.xml 과 Legacy 봐줘"), List.of(xml, legacy));
     eq(index.named("전체 소스 보여줘"), List.of());
     eq(index.relative(xml), "back/src/SupPartLinkMapper.xml");
     java.nio.file.Path same = java.nio.file.Files.createTempDirectory("ai-same");
@@ -634,7 +634,7 @@ public class AiCheck {
     eq(repeated.named("Dup 봐줘").size(), 3);
     eq(repeated.named("Dup.xml 봐줘"), List.of(same.resolve("p0/Dup.xml")));
     eq(repeated.named("at Trace0 at Trace1 at Trace2 at Trace3 at Trace4").size(), 5);
-    eq(repeated.named("at Trace0 at Trace1 at Trace2 at Trace3 at Trace4 at Trace5"), List.of());
+    eq(repeated.named("Trace0 Trace1 Trace2 Trace3 Trace4 Trace5 고쳐줘").size(), 6);
     parts();
     // # 파일 붙이기: 이름 앞부분이 맞는 것 먼저, 낱말은 모두 들어 있어야 한다. 색인 밖 경로는 읽지 않는다.
     eq(index.names("sup", 10), List.of("back/src/SupPartLinkMapper.xml", "back/src/SupplierSourcingReqTrxService.java"));

@@ -177,7 +177,7 @@ public final class AnswerWhole {
       own.addAll(outside.getOrDefault(k, List.of()));
       // 새 조각 · 쿼리는 코드 블록에 따로 쓴다.
       String full = MapperDoc.isMapperText(s.text()) ? merged(now.get(k), written, sources, false) : now.get(k);
-      for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      for (Piece p : own) made.append(label(s, p, sources)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), x -> merged(x.text(), p.code() + "\n" + written, sources, true), sources, null, wholes, talk, answer, fresh));
@@ -338,7 +338,7 @@ public final class AnswerWhole {
       }
       List<Piece> own = pieces(s, now.get(k), k, units.getOrDefault(k, Set.of()));
       own.addAll(outside.getOrDefault(k, List.of()));
-      for (Piece p : own) made.append(label(s, p)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      for (Piece p : own) made.append(label(s, p, originals)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       pieces.addAll(own);
     }
     return new Result(made.toString().strip(), pieces, now, List.of(), List.of());
@@ -967,14 +967,27 @@ public final class AnswerWhole {
     return lines(text.substring(alone ? from : start, end).replaceFirst("^\\s*\\n", "").split("\n", -1), 0, Integer.MAX_VALUE);
   }
 
-  private static String label(Source s, Piece p) {
+  private static String label(Source s, Piece p, List<Source> sources) {
     List<String> names = AiLinks.methods(p.code());
     Matcher id = Pattern.compile("^(?:<!--(?:[^-]|-(?!->))*+-->\\s*+)?<\\w+[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"").matcher(p.code());
     String name = id.find() ? id.group(1) : names.isEmpty() ? "" : names.get(0);
     if (s.path() == null) return name.isEmpty() ? "" : "\n`" + name + "`";
-    // index.js 만으로는 어느 폴더의 것인지 모른다.
-    String file = s.name().startsWith("index.") ? s.path().replaceFirst("^.*/([^/]+/[^/]+)$", "$1") : s.name();
+    String file = titled(s, sources);
     return "\n`" + file + (name.isEmpty() ? "" : " · " + name) + "`";
+  }
+
+  /** 제목에 적을 파일 이름. index.js 이거나 이름이 같은 다른 파일이 있으면 서로 갈리는 폴더부터 적는다. */
+  private static String titled(Source s, List<Source> sources) {
+    int from = s.name().startsWith("index.") ? 2 : 1;
+    String[] own = s.path().split("/");
+    for (Source o : sources) {
+      if (o.path() == null || o.path().equals(s.path()) || !o.name().equals(s.name())) continue;
+      String[] other = o.path().split("/");
+      int same = 0;
+      while (same < Math.min(own.length, other.length) - 1 && own[own.length - 1 - same].equals(other[other.length - 1 - same])) same++;
+      from = Math.max(from, same + 1);
+    }
+    return String.join("/", java.util.Arrays.copyOfRange(own, Math.max(0, own.length - from), own.length));
   }
 
   private static String lang(Source s, String code) {

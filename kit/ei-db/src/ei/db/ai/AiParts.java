@@ -75,7 +75,10 @@ public final class AiParts {
    * asked: 질문에 나온 이름(소문자). 남은 자리보다 큰 파일은 그 이름이나 흐름이 지나가는 메서드만 보낸다. 그런 것이 없으면
    * 이름을 부른 파일 · 보고 있는 파일은 앞부분을, 나머지는 보내지 않는다.
    */
-  public static Fitted fit(List<Part> parts, Set<String> asked, int total) {
+  public static Fitted fit(List<Part> parts, Set<String> asked, int total) { return fit(parts, asked, "", total); }
+
+  /** question: 통째로 못 보내는 파일에서 질문이 말한 줄을 고르는 데 쓴다. */
+  public static Fitted fit(List<Part> parts, Set<String> asked, String question, int total) {
     List<Integer> order = new ArrayList<>();
     int[] tier = tiers(parts);
     for (int k = 0; k < parts.size(); k++) order.add(k);
@@ -95,18 +98,21 @@ public final class AiParts {
     }
     String[] out = new String[parts.size()];
     int left = total;
+    // 흐름의 자리는 남긴다.
+    String[] shared = shared(parts, asked, question, Math.max(total - later[FLOW_TIER], total / 2));
     for (int k : order) {
       Part p = parts.get(k);
       later[tier[k]] -= least[k];
       int kept = later[Math.max(tier[k], FLOW_TIER)];
       int size = p.text().length();
-      if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - kept)) out[k] = p.text();
+      if (shared != null && p.rank() == Rank.ASKED) out[k] = shared[k];
+      else if (size <= left && (p.rank() != Rank.FLOW || size == least[k] || size <= left - kept)) out[k] = p.text();
       // 다 못 보내는 파일도 이어지는 파일들의 자리를 다 쓰지는 않는다.
       else if (left >= MIN) {
         int room = Math.max(left - kept - CUT_MARK, left / 2);
         // 자리가 아주 적으면 줄 목록보다 소스를 넣는다.
         boolean map = p.path() != null && room > 2 * MAP;
-        out[k] = some(p, asked, map ? room - MAP : room);
+        out[k] = some(p, asked, question, map ? room - MAP : room);
         if (map && out[k] != null) out[k] += "\n" + AiLines.map(p.text(), p.name(), MAP);
         // 줄인 것이 통째로 보내는 것보다 길면 줄일 까닭이 없다.
         if (out[k] != null && out[k].length() >= size && size <= left) out[k] = p.text();
@@ -133,13 +139,65 @@ public final class AiParts {
     return new Fitted(b.toString(), sent, cut, dropped, whole);
   }
 
-  /** 다 보낼 수 없는 파일에서 limit 글자까지 보낼 것. 고를 것이 없으면 null. */
-  private static String some(Part p, Set<String> asked, int limit) {
-    Set<String> methods = new HashSet<>(asked);
+  /**
+   * 이름을 부른 파일이 여럿이고 total 에 다 안 들어갈 때 하나도 빠지지 않게 나눈 글. 다 들어가면 null.
+   * 먼저 파일마다 물은 메서드 · 줄을 넣고, 남은 자리로 작은 파일부터 통째로 바꾼다.
+   */
+  private static String[] shared(List<Part> parts, Set<String> asked, String question, int total) {
+    List<Integer> own = new ArrayList<>();
+    long all = 0;
+    for (int k = 0; k < parts.size(); k++) {
+      if (parts.get(k).rank() != Rank.ASKED) continue;
+      own.add(k);
+      all += parts.get(k).text().length();
+    }
+    if (own.size() < 2 || all <= total) return null;
+    String[] out = new String[parts.size()];
+    int even = total / own.size();
+    int left = total;
+    // 적게 드는 것부터 넣어, 남긴 자리를 큰 것이 쓴다.
+    String[] want = new String[parts.size()];
+    for (int k : own) want[k] = part(parts.get(k), asked, question, total, Math.max(even, MIN));
+    own.sort(Comparator.comparingInt(k -> want[k].length()));
+    for (int n = 0; n < own.size(); n++) {
+      int k = own.get(n);
+      int room = Math.max(0, left / (own.size() - n));
+      out[k] = want[k].length() <= room ? want[k] : part(parts.get(k), asked, question, room, room);
+      left -= out[k].length();
+    }
+    own.sort(Comparator.comparingInt(k -> parts.get(k).text().length()));
+    for (int k : own) {
+      int more = parts.get(k).text().length() - out[k].length();
+      if (more > left) continue;
+      out[k] = parts.get(k).text();
+      left -= more;
+    }
+    return out;
+  }
+
+  /** 파일에서 물은 메서드 · 쿼리를 limit 글자까지, 그런 것이 없으면 질문이 말한 줄을 lines 글자까지. 통째로가 더 짧으면 통째로. */
+  private static String part(Part p, Set<String> asked, String question, int limit, int lines) {
+    String map = p.path() == null ? "" : "\n" + AiLines.map(p.text(), p.name(), Math.min(MAP, limit / 4));
+    String text = AiMethods.pick(p.text(), wanted(p, asked), limit - map.length() - CUT_MARK);
+    int room = Math.min(limit, lines) - map.length() - CUT_MARK;
+    if (text == null) text = AiFocus.pick(p.text(), p.name(), question, room);
+    if (text == null) text = shorten(p.text(), Set.of(), Math.max(0, room));
+    return text.length() + map.length() >= p.text().length() && p.text().length() <= limit ? p.text() : text + map;
+  }
+
+  /** p 에서 물은 이름들(소문자). */
+  private static Set<String> wanted(Part p, Set<String> asked) {
+    Set<String> out = new HashSet<>(asked);
     // 클래스 이름은 생성자 이름이기도 하다. 파일을 부른 말이지 메서드를 부른 말이 아니다.
-    methods.remove(p.name().replaceFirst("\\..*", "").toLowerCase(Locale.ROOT));
-    methods.addAll(p.uses());
-    String picked = AiMethods.pick(p.text(), methods, limit);
+    out.remove(p.name().replaceFirst("\\..*", "").toLowerCase(Locale.ROOT));
+    out.addAll(p.uses());
+    return out;
+  }
+
+  /** 다 보낼 수 없는 파일에서 limit 글자까지 보낼 것. 고를 것이 없으면 null. */
+  private static String some(Part p, Set<String> asked, String question, int limit) {
+    String picked = AiMethods.pick(p.text(), wanted(p, asked), limit);
+    if (picked == null && p.rank() == Rank.ASKED) picked = AiFocus.pick(p.text(), p.name(), question, limit);
     if (picked != null) return picked;
     return p.rank() == Rank.ASKED || p.rank() == Rank.CURRENT ? shorten(p.text(), Set.of(), limit) : null;
   }
