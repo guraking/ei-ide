@@ -2,6 +2,7 @@ package ei.db;
 
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -141,6 +142,22 @@ public final class Meta {
                                 false, false, rs.getInt("NULLABLE") != DatabaseMetaData.columnNoNulls, nz(rs.getString("REMARKS")));
         String def = withDefault ? rs.getString("COLUMN_DEF") : null;
         out.add(new ColumnRow(rowTable, col, def == null || def.isBlank() ? null : def.trim()));
+      }
+    }
+    return out;
+  }
+
+  /** 스키마의 모든 칼럼 가운데 설명이 있는 것: {이름, 설명}. Oracle 은 테이블이 많으면 getColumns 가 오래 걸려 사전 뷰를 바로 읽는다. */
+  public static List<String[]> columnComments(Connection conn, DbConfig c, String schema) throws SQLException {
+    List<String[]> out = new ArrayList<>();
+    if (c.kind != DbKind.ORACLE) {
+      for (ColumnRow r : columnRows(conn, c, schema, null, false)) if (!r.column().comment().isBlank()) out.add(new String[]{r.column().name(), r.column().comment()});
+      return out;
+    }
+    try (PreparedStatement st = conn.prepareStatement("SELECT DISTINCT COLUMN_NAME, COMMENTS FROM ALL_COL_COMMENTS WHERE OWNER = ? AND COMMENTS IS NOT NULL")) {
+      st.setString(1, schema);
+      try (ResultSet rs = st.executeQuery()) {
+        while (rs.next()) out.add(new String[]{rs.getString(1), rs.getString(2)});
       }
     }
     return out;

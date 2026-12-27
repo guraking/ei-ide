@@ -725,7 +725,7 @@ public final class PlanRun {
         messages.add(AiChat.Message.more(SourceShare.ENOUGH));
         continue;
       }
-      SourceShare.Shared more = SourceShare.share(project, names, searches, working, job.near, removed, already, job.db, room);
+      SourceShare.Shared more = SourceShare.share(project, names, searches, working, job.near, removed, already, job.db, room, List.of());
       for (SourceShare.Sent s : more.sent()) if (!sent.contains(s)) sent.add(s);
       if (step != null) show(step, sent);
       messages.add(AiChat.Message.more(more.text()));

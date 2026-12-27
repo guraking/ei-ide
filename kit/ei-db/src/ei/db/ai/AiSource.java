@@ -814,6 +814,113 @@ public final class AiSource {
     return out;
   }
 
+  /** 한 번에 찾는 조각 수, 메서드 하나를 통째로 보내는 길이(글자), 긴 메서드에서 맞은 줄 앞뒤로 보내는 줄 수. */
+  private static final int GREP = 6;
+  private static final int WHOLE = 8_000;
+  private static final int AROUND = 40;
+
+  /**
+   * AI 가 찾아 달라고 한 글이 글자 그대로 든 곳을, 그 줄이 든 메서드 · 쿼리째로. 이름이 맞는 파일부터.
+   * 여러 낱말이면 붙어 있는 곳을, 없으면 모두 든 파일을 찾는다. under 가 있으면 그 폴더들 안에서만 찾는다. 스치기만 한 파일은 넣지 않는다.
+   */
+  public synchronized List<Hit> grep(String asked, int limit, List<Path> under, Set<String> skip) {
+    String word = asked.strip();
+    if (word.isEmpty()) return List.of();
+    String[] parts = word.split("\\s+");
+    List<Pattern> each = new ArrayList<>();
+    for (String p : parts) each.add(Pattern.compile("(?i)" + Pattern.quote(p)));
+    Pattern together = Pattern.compile("(?i)" + String.join("\\s*", List.of(parts).stream().map(Pattern::quote).toList()));
+    // 색인은 낱말의 조각이라 후보만 좁힌다. 기호 · 숫자뿐이면 모든 파일을 본다.
+    Map<Path, Double> near = holding(word);
+    record Match(Doc doc, String text, int at, double rank) {}
+    List<Match> found = new ArrayList<>();
+    for (Doc d : docs) {
+      if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative())) continue;
+      if (!under.isEmpty() && under.stream().noneMatch(d.path()::startsWith)) continue;
+      if (!near.isEmpty() && near.getOrDefault(d.path(), 0.0) < 1) continue;
+      String text;
+      try {
+        text = read(d.path());
+      }
+      catch (IOException e) {
+        // 색인한 뒤 지워진 파일.
+        continue;
+      }
+      Matcher m = together.matcher(text);
+      int at = m.find() ? m.start() : -1;
+      boolean all = at >= 0;
+      if (!all && parts.length > 1) {
+        all = true;
+        for (Pattern p : each) {
+          Matcher one = p.matcher(text);
+          all &= one.find();
+          if (all) at = one.start();
+        }
+      }
+      if (!all) continue;
+      String base = baseName(d.path());
+      double rank = (base.equalsIgnoreCase(word) ? 4 : together.matcher(base).find() ? 2 : 0) + (defines(d.path(), word) ? 2 : 0) + (m.reset().find() ? 1 : 0);
+      found.add(new Match(d, text, at, rank));
+    }
+    found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
+    List<Hit> out = new ArrayList<>();
+    int used = 0;
+    for (Match m : found) {
+      if (out.size() >= GREP) break;
+      Hit h = around(m.doc().relative(), m.text(), m.at());
+      if (used + h.text().length() > limit) continue;
+      out.add(h);
+      used += h.text().length();
+    }
+    return out;
+  }
+
+  /** at 이 든 메서드 · 쿼리. 없거나 너무 길면 앞뒤 줄. */
+  static Hit around(String relative, String text, int at) {
+    AiMethods.Method in = null;
+    for (AiMethods.Method m : AiMethods.all(text)) if (m.from() <= at && at < m.to() && m.to() - m.from() <= WHOLE && (in == null || m.to() - m.from() > in.to() - in.from())) in = m;
+    int line = AiLinks.line(text, at);
+    int from = in == null ? Math.max(1, line - AROUND) : AiLinks.line(text, in.from());
+    int to = in == null ? line + AROUND : AiLinks.line(text, Math.max(in.from(), in.to() - 1));
+    String[] lines = text.split("\r?\n", -1);
+    to = Math.min(to, lines.length);
+    StringBuilder b = new StringBuilder();
+    for (int k = from; k <= to; k++) b.append(lines[k - 1]).append('\n');
+    return new Hit(relative, from, to, b.toString());
+  }
+
+  /** 루트 기준 경로가 relative 에 맞는 파일들. */
+  synchronized List<Path> files(Pattern relative) {
+    List<Path> out = new ArrayList<>();
+    for (Doc d : docs) if (byPath.get(d.path()) != null && docs.get(byPath.get(d.path())) == d && relative.matcher(d.relative()).find()) out.add(d.path());
+    return out;
+  }
+
+  /** 파일 이름을 이루는 영문 낱말들(소문자)을 많이 나온 것부터 limit 개. */
+  synchronized List<String> vocabulary(int limit) {
+    Map<String, Integer> count = new HashMap<>();
+    for (Path p : files(CODE_FILE)) {
+      for (String part : new HashSet<>(List.of(CAMEL.split(baseName(p).replace('-', '_').replace('.', '_'))))) if (part.length() > 1 && !Character.isDigit(part.charAt(0)) && part.charAt(0) < 128) count.merge(part.toLowerCase(Locale.ROOT), 1, Integer::sum);
+    }
+    List<String> out = new ArrayList<>(count.keySet());
+    out.sort(Comparator.comparing((String w) -> -count.get(w)).thenComparing(Comparator.naturalOrder()));
+    return out.size() > limit ? List.copyOf(out.subList(0, limit)) : out;
+  }
+
+  private static final Pattern CODE_FILE = Pattern.compile("(?i)\\.(?:java|kt|xml|vue|[jt]sx?|jsp|html?|sql)$");
+
+  synchronized int size() { return docs.size() - dead.size(); }
+
+  /** word 가 든 파일과, 그 파일에 word 의 두 글자 조각이 얼마나 들었는지(0~1). 영문은 이름이나 이름의 한 조각으로 든 것. */
+  synchronized Map<Path, Double> holding(String word) {
+    Set<String> parts = words(word).keySet();
+    Map<Integer, Double> found = new HashMap<>();
+    for (String part : parts) if (postings.containsKey(part)) for (int doc : documents(part)) found.merge(doc, 1.0 / parts.size(), Double::sum);
+    Map<Path, Double> out = new HashMap<>();
+    for (Map.Entry<Integer, Double> e : found.entrySet()) out.put(docs.get(e.getKey()).path(), e.getValue() > 0.999 ? 1 : e.getValue());
+    return out;
+  }
+
   private List<Integer> documents(String word) {
     Postings p = postings.get(word);
     List<Integer> out = new ArrayList<>();

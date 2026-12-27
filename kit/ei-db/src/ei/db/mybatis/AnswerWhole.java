@@ -1,5 +1,6 @@
 package ei.db.mybatis;
 
+import ei.db.ai.AiPrompt;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.front.AiEdits;
@@ -1153,5 +1154,5 @@ public final class AnswerWhole {
       - 원본에 없는 새 쿼리는 묶음 없이 코드 블록 하나에 전부 쓴다.
       - 새 파일은 코드 블록 바로 앞 줄에 「새 파일: 경로/이름.확장자」 를 적고, 파일마다 코드 블록 하나에 처음부터 끝까지 줄이지 않고 쓴다. Moa 가 그 자리에 만든다.
       - 새 화면 · 새 기능이면 돌아가는 데 필요한 파일을 빠짐없이 쓴다: DTO · 매퍼 인터페이스 · 매퍼 XML · 서비스 · 컨트롤러 · API · 화면 · 라우터. 폴더 · 이름 · 어노테이션 · 응답 모양 · 공통 컴포넌트는 받은 비슷한 기능의 소스를 그대로 따른다. 이미 있는 파일에 더할 것은 묶음으로 쓴다.
-      """;
+      """ + AiPrompt.COMMENTS;
 }

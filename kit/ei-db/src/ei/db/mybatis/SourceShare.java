@@ -11,9 +11,11 @@ import ei.db.ai.ide.AiSourceService;
 import ei.db.DbConfig;
 import org.jetbrains.annotations.Nullable;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -52,15 +54,21 @@ public final class SourceShare {
    * @param removed 사용자가 보내지 않기로 한 경로들
    * @param already 이미 보낸 글들(경로 · 글)과 통째로 보낸 파일들(경로만). 같은 글을 또 보내지 않고, 보낸 것을 더한다
    * @param db      테이블을 읽을 접속. 없으면 null
+   * @param scope   이 폴더들 안의 것만 보낸다. 비었으면 모두
    * @param room    이어 보낼 수 있는 글 길이(글자)
    */
-  public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room) {
+  public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope) {
     SourceFinder finder = new SourceFinder(project, working, near);
     SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
     StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n");
     List<Sent> sent = new ArrayList<>();
     List<String> notes = new ArrayList<>(found.notes());
-    sources(b, found.sources(), sent, notes, already, Math.min(LIMIT, room));
+    List<SourceFinder.Source> in = new ArrayList<>();
+    for (SourceFinder.Source s : found.sources()) {
+      if (s.file() == null || inside(s.file().toNioPath(), scope)) in.add(s);
+      else notes.add(s.name() + ": 사용자가 보라고 한 소스 밖에 있다(" + s.label() + "). 없이 답한다.");
+    }
+    sources(b, in, sent, notes, already, Math.min(LIMIT, room));
     for (String name : found.missing()) {
       String table = name.substring(name.lastIndexOf('.') + 1);
       NewTables t = db == null ? NewTables.NONE : NewTables.read(project, new EmptyProgressIndicator(), db, table, List.of());
@@ -74,10 +82,11 @@ public final class SourceShare {
     AiSource source = AiSourceService.get(project).source();
     for (String word : searches) {
       int left = Math.min(SEARCH, room - b.length());
-      List<AiSource.Hit> hits = new ArrayList<>(left < LEAST ? List.of() : source.search(word, left));
-      hits.removeIf(h -> already.contains(h.path()) || removed.contains(h.path()));
+      Set<String> skip = new HashSet<>(already);
+      skip.addAll(removed);
+      List<AiSource.Hit> hits = left < LEAST ? List.of() : source.grep(word, left, scope, skip);
       if (hits.isEmpty()) {
-        notes.add("검색 「" + word + "」: 아직 보내지 않은 파일에는 없다.");
+        notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
         continue;
       }
       b.append("[검색: ").append(word).append("]\n").append(AiSource.format(hits));
@@ -88,16 +97,19 @@ public final class SourceShare {
   }
 
   /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 자리가 모자라면 asked 의 메서드만. 없으면 sent 가 비었다. */
-  public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room) {
+  public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room, List<Path> scope) {
     List<SourceFinder.Source> found = new ArrayList<>();
     for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) {
-      if (already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s.with(asked));
+      if (inside(s.file().toNioPath(), scope) && already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s.with(asked));
     }
     StringBuilder b = new StringBuilder("[보낸 소스] 프로젝트에서 더 찾은 소스다.\n");
     List<Sent> sent = new ArrayList<>();
     sources(b, found, sent, new ArrayList<>(), already, Math.min(LIMIT, room));
     return new Shared(b.toString(), sent);
   }
+
+  /** scope 의 폴더들 안에 있는가. scope 가 비었거나 파일이 아니면 그렇다. */
+  public static boolean inside(@Nullable Path file, List<Path> scope) { return scope.isEmpty() || file == null || scope.stream().anyMatch(file::startsWith); }
 
   /** 소스들을 limit 글자 안에서 적고 보낸 것을 sent · already 에 더한다. */
   static void sources(StringBuilder b, List<SourceFinder.Source> sources, List<Sent> sent, List<String> notes, Set<String> already, int limit) {

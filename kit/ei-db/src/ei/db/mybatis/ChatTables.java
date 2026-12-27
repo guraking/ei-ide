@@ -55,6 +55,18 @@ public final class ChatTables {
     return new Found(t.schema(), t.names(), t.error());
   }
 
+  /** 기본 스키마의 테이블 · 칼럼 이름 → 설명. 다른 쿼리가 실행 중이면 빈 것. */
+  public static Map<String, String> described(Project project, DbConfig c) throws SQLException {
+    DbSessions sessions = DbSessions.get(project);
+    if (sessions.isRunning(c.id)) return Map.of();
+    try {
+      return SchemaCache.descriptions(sessions.connection(c), c, Meta.schemaOf(c));
+    }
+    finally {
+      sessions.endReadTransaction(c);
+    }
+  }
+
   /** wrong: DB 에 없는 「테이블」 · 「테이블.칼럼」, used: 답이 쓴, DB 에 있는 테이블, columns: 칼럼을 잘못 쓴 테이블마다 「테이블: 실제 칼럼들」. */
   public record Checked(List<String> wrong, List<String> used, List<String> columns) {}
 

@@ -73,7 +73,7 @@ final class AiMethods {
     return b.toString();
   }
 
-  private static boolean xml(String text) { return text.stripLeading().startsWith("<") && text.contains("<mapper"); }
+  private static boolean xml(String text) { return text.stripLeading().startsWith("<") && (text.contains("<mapper") || text.contains("<sqlMap")); }
 
   /** 매퍼면 쿼리들, 아니면 메서드들. 파일 차례로. */
   static List<Method> all(String text) { return xml(text) ? statements(text) : methods(text); }

@@ -175,6 +175,49 @@ public final class AiEdits {
     return out.append(tail) + "\n" + second;
   }
 
+  /** 이보다 짧은 문장(글자)은 되풀이해도 둔다. */
+  private static final int REPEATED = 20;
+  private static final Pattern FILE_LINE = Pattern.compile("^\\s*[*#\\s]*(?:새\\s*)?파일[*]*\\s*[:：].*");
+  private static final Pattern LISTED = Pattern.compile("^\\s*(?:[|>#•-]|\\*(?!\\*)|\\d{1,2}[.)]).*");
+
+  /** 다시 물은 답을 이은 뒤 되풀이된 설명을 뺀 답: 앞에 나온 문장은 뒤에서, 코드 없이 되풀이한 「새 파일:」 줄은 앞에서. 코드 · 목록 · 표는 그대로 둔다. */
+  public static String once(String answer) {
+    String[] all = answer.split("\n", -1);
+    Set<String> said = new HashSet<>();
+    Map<String, Integer> named = new HashMap<>();
+    boolean[] out = new boolean[all.length];
+    boolean code = false;
+    for (int k = 0; k < all.length; k++) {
+      String line = all[k];
+      if (line.strip().startsWith("```")) {
+        code = !code;
+        named.clear();
+        continue;
+      }
+      if (code || line.isBlank() || LISTED.matcher(line).matches()) continue;
+      if (FILE_LINE.matcher(line).matches()) {
+        Integer before = named.put(line.strip(), k);
+        if (before != null) out[before] = true;
+        continue;
+      }
+      List<String> left = new ArrayList<>();
+      for (String one : line.split("(?<=[.!?])\\s+")) {
+        String plain = one.replaceAll("[\\s`*]", "");
+        if (plain.length() < REPEATED || said.add(plain)) left.add(one);
+      }
+      all[k] = String.join(" ", left);
+      out[k] = left.isEmpty();
+    }
+    // 묶음 표시가 깨져 코드가 안 닫혔으면 어디까지 설명인지 모른다.
+    if (code) return answer;
+    StringBuilder b = new StringBuilder();
+    for (int k = 0; k < all.length; k++) {
+      if (out[k] || all[k].isBlank() && k > 0 && out[k - 1]) out[k] = true;
+      else b.append(all[k]).append(k < all.length - 1 ? "\n" : "");
+    }
+    return b.toString();
+  }
+
   /** 설명에 적은 파일(확장자는 뺀다)이나 클래스, 메서드 · 쿼리. 「Mapper」 나 백틱 없이 적은 소문자 낱말은 이름이 아니다. */
   private static final Pattern TOLD = Pattern.compile("(?<![\\w$])(?:([A-Za-z_$][\\w$-]*+)\\.(?:java|xml|vue|[jt]sx?|jsp|html?|s?css)\\b|(?!MyBatis|JavaScript|TypeScript)([A-Z][a-z\\d]++[A-Z][\\w$]*+)|(?<=`)([a-z_$][\\w$]*+)|([a-z][a-z\\d]*+[A-Z][\\w$]*+))");
 
