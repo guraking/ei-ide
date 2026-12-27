@@ -824,6 +824,23 @@ public final class AiSource {
    * 여러 낱말이면 붙어 있는 곳을, 없으면 모두 든 파일을 찾는다. under 가 있으면 그 폴더들 안에서만 찾는다. 스치기만 한 파일은 넣지 않는다.
    */
   public synchronized List<Hit> grep(String asked, int limit, List<Path> under, Set<String> skip) {
+    List<Match> found = matches(asked, under, skip);
+    List<Hit> out = new ArrayList<>();
+    int used = 0;
+    for (Match m : found) {
+      if (out.size() >= GREP) break;
+      Hit h = around(m.doc().relative(), m.text(), m.at());
+      if (used + h.text().length() > limit) continue;
+      out.add(h);
+      used += h.text().length();
+    }
+    return out;
+  }
+
+  private record Match(Doc doc, String text, int at, double rank) {}
+
+  /** asked 가 글자 그대로 든 파일들과 처음 나온 자리. 이름이 맞는 파일부터. */
+  private List<Match> matches(String asked, List<Path> under, Set<String> skip) {
     String word = asked.strip();
     if (word.isEmpty()) return List.of();
     String[] parts = word.split("\\s+");
@@ -832,7 +849,6 @@ public final class AiSource {
     Pattern together = Pattern.compile("(?i)" + String.join("\\s*", List.of(parts).stream().map(Pattern::quote).toList()));
     // 색인은 낱말의 조각이라 후보만 좁힌다. 기호 · 숫자뿐이면 모든 파일을 본다.
     Map<Path, Double> near = holding(word);
-    record Match(Doc doc, String text, int at, double rank) {}
     List<Match> found = new ArrayList<>();
     for (Doc d : docs) {
       if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative())) continue;
@@ -863,16 +879,52 @@ public final class AiSource {
       found.add(new Match(d, text, at, rank));
     }
     found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
-    List<Hit> out = new ArrayList<>();
-    int used = 0;
+    return found;
+  }
+
+  /** 검색 하나에 적는 파일 수 · 파일마다 줄 수 · 한 줄 길이(글자). */
+  private static final int LINE_FILES = 40;
+  private static final int LINES = 6;
+  private static final int LINE = 180;
+
+  /** asked 가 든 줄들: 파일마다 「줄 번호 [든 메서드 · 쿼리] 글」. limit 글자까지 적고 남은 파일 수를 알린다. 없으면 빈 글. */
+  public synchronized String lines(String asked, int limit, List<Path> under) {
+    List<Match> found = matches(asked, under, Set.of());
+    String[] parts = asked.strip().split("\\s+");
+    List<String> each = new ArrayList<>();
+    for (String p : parts) each.add(Pattern.quote(p));
+    Pattern together = Pattern.compile("(?i)" + String.join("\\s*", each));
+    Pattern any = Pattern.compile("(?i)" + String.join("|", each));
+    StringBuilder b = new StringBuilder();
+    int files = 0;
     for (Match m : found) {
-      if (out.size() >= GREP) break;
-      Hit h = around(m.doc().relative(), m.text(), m.at());
-      if (used + h.text().length() > limit) continue;
-      out.add(h);
-      used += h.text().length();
+      Pattern p = together.matcher(m.text()).find() ? together : any;
+      List<AiMethods.Method> methods = AiMethods.all(m.text());
+      StringBuilder one = new StringBuilder(m.doc().relative()).append('\n');
+      Set<Integer> seen = new HashSet<>();
+      int more = 0;
+      for (Matcher x = p.matcher(m.text()); x.find(); ) {
+        int line = AiLinks.line(m.text(), x.start());
+        if (seen.contains(line)) continue;
+        if (seen.size() == LINES) {
+          more++;
+          continue;
+        }
+        seen.add(line);
+        AiMethods.Method in = null;
+        for (AiMethods.Method k : methods) if (k.from() <= x.start() && x.start() < k.to() && (in == null || k.to() - k.from() < in.to() - in.from())) in = k;
+        int from = m.text().lastIndexOf('\n', x.start()) + 1;
+        int to = m.text().indexOf('\n', x.start());
+        String text = m.text().substring(from, to < 0 ? m.text().length() : to).strip();
+        one.append("  ").append(line).append(in == null ? "" : " [" + in.name() + "]").append("  ").append(text.length() > LINE ? text.substring(0, LINE) + "…" : text).append('\n');
+      }
+      if (more > 0) one.append("  … ").append(more).append("곳 더\n");
+      if (files == LINE_FILES || b.length() + one.length() > limit) break;
+      b.append(one);
+      files++;
     }
-    return out;
+    if (files < found.size()) b.append("… 이 글자가 든 파일이 ").append(found.size() - files).append("개 더 있다. 더 긴 글자로 다시 찾으면 좁혀진다.\n");
+    return b.toString();
   }
 
   /** at 이 든 메서드 · 쿼리. 없거나 너무 길면 앞뒤 줄. */

@@ -113,6 +113,9 @@ public class AiCheck {
     eq(AiEngine.parseContext("{\"default_generation_settings\":{\"n_ctx\":32768}}"), 32768);
     eq(AiEngine.parseContext("{}"), 0);
     eq(AiEngine.context(1, List.of()), AiEngine.CONTEXT);
+    long gb = 1024L * 1024 * 1024;
+    eq(List.of(AiEngine.context(10 * gb, 11 * gb), AiEngine.context(10 * gb, 13 * gb), AiEngine.context(10 * gb, 15 * gb)), List.of(65536, 131072, 262144));
+    eq(List.of(AiEngine.shared(10 * gb, 11 * gb), AiEngine.shared(10 * gb, 12 * gb), AiEngine.shared(10 * gb, 15 * gb)), List.of(65536, 131072, 262144));
     eq(AiParts.Room.of(131072, 3.0).total() > AiParts.Room.of(65536, 3.0).total(), true);
     eq(AiParts.Room.of(65536, 2.0).total() < AiParts.Room.of(65536, 3.5).total(), true);
     eq(AiEngine.sample("가".repeat(200_000)).length(), 60_000);

@@ -183,10 +183,7 @@ public final class AiPick {
     for (Group g : groups) {
       b.append(groups.size() == 1 ? "\n[후보]\n" : "\n[후보: " + g.title() + "]\n");
       for (File f : g.files()) {
-        b.append(++no).append(". (").append(kind(f.relative())).append(") ").append(f.relative());
-        if (!f.label().isBlank()) b.append(" : ").append(cut(f.label()));
-        b.append('\n');
-        for (AiWork.Found m : f.members()) b.append("    - ").append(m.member()).append(m.label().isBlank() ? "" : " : " + cut(m.label())).append('\n');
+        line(b.append(++no).append(". "), f);
       }
     }
     b.append("\n[고르는 법]\n- 요청이 말한 화면과, 그 화면에서 그 일을 하는 서비스 · 쿼리를 고른다. 이름이 비슷해도 다른 업무 · 다른 화면이면 고르지 않는다.\n")
@@ -200,6 +197,14 @@ public final class AiPick {
     if (!q.before().isBlank()) b.append("고름: 없음 (이미 보낸 파일로 충분할 때)\n");
     if (more) b.append("검색: 낱말, 낱말 (맞는 후보가 없을 때만. 소스에 있을 만한 다른 업무 말이나 영문 이름)\n");
     return b.toString();
+  }
+
+  /** 후보 하나를 적는다: 종류 · 경로 · 설명, 그 아래 맞은 메서드 · 쿼리. */
+  static void line(StringBuilder b, File f) {
+    b.append('(').append(kind(f.relative())).append(") ").append(f.relative());
+    if (!f.label().isBlank()) b.append(" : ").append(cut(f.label()));
+    b.append('\n');
+    for (AiWork.Found m : f.members()) b.append("    - ").append(m.member()).append(m.label().isBlank() ? "" : " : " + cut(m.label())).append('\n');
   }
 
   private static String cut(String s) {

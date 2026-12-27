@@ -70,6 +70,9 @@ public final class AiEngine {
   private static final int BIG_CONTEXT = 131072;
   /** BIG_CONTEXT 로 켤 때 모델 말고 카드에 더 있어야 하는 메모리(바이트). 글 칸이 약 2 GB 다. */
   private static final long BIG_ROOM = 3_000L * 1024 * 1024;
+  /** 카드에 자리가 더 있을 때의 글 길이(토큰)와, 그때 모델 말고 더 있어야 하는 메모리(바이트). 글 칸이 약 4 GB 다. */
+  private static final int LONG_CONTEXT = 262144;
+  private static final long LONG_ROOM = 5_000L * 1024 * 1024;
   /** 글 길이를 토큰으로 재는 데 쓰는 글 길이(글자). */
   private static final int SAMPLE = 60_000;
   /** 보조 모델을 같이 켤 때 두 모델 말고 카드에 더 있어야 하는 메모리(바이트): 두 모델의 글 칸과 계산 자리. 모자라면 모델 일부가 CPU 로 가 더 느려진다. */
@@ -351,7 +354,13 @@ public final class AiEngine {
   }
 
   /** 크기가 size 인 모델을 cards 에 올릴 때의 글 길이(토큰). */
-  static int context(long size, List<AiGpus.Gpu> cards) { return !cards.isEmpty() && gpuShare(cards) >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+  static int context(long size, List<AiGpus.Gpu> cards) { return cards.isEmpty() ? CONTEXT : context(size, gpuShare(cards)); }
+
+  /** 크기가 size 인 모델을 쓸 수 있는 메모리가 share 인 카드에 올릴 때의 글 길이(토큰). */
+  static int context(long size, long share) { return share >= size + LONG_ROOM ? LONG_CONTEXT : share >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+
+  /** 크기가 합쳐 size 인 큰 모델과 보조 모델을 한 카드에 올릴 때의 글 길이(토큰). */
+  static int shared(long size, long share) { return share >= size + LONG_ROOM ? LONG_CONTEXT : share >= size + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
 
   /** 켜진 엔진에 한 번에 보낼 수 있는 글 길이. 소스는 한글이 많을수록 토큰이 많아, text 를 엔진에 재어 보고 정한다. */
   public static AiParts.Room room(int port, String text) {
@@ -535,8 +544,9 @@ public final class AiEngine {
       Path dropped = null;
       int context = context(modelBytes(model), use);
       if (!use.isEmpty() && (draftCard != null || drafts(modelBytes(model), draft, use))) {
-        int both = draftCard != null ? context : gpuShare(use) >= modelBytes(model) + Files.size(draft) + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT;
+        int both = draftCard != null ? context : shared(modelBytes(model) + Files.size(draft), gpuShare(use));
         String off = tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress);
+        if (off != null && both > BIG_CONTEXT) off = tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), BIG_CONTEXT, false, progress);
         if (off == null) {
           Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
           drafted = new Drafted(r.pid(), draft.getFileName().toString(), draftCard == null ? "" : draftCard.name(), null);
@@ -547,6 +557,7 @@ public final class AiEngine {
         progress.accept("보조 모델(" + draft.getFileName() + ")을 같이 올리지 못해 빼고 켭니다.");
       }
       String failure = tryStart(exe, variant, model, ngram, use, eyes, null, context, false, progress);
+      if (failure != null && context > BIG_CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, null, BIG_CONTEXT, false, progress);
       if (failure != null && context > CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, null, CONTEXT, false, progress);
       // 그림 읽기를 남는 카드에 못 올리면 PC 메모리에 두고 다시 켠다.
       if (failure != null && eyes != null) failure = tryStart(exe, variant, model, ngram, use, null, null, CONTEXT, false, progress);

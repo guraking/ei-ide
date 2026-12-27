@@ -58,6 +58,11 @@ public final class SourceShare {
    * @param room    이어 보낼 수 있는 글 길이(글자)
    */
   public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope) {
+    return share(project, names, searches, working, near, removed, already, db, room, scope, false);
+  }
+
+  /** @param lines 찾은 낱말이 든 메서드 대신, 든 줄을 모두 알려 준다 */
+  public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope, boolean lines) {
     SourceFinder finder = new SourceFinder(project, working, near);
     SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
     StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n");
@@ -82,6 +87,15 @@ public final class SourceShare {
     AiSource source = AiSourceService.get(project).source();
     for (String word : searches) {
       int left = Math.min(SEARCH, room - b.length());
+      if (lines) {
+        String where = left < LEAST ? "" : source.lines(word, left, scope);
+        if (where.isEmpty()) notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "그 글자가 든 파일이 없다."));
+        else {
+          b.append("[검색: ").append(word).append("]\n").append(where).append('\n');
+          sent.add(new Sent("검색 「" + word + "」", null));
+        }
+        continue;
+      }
       Set<String> skip = new HashSet<>(already);
       skip.addAll(removed);
       List<AiSource.Hit> hits = left < LEAST ? List.of() : source.grep(word, left, scope, skip);

@@ -102,6 +102,15 @@ public final class AiWorkCheck {
     // 글자 그대로 찾아 메서드째로.
     List<AiSource.Hit> hit = s.grep("WH_CODE = #{whCode}", 10_000, List.of(), Set.of());
     check(hit.size() == 1 && hit.get(0).text().contains("<select id=\"selectOrderList\">") && hit.get(0).text().contains("</select>"), "쿼리째로: " + hit);
+    // 줄 검색: 파일 · 줄 번호 · 든 쿼리를 모두 알려 주고, 없으면 비었다.
+    String lines = s.lines("WH_CODE = #{whCode}", 8_000, List.of());
+    check(lines.contains(".xml\n") && java.util.regex.Pattern.compile("(?m)^  \\d+ \\[\\w+]  .*WH_CODE = #\\{whCode}").matcher(lines).find(), "줄 검색: " + lines);
+    check(s.lines("없는 글자", 8_000, List.of()).isEmpty() && s.lines("", 8_000, List.of()).isEmpty(), "없는 글자의 줄 검색");
+    check(s.lines("deleteOrder", 10, List.of()).contains("개 더 있다"), "자리가 모자라면 남은 파일 수를 알린다");
+    AiPick.File a = new AiPick.File(Path.of("/w/OrderMapper.xml"), "w/OrderMapper.xml", "", List.of(), 1);
+    AiPick.File b = new AiPick.File(Path.of("/w/Order.java"), "w/Order.java", "", List.of(), 1);
+    check(AiDig.kept(List.of(a), List.of(b, a), "원인: `OrderMapper.selectList` 의 조건").equals(List.of(a)), "답에 나온 파일만 남긴다");
+    check(AiDig.kept(List.of(a), List.of(b), "모르겠다").equals(List.of(a, b)), "나온 것이 없으면 모두 남긴다");
     check(s.grep("없는 글자", 10_000, List.of(), Set.of()).isEmpty() && s.grep("deleteOrder", 10_000, List.of(root.resolve("a/web")), Set.of()).size() == 1, "없으면 없다고, 폴더 안에서만");
   }
 
