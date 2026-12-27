@@ -84,7 +84,7 @@ public final class AiItems {
 
   /** 답에 이 번호의 제목이나 「3번」 이 있는가. */
   private static boolean numbered(int no, String answer) {
-    return Pattern.compile("(?m)^#{1,6}[ *]*" + no + "(?![\\d.])|^[\\s#*>-]*(?:\\*\\*)?(?:\\(?" + no + "\\s*[.)](?!\\d)|" + (char)('①' + no - 1) + ")|(?<![\\d.])" + no + "\\s*번").matcher(answer).find();
+    return Pattern.compile("(?m)^#{1,6}[ *]*" + no + "(?![\\d.])|^[\\s#*>-]*(?:\\*\\*)?(?:\\(?" + no + "\\s*[.)](?!\\d)|" + (char)('①' + no - 1) + ")|(?<![\\d.])" + no + "(?:\\s*(?:[,、·/~&]|와|과|하고|및)\\s*\\d{1,2}(?:\\s*번)?)*\\s*번").matcher(answer).find();
   }
 
   /** 답이 「3번: 고칠 것 없음」 이라고 했는가. */

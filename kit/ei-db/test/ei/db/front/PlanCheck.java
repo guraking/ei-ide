@@ -139,6 +139,16 @@ public final class PlanCheck {
                            "조회 건수도 보여줘", "로딩바 보여줘", "저장 후 재조회 해줘", "금액 콤마 찍어줘", "필수값 체크해줘", "권한 없으면 버튼 안보이게", "글자색 빨간색으로", "재고 조회 화면 개발해줘", "재고 관리 기능 개발", "API 연동해줘", "값이 안 나와", "에러나", "버튼이 안 눌려", "undefined 나와", "조회 결과가 없으면 에러가 나", "저장하면 오류가 나요", "조회하면 에러가 떠", "저장하면 오류가 발생해", "수량이 undefined 로 나와", "합계가 틀리게 나와", "버튼이 두 번 눌려", "중복으로 저장돼", "글자가 깨지네",
                            "selectStockList 에서 네 곳만 고쳐줘.\n1) 날짜 조건을 범위 비교로\nSELECT 컬럼, 주석은 한 글자도 바꾸지 마. 전체를 다시 쓰지 마", "주석은 건드리지 말고 속도 개선해줘"))
       eq(q + Plan.explains(q, false), q + false);
+    // 앞에서 말한 대로 하라는 말뿐이면 고쳐 달라는 것이다.
+    for (String q : List.of("진행", "응", "ㅇㅇ 진행", "위대로 진행", "네 진행해줘", "진행해 주세요.", "그대로 진행해줘", "좋아 적용해줘", "ㅇㅋ", "계획대로 진행하자")) eq(q + Plan.goes(q) + Plan.explains(q, false), q + "truefalse");
+    for (String q : List.of("진행 상태가 이상해", "응 근데 왜 그래?", "주문 수정해줘", "진행률 표시해줘")) eq(q + Plan.goes(q), q + false);
+    // 증상만 말한 것도 고쳐 달라는 말이다.
+    for (String q : List.of("부품 삭제했는데 계속 남아 있어", "색이 안 나오는 게 있어요", "같은 부품을 두 번 넣어도 저장돼", "참조 번호가 안 따라와요", "저장하면 내용이 날아가", "반려했는데 상태가 그대로예요", "제출일이 하루 전으로 나와요", "건수가 목록이랑 달라", "데이터가 안 보여요", "날짜가 하루 밀려", "분류가 비어요", "버튼이 사라졌어요", "미사용 창고도 나와", "필수인데 그냥 저장돼요", "저장이 되지 않는다")) {
+      eq(q + Plan.explains(q, false), q + false);
+    }
+    String five = "1. 부품 삭제했는데 계속 남아 있어\n\n2. 다시 추가하면 ORA-01427 에러 나\n\n3. 색이 안 나오는 게 있어";
+    eq(Plan.explains(five, false) + "" + Plan.explains("아래 3가지 문제점 우선 검토 해줘\n\n" + five, false) + Plan.explains("아래 3가지 고쳐줘\n\n" + five, false) + Plan.explains("검토하고 고쳐줘\n" + five, false), "falsetruefalsefalse");
+    for (String q : List.of("이 버튼 누르면 어떻게 돼", "삭제하는 곳 있어", "공통 유틸 있어?", "왜 안 나와", "이 쿼리가 이해가 안 돼", "계속 남아 있어?", "주문 목록 흐름", "이거 어디서 저장돼")) eq(q + Plan.explains(q, false), q + true);
     // 계획을 두고 주고받는 중에는 묻는 말만 분석이다.
     eq(Plan.explains("응 그대로", true), false);
     eq(Plan.explains("2번은 왜 필요해?", true), true);

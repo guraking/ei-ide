@@ -282,6 +282,27 @@ public final class AiParts {
     return out;
   }
 
+  /** 보낸 파일마다 화면에 적을 이름. 이름이 같은 파일이 있으면 서로 다르게 보일 만큼 폴더를 붙인다. */
+  public static List<String> labels(List<Part> parts) {
+    List<String> out = new ArrayList<>();
+    for (Part p : parts) {
+      int depth = 1;
+      while (p.path() != null && depth < p.path().getNameCount() && twins(parts, p, depth)) depth++;
+      out.add(depth == 1 ? p.name() : tail(p.path(), depth));
+    }
+    return out;
+  }
+
+  private static boolean twins(List<Part> parts, Part p, int depth) {
+    for (Part o : parts) if (o.path() != null && !o.path().equals(p.path()) && tail(o.path(), depth).equals(tail(p.path(), depth))) return true;
+    return false;
+  }
+
+  private static String tail(Path path, int names) {
+    int n = path.getNameCount();
+    return path.subpath(Math.max(0, n - names), n).toString().replace('\\', '/');
+  }
+
   /** 붙일 글을 파일마다 나눈 것(머리글부터). numbered 는 줄 번호를 붙인 파일들. */
   public static List<String> blocks(Fitted f, List<Part> numbered) {
     List<String> out = new ArrayList<>();

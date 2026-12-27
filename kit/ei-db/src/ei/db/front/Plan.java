@@ -254,7 +254,7 @@ public record Plan(List<String> questions, List<Step> steps) {
     + "|(?:에러|오류|예외|exception|undefined|null|NaN|하얗게|틀리게|다르게|잘못|빈\\s*화면|깨져|두\\s*번|중복)\\s*(?:만|으로|로|이|가|은|는|도)?\\s*(?:나|남|난다|나와|나옴|나온다|떠|뜸|뜬다|발생|발생해|발생함|발생한다|보여|보임|눌려|호출돼|저장돼)|이상해|이상함|틀려|틀림|깨져|깨짐|깨지|느려|느림)(?:요|서|네|네요)?$", Pattern.CASE_INSENSITIVE);
   /** 「해 줘」 로 끝나도 코드를 바꾸는 일이 아닌 것. */
   private static final Pattern ANSWER = Pattern.compile("(?:비교|추천|답|답변|번역|계산|예상|추정|추적|조언|제안|읽어|가르쳐|골라|세어|풀어서|풀이|짚어|따라가|이해시켜|도와)\\S*\\s*(?:줘|줘요|주세요|주라|줄래|부탁\\S*)$");
-  private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
+  private static final Pattern TELL = Pattern.compile("(?:알려|설명|보여|봐|찾아|분석|말해|정리|요약|확인|검토|점검|리뷰)\\S*\\s*(?:해\\s*)?(?:줘|주세요|줄래|주라|봐|볼래|달라)?\\S{0,2}$");
   private static final Pattern REQUEST = Pattern.compile("(?:줘|줘요|주세요|주라|줄래|줄\\s*수\\s*있\\S*|부탁\\S*|하자|해라|하세요|해)$");
   private static final Pattern ASKS = Pattern.compile("(?:까|나|나요|가요|니|냐|지|죠|는지|은지|인지|건지|야|는데|어때|있어|없어|맞아|돼|되어)$|왜|어떻게|무엇|뭐|어디");
 
@@ -271,9 +271,13 @@ public record Plan(List<String> questions, List<Step> steps) {
   /** 고쳐 달라는 말이 없는 질문인가: 분석 · 설명 · 확인. talking 이면 계획을 두고 주고받는 중이라, 묻는 말일 때만 그렇다. */
   public static boolean explains(String question, boolean talking) {
     if (onlyLook(question)) return true;
+    if (goes(question)) return false;
     boolean asks = false;
+    // 증상을 늘어놓고 「우선 검토해줘」 라고 하면 고치기 전에 원인부터 보자는 말이다.
+    boolean study = false;
+    for (String raw : question.split(SENTENCE)) study |= STUDY.matcher(raw.strip()).find();
     for (String raw : question.split(SENTENCE)) {
-      if (demands(raw)) return false;
+      if (demands(raw) && !(study && symptom(raw))) return false;
       String s = raw.strip().replaceAll("추가로", "");
       boolean mark = s.endsWith("?");
       s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
@@ -283,6 +287,26 @@ public record Plan(List<String> questions, List<Step> steps) {
     return asks || !talking;
   }
 
+  private static final Pattern GO = Pattern.compile("(?:(?:응+|어+|네+|넵|넹|예|그래|좋아|좋습니다|오케이|ok|okay|ㅇㅇ+|ㅇㅋ|ㄱㄱ+|고고|맞아|맞습니다|부탁|부탁해|부탁드려요|이대로|위대로|그대로|그렇게|이렇게|위와|같이|이걸로|그걸로|바로|우선|일단|다|모두|전부|계속|이어서|마저|나머지|나머지도|모든|위|위의|내용|내용대로|말한|말한대로|제안|제안대로|계획|계획대로|순서대로)(?:요|로)?[\\s,.~!]*)*(?:진행|시작|작업|적용|반영|수정|처리|고고|ㄱㄱ+|응+|네+|넵|예|ㅇㅇ+|ㅇㅋ|오케이|ok|okay|좋아|그래|부탁|부탁해|부탁드려요)(?:해|하자|합시다|하세요|해요|요|할게|시켜|을|를)?\\s*(?:줘|줘요|주세요|주라|봐|봐줘|바람|바랍니다|부탁|부탁해)?", Pattern.CASE_INSENSITIVE);
+
+  /** 앞에서 말한 대로 하라는 말뿐인가: 「진행」 「응」 「ㅇㅇ 진행」 「위대로 진행해줘」. */
+  public static boolean goes(String question) { return GO.matcher(question.replaceAll("(?<!ㅇ)[?.!~,ㅋㅎ\\s]+$", "").strip()).matches(); }
+
+  private static final Pattern STUDY = Pattern.compile("(?:검토|분석|리뷰|원인|파악)\\S*\\s*(?:좀\\s*)?(?:해|알려|찾아|봐)?\\s*(?:줘|줘요|주세요|주라|줄래|봐|부탁\\S*|하자)?[.~!\\s]*$");
+  /** 무엇이 잘못되는지 말하는 낱말. */
+  private static final Pattern WRONG = Pattern.compile("(?<![가-힣])(?:안|못)\\s*[가-힣]|(?<![가-힣])(?:계속|그대로|자꾸|가끔|아직|아직도|여전히|엉뚱|또|두\\s*번|그냥|갑자기|간헐적)|(?:는데|은데|해도|어도|아도)\\s.*남아|밀려|날아가|날아갔|사라|비어|섞여|섞이|달라|다르게|틀리|틀려|이상|깨져|깨지|멈춰|느려|[가-힣](?:으로|로)\\s*(?:나와|나옴|보여|들어가|저장돼)|[가-힣]도\\s*(?:나와|나옴|보여|저장돼)|지\\s*않");
+  /** 있는 일을 말하는 끝맺음. */
+  private static final Pattern STATED = Pattern.compile("(?:[가-힣](?:어|아|여|와|워|해|돼|져|려|라|가|겨|켜|쳐|혀|야|예|네|음|함|됨|임|옴|김|짐|림)|있다|없다|[가-힣]다)(?:요)?$");
+  private static final Pattern QUESTION = Pattern.compile("왜|어떻게|어떤|어느|무엇|무슨|뭐|뭔|어디|누가|언제|얼마|몇|이해|궁금|알고\\s*싶|모르|헷갈");
+
+  /** 묻거나 시키지 않고 잘못된 일만 말한 문장인가: 「삭제했는데 계속 남아 있어」 「색이 안 나오는 게 있어요」. */
+  static boolean symptom(String raw) {
+    String s = raw.strip();
+    if (s.endsWith("?")) return false;
+    s = s.replaceAll("[~.\\sㅋㅎㅠㅜ]+$", "");
+    return BROKEN.matcher(s).find() && !QUESTION.matcher(s).find() || WRONG.matcher(s).find() && STATED.matcher(s).find() && !QUESTION.matcher(s).find() && !TELL.matcher(s).find();
+  }
+
   private static final String SENTENCE = "[\\n!]|\\.(?=\\s|$)|(?<=\\?)";
 
   /** 고쳐 달라는 문장인가. */
@@ -290,7 +314,8 @@ public record Plan(List<String> questions, List<Step> steps) {
     String s = raw.strip().replaceAll("추가로", "");
     boolean mark = s.endsWith("?");
     s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
-    if (s.isEmpty() || TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find()) return false;
+    if (s.isEmpty() || TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find() && !symptom(raw)) return false;
+    if (symptom(raw)) return true;
     // 「왜 필요해?」 는 해 달라는 말이 아니다.
     boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
     if (WANTED.matcher(s).find() && !mark && !ASKS.matcher(s).find() || BROKEN.matcher(s).find() && !mark && !WHY.matcher(s).find() && !s.contains("이해")) return true;
@@ -508,7 +533,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       - boolean 필드 이름은 is 를 빼고 짓는다(overdue). getter 가 isOverdue() 면 화면에는 overdue 로 나간다. 화면은 그 이름으로 읽는다.
       - 쿼리가 조회하던 칼럼 · 화면이 보이던 값은 지우라고 하지 않았으면 그대로 둔다.
       - 새로 쓰는 클래스의 import 도 빠뜨리지 않는다.
-      """;
+      """ + AiPrompt.COMMENTS;
   private static final String WHOLE_FILE = """
       답은 새 파일의 글 전체를 ``` 코드 블록 하나에 담는다. 줄이거나 「나머지는 같음」 으로 적지 않는다. 설명은 쓰지 않는다.
       """;

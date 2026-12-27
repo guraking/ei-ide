@@ -389,6 +389,20 @@ public final class AiEngine {
   }
 
   /** 엔진의 글 길이(토큰). 모델이 받는 길이보다 크게 켜면 엔진이 줄인다. 못 읽으면 0. */
+  /** 켜진 엔진이 한 번에 읽는 글 길이(토큰). 모르면 0. */
+  public static int context(int port) {
+    try {
+      return parseContext(props(port));
+    }
+    catch (IOException | IllegalArgumentException | IllegalStateException e) {
+      return 0;
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return 0;
+    }
+  }
+
   static int parseContext(String props) {
     return Json.at(Json.parse(props), "default_generation_settings", "n_ctx") instanceof Number n ? n.intValue() : 0;
   }
