@@ -174,11 +174,12 @@ public final class UrlMatch {
     return segments(endpoint).containsAll(call);
   }
 
-  private static boolean whole(String segment) { return UNKNOWN_PART.matcher(segment).replaceAll("").isEmpty(); }
+  private static boolean whole(String segment) { return segment.indexOf(FrontDoc.OPEN) < 0 ? segment.isEmpty() : UNKNOWN_PART.matcher(segment).replaceAll("").isEmpty(); }
 
   /** 화면 마디와 컨트롤러 마디가 맞는 정도. 안 맞으면 -1. last 면 뒤에 쿼리스트링이 붙었을 수 있다. */
   private static int fit(String call, String end, boolean last) {
-    boolean variable = VARIABLE.matcher(end).matches();
+    boolean holes = end.indexOf('{') >= 0 || end.indexOf('*') >= 0;
+    boolean variable = holes && VARIABLE.matcher(end).matches();
     if (whole(call)) return variable ? VARIABLE_FIT : UNKNOWN_FIT;
     if (variable) return UNKNOWN_FIT + 1;
     if (call.equals(end)) return LITERAL;
@@ -188,7 +189,7 @@ public final class UrlMatch {
       String fixed = VARIABLE.matcher(end).replaceAll("x");
       return Pattern.matches(regex(call, UNKNOWN_PART), fixed) ? VARIABLE_FIT + 1 : -1;
     }
-    return VARIABLE.matcher(end).find() && Pattern.matches(regex(end, VARIABLE), call) ? VARIABLE_FIT + 1 : -1;
+    return holes && VARIABLE.matcher(end).find() && Pattern.matches(regex(end, VARIABLE), call) ? VARIABLE_FIT + 1 : -1;
   }
 
   private static String regex(String text, Pattern hole) {

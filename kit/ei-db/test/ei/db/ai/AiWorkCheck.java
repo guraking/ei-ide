@@ -50,6 +50,7 @@ public final class AiWorkCheck {
     reactJpa();
     jsp();
     english();
+    unnoted();
     picking();
     columns();
     said();
@@ -102,6 +103,40 @@ public final class AiWorkCheck {
     List<AiSource.Hit> hit = s.grep("WH_CODE = #{whCode}", 10_000, List.of(), Set.of());
     check(hit.size() == 1 && hit.get(0).text().contains("<select id=\"selectOrderList\">") && hit.get(0).text().contains("</select>"), "쿼리째로: " + hit);
     check(s.grep("없는 글자", 10_000, List.of(), Set.of()).isEmpty() && s.grep("deleteOrder", 10_000, List.of(root.resolve("a/web")), Set.of()).size() == 1, "없으면 없다고, 폴더 안에서만");
+  }
+
+  /** 주석이 하나도 없는 프로젝트: 화면 제목만 업무 말이고, 나머지는 주소와 이름이 이어 준다. */
+  private static void unnoted() throws Exception {
+    for (int k = 0; k < 8; k++) {
+      put("u/web/src/etc" + k + "/Etc" + k + ".vue", "<template><h2>기타 " + k + "</h2></template>\n");
+      put("u/api/src/etc/Etc" + k + "Mapper.xml", "<mapper namespace=\"x.Etc" + k + "Mapper\"><select id=\"select" + k + "\">SELECT 1 FROM TB_ETC</select></mapper>\n");
+    }
+    put("u/web/src/ship/ShipList.vue", "<template><h2>출하 현황</h2><Button @click=\"find\">조회</Button></template>\n<script setup>\nimport { useShip } from '@/ship/useShip';\nconst { search } = useShip();\nconst find = () => search();\n</script>\n");
+    put("u/web/src/ship/useShip.js", "import shipApi from './shipApi.js';\nexport const useShip = () => {\n  const search = async () => { const r = await shipApi.list({}); return r.data; };\n  return { search };\n};\n");
+    put("u/web/src/ship/shipApi.js", "const BASE = CONF.API + '/ship';\nexport default {\n  list: (p) => axios.post(BASE + '/search', p),\n  close: (id) => axios.put(`${BASE}/${id}/close`),\n};\n");
+    put("u/api/src/x/ShipController.java", "@RestController\n@RequestMapping(Consts.API + \"/ship\")\npublic class ShipController {\n  private final ShipService shipService;\n  @PostMapping(\"/search\")\n  public List<Ship> search(Cond c) { return shipService.find(c); }\n  @PutMapping(\"/{id}/close\")\n  public void close(String id) { shipService.close(id); }\n}\n");
+    put("u/api/src/x/ShipService.java", "public interface ShipService {\n  List<Ship> find(Cond c);\n  void close(String id);\n}\n");
+    put("u/api/src/x/ShipServiceImpl.java", "public class ShipServiceImpl implements ShipService {\n  @Autowired\n  private DlvMapper mapper;\n  private OldDao dao;\n  public List<Ship> find(Cond c) {\n    dao.old();\n    return mapper.selectDlv(c);\n  }\n  public void close(String id) { mapper.updateClose(id); }\n}\n");
+    put("u/api/src/x/DlvMapper.java", "public interface DlvMapper {\n  List<Ship> selectDlv(Cond c);\n  void updateClose(String id);\n}\n");
+    put("u/api/src/x/OldDao.java", "public class OldDao {\n  public void old() { sql.selectList(\"OldDAO.listOld\"); }\n}\n");
+    put("u/api/src/sql/DlvMapper.xml", "<mapper namespace=\"x.DlvMapper\">\n<select id=\"selectDlv\">SELECT DLV_QTY FROM TB_DLV</select>\n<update id=\"updateClose\">UPDATE TB_DLV SET X = 1</update>\n</mapper>\n");
+    put("u/api/src/sql/old.xml", "<sqlMap><select id=\"OldDAO.listOld\">SELECT 1 FROM TB_OLD</select></sqlMap>\n");
+    put("u/api/src/sql/StockMapper.xml", "<mapper namespace=\"x.StockMapper\"><select id=\"selectA\">SELECT SFT_STK FROM TB_Z</select></mapper>\n");
+    AiSource s = index("u/web", "u/api");
+    top(s, "출하 현황에서 조회하면 안 나와요", 10, "ShipList.vue", "ShipController.java", "ShipServiceImpl.java", "DlvMapper.xml", "old.xml");
+    AiFollow follow = new AiFollow(s);
+    List<String> stops = new ArrayList<>();
+    for (AiFollow.Stop one : follow.from(root.resolve("u/web/src/ship/ShipList.vue"))) stops.add(one.member());
+    check(stops.contains("selectDlv") && stops.contains("OldDAO.listOld") && !stops.contains("updateClose"), "화면이 부르는 것만 따라간다: " + stops);
+    check(follow.from(root.resolve("u/web/src/none.vue")).isEmpty(), "없는 화면");
+
+    // DB 의 칼럼 설명이 이름을 알려 준다.
+    List<String> asked = new ArrayList<>();
+    AiPick.Result r = AiPick.run(s, new AiPick.Request("안전 재고가 틀리게 나와", "", List.of(), Set.of(), "", List.of()), java.util.Map.of("SFT_STK", "안전 재고", "DLV_QTY", "출하 수량"), (text, pics) -> {
+      asked.add(text);
+      return "고름: 1";
+    });
+    check(asked.size() == 1 && r.files().size() == 1 && r.files().get(0).relative().endsWith("StockMapper.xml"), "칼럼 설명으로 찾기: " + r.files());
   }
 
   /** React + TypeScript + JPA. 매퍼도 주석도 없고 한국어는 다국어 파일에만 있다. */

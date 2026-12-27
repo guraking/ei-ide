@@ -105,6 +105,7 @@ public final class AiWork {
   private static final Pattern DESCRIBED = Pattern.compile("(?:summary|value|description|tags?)\\s*=\\s*\"([^\"]*)\"|@DisplayName\\(\\s*\"([^\"]*)\"");
   private static final Pattern HEADING = Pattern.compile("<h[1-4][^>]*>(.*?)</h[1-4]>|\\b:?(?:title|page-title|header)\\s*=\\s*\"([^\"]*)\"", Pattern.DOTALL);
   private static final Pattern ROUTED = Pattern.compile("//([^\n]*[가-힣][^\n]*)\n(?:(?!//|import\\s*\\()[\\s\\S]){0,400}?import\\(\\s*[\"']([^\"']+)[\"']");
+  private static final Pattern DOCTYPE = Pattern.compile("<!DOCTYPE[^>]*>");
   private static final Pattern HANGUL = Pattern.compile("[가-힣]");
 
   private static Predicate<String> has(String regex) {
@@ -140,7 +141,11 @@ public final class AiWork {
 
   /** names: 업무 말 → 소스에서 그것을 부르는 영문 이름들(AI 가 고른 것). */
   public static List<Found> find(AiSource source, String question, List<Path> shared, Map<String, List<String>> names, int limit) {
-    Map<String, String> noted = AiWords.noted(source);
+    return find(source, question, shared, names, AiWords.noted(source), new AiFollow(source), limit);
+  }
+
+  /** noted: 테이블 · 칼럼 이름 → 설명. */
+  static List<Found> find(AiSource source, String question, List<Path> shared, Map<String, List<String>> names, Map<String, String> noted, AiFollow follow, int limit) {
     List<Word> words = words(source, question, names, noted);
     if (words.isEmpty()) return List.of();
     double total = 0;
@@ -150,10 +155,14 @@ public final class AiWork {
       for (Map.Entry<Path, Double> e : source.holding(w.text()).entrySet()) near.merge(e.getKey(), w.weight() * e.getValue(), Double::sum);
       // 「이슈」 는 IssueEditModal 처럼 영문 이름에만 있기도 하다.
       Set<Path> english = new HashSet<>();
-      for (String name : w.english()) english.addAll(source.holding(name).keySet());
+      Set<Path> columns = new HashSet<>();
+      for (String name : w.english()) (names.containsKey(w.text()) || ("|" + ACTIONS.get(w.text()) + "|").contains("|" + name + "|") ? english : columns).addAll(source.holding(name).keySet());
       // 색인에는 글만 있다. 이름에만 그 말이 있는 화면은 이름으로 찾는다.
       if (!w.english().isEmpty()) english.addAll(source.files(Pattern.compile("(?:" + w.name().pattern() + ")[^/]*$")));
+      columns.removeAll(english);
       for (Path p : english) near.merge(p, w.weight() * IN_BODY, Double::sum);
+      // 칼럼 이름은 그 값을 나르기만 하는 파일에도 많다.
+      for (Path p : columns) near.merge(p, w.weight() * IN_FILE, Double::sum);
     }
     // 화면의 글이 다국어 파일에만 있으면 그 키를 쓰는 파일이 그 말을 하는 파일이다.
     List<Pattern> want = new ArrayList<>();
@@ -232,8 +241,53 @@ public final class AiWork {
         if (score > 0) out.add(new Found(e.getKey(), u.member(), AiLinks.line(e.getValue(), u.at()), u.label().strip().replaceAll("\\s+", " "), score));
       }
     }
-    out.sort(Comparator.comparingDouble(Found::score).reversed().thenComparing(Found::path).thenComparing(Found::line));
+    out.sort(ORDER);
+    if (shared.isEmpty()) out = followed(out, words, total, follow);
     return out.size() > limit ? List.copyOf(out.subList(0, limit)) : out;
+  }
+
+  private static final Comparator<Found> ORDER = Comparator.comparingDouble(Found::score).reversed().thenComparing(Found::path).thenComparing(Found::line);
+  /** 앞에서부터 이만큼의 화면 · 메서드가 부르는 곳을 따라간다. */
+  private static final int SCREENS = 5;
+  private static final int METHODS = 12;
+  private static final Pattern SERVER = Pattern.compile("(?i).*\\.(?:java|kt)");
+  private static final Pattern PAGE = Pattern.compile("(?i).*\\.(?:vue|[jt]sx|jspf?|html?)");
+  /** 화면을 따라가 닿은 곳의 몫: 닿은 것만으로, 질문의 낱말이 그 이름 · 주석 · 몸통에 있는 만큼 더해. */
+  private static final double REACHED = 0.3;
+  private static final double REACHED_WORDS = 0.6;
+
+  /** 찾은 화면들이 부르는 서비스 · 쿼리를 더한다. 주석이 없는 소스에서는 이름이 이어 주는 것이 유일한 단서다. */
+  private static List<Found> followed(List<Found> found, List<Word> words, double total, AiFollow follow) {
+    Map<Path, Double> screens = new LinkedHashMap<>();
+    List<Found> methods = new ArrayList<>();
+    Map<String, Found> all = new LinkedHashMap<>();
+    for (Found f : found) {
+      if (PAGE.matcher(f.path().toString()).matches()) {
+        if (screens.size() < SCREENS) screens.putIfAbsent(f.path(), f.score());
+      }
+      else if (methods.size() < METHODS && !f.member().isEmpty() && SERVER.matcher(f.path().toString()).matches()) methods.add(f);
+      all.putIfAbsent(f.path() + "#" + f.member(), f);
+    }
+    screens.forEach((p, score) -> reached(follow.from(p), p, score, words, total, all));
+    for (Found f : methods) reached(follow.from(f.path(), f.member()), f.path(), f.score(), words, total, all);
+    List<Found> out = new ArrayList<>(all.values());
+    out.sort(ORDER);
+    return out;
+  }
+
+  private static void reached(List<AiFollow.Stop> stops, Path from, double base, List<Word> words, double total, Map<String, Found> all) {
+    String by = from.getFileName() + " 에서 부름";
+    for (AiFollow.Stop s : stops) {
+      if (s.path().equals(from)) continue;
+      String note = last(s.head()).strip().replaceAll("\\s+", " ");
+      double hit = 0;
+      for (Word w : words) {
+        boolean named = w.in().matcher(note).find() || w.in().matcher(s.member()).find() || w.name() != null && (w.name().matcher(s.member()).find() || w.name().matcher(s.via()).find());
+        hit += w.weight() * (named ? IN_LABEL : w.in().matcher(s.body()).find() || w.name() != null && w.name().matcher(s.body()).find() ? IN_BODY : 0);
+      }
+      Found one = new Found(s.path(), s.member(), s.line(), note.isEmpty() ? by : note + " (" + by + ")", base * (REACHED + REACHED_WORDS * hit / total));
+      all.merge(s.path() + "#" + s.member(), one, (a, b) -> a.score() >= b.score() ? a : b);
+    }
   }
 
   /** 모든 매퍼에서 error 가 날 수 있는 쿼리들. 질문의 낱말이 많이 든 것부터. */
@@ -316,9 +370,10 @@ public final class AiWork {
   private static final int RARE = 2;
 
   /** 소스에 없는 업무 말들: 글자 그대로도, 다국어 · 테이블 설명에도, 흔한 영문 이름의 파일도 없는 것. */
-  public static List<String> strange(AiSource source, String question) {
+  public static List<String> strange(AiSource source, String question) { return strange(source, question, AiWords.noted(source)); }
+
+  static List<String> strange(AiSource source, String question, Map<String, String> noted) {
     Map<String, String> spoken = AiWords.spoken(source);
-    Map<String, String> noted = AiWords.noted(source);
     List<String> out = new ArrayList<>();
     for (String[] t : terms(source, question)) {
       if (!HANGUL.matcher(t[0]).lookingAt() || DOERS.contains(t[0]) || out.contains(t[0])) continue;
@@ -362,16 +417,36 @@ public final class AiWork {
 
   private static List<Word> words(AiSource source, String question) { return words(source, question, Map.of(), Map.of()); }
 
+  /** 소스에서 찾을 수 있는 이름. 너무 짧은 것(ID)과 따옴표로만 쓰는 이름은 뺀다. */
+  private static final Pattern COLUMN = Pattern.compile("[A-Za-z]\\w{2,}");
+
+  /** 설명에 word 가 든 테이블 · 칼럼 이름들. 질문의 다른 낱말도 든 설명, 짧은 설명이 먼저다(「최신 리비전」 → LATEST_REVISION). */
+  private static List<String> named(String word, List<String[]> terms, Map<String, String> noted) {
+    Pattern in = korean(word);
+    Map<String, Integer> also = new LinkedHashMap<>();
+    for (Map.Entry<String, String> e : noted.entrySet()) {
+      if (!COLUMN.matcher(e.getKey()).matches() || !in.matcher(e.getValue()).find()) continue;
+      int n = 0;
+      for (String[] t : terms) if (HANGUL.matcher(t[0]).lookingAt() && korean(t[0]).matcher(e.getValue()).find()) n++;
+      also.put(e.getKey(), n);
+    }
+    List<String> out = new ArrayList<>(also.keySet());
+    out.sort(Comparator.comparing((String n) -> -also.get(n)).thenComparing(n -> noted.get(n).length()));
+    out.replaceAll(n -> n.toLowerCase(Locale.ROOT));
+    return out.size() > AiWords.NAMES ? out.subList(0, AiWords.NAMES) : out;
+  }
+
   private static List<Word> words(AiSource source, String question, Map<String, List<String>> names, Map<String, String> noted) {
     Map<String, Word> out = new LinkedHashMap<>();
     boolean done = false;
-    for (String[] t : terms(source, question)) {
+    List<String[]> terms = terms(source, question);
+    for (String[] t : terms) {
       boolean korean = HANGUL.matcher(t[0]).lookingAt();
       Map<Path, Double> in = source.holding(t[0]);
       int all = 0;
       for (double v : in.values()) if (v >= 1) all++;
       List<String> own = new ArrayList<>(names.getOrDefault(t[0], List.of()));
-      if (korean && !DOERS.contains(t[0])) for (Map.Entry<String, String> e : noted.entrySet()) if (own.size() < AiWords.NAMES && korean(t[0]).matcher(e.getValue()).find()) own.add(e.getKey().toLowerCase(Locale.ROOT));
+      if (korean && !DOERS.contains(t[0])) own.addAll(named(t[0], terms, noted));
       String known = ACTIONS.get(t[0]);
       String action = own.isEmpty() ? known : String.join("|", own) + (known == null ? "" : "|" + known);
       // 4M 처럼 숫자로 시작하는 말은 색인에 없다.
@@ -458,7 +533,8 @@ public final class AiWork {
   private static String title(Path file, String text) {
     StringBuilder b = new StringBuilder();
     boolean screen = file.toString().matches(".*\\.(?:vue|jsx|tsx|jsp|html?)");
-    String top = text.substring(0, Math.min(text.length(), screen ? LABEL : LABEL * 10));
+    // DOCTYPE 의 주소(//mybatis.org//DTD …)는 주석이 아니다.
+    String top = DOCTYPE.matcher(text.substring(0, Math.min(text.length(), screen ? LABEL : LABEL * 10))).replaceAll("");
     Matcher n = NOTES.matcher(top);
     if (n.find()) b.append(n.group().length() > LABEL ? n.group().substring(0, LABEL) : n.group());
     Matcher h = HEADING.matcher(screen ? text : "");

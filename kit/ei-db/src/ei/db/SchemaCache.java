@@ -8,6 +8,7 @@ import com.intellij.util.concurrency.AppExecutorUtil;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,6 +42,8 @@ public final class SchemaCache {
   private static final Map<String, List<Meta.ForeignKey>> EXPORTED = new ConcurrentHashMap<>();
   /** 스키마의 표 이름 → PK 칼럼. 키: 접속 id | 스키마. */
   private static final Map<String, Map<String, List<String>>> PKS = new ConcurrentHashMap<>();
+  /** 스키마의 테이블 · 칼럼 이름 → 설명. 키: 접속 id | 스키마. */
+  private static final Map<String, Map<String, String>> DESCRIBED = new ConcurrentHashMap<>();
   private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
   /** 자동완성이 열기를 이미 시도한 접속 id. clear 에서 지운다. */
   private static final Set<String> CONNECT_TRIED = ConcurrentHashMap.newKeySet();
@@ -108,6 +111,21 @@ public final class SchemaCache {
     int gen = generation(c.id);
     Map<String, List<String>> read = java.util.Collections.unmodifiableMap(Meta.schemaPrimaryKeys(conn, c, schema));
     putIfCurrent(PKS, key, read, c.id, gen);
+    return read;
+  }
+
+  /** 스키마의 테이블 · 칼럼 이름 → 설명. 한 이름의 설명이 테이블마다 다르면 이어 적는다. */
+  public static Map<String, String> descriptions(Connection conn, DbConfig c, String schema) throws SQLException {
+    String key = key(c.id, schema);
+    Map<String, String> have = DESCRIBED.get(key);
+    if (have != null) return have;
+    int gen = generation(c.id);
+    Map<String, Set<String>> all = new LinkedHashMap<>();
+    for (Meta.Table t : tables(conn, c, schema)) if (!t.comment().isBlank()) all.computeIfAbsent(t.name(), k -> new LinkedHashSet<>()).add(t.comment().strip());
+    for (String[] col : Meta.columnComments(conn, c, schema)) all.computeIfAbsent(col[0], k -> new LinkedHashSet<>()).add(col[1].strip());
+    Map<String, String> read = new LinkedHashMap<>();
+    all.forEach((name, comments) -> read.put(name, String.join(" / ", comments)));
+    putIfCurrent(DESCRIBED, key, read, c.id, gen);
     return read;
   }
 
@@ -257,6 +275,7 @@ public final class SchemaCache {
       FKS.keySet().removeIf(k -> k.startsWith(prefix));
       EXPORTED.keySet().removeIf(k -> k.startsWith(prefix));
       PKS.keySet().removeIf(k -> k.startsWith(prefix));
+      DESCRIBED.keySet().removeIf(k -> k.startsWith(prefix));
       FAILED.remove(configId);
       CONNECT_TRIED.remove(configId);
       PREFETCHED.removeIf(k -> k.startsWith(prefix));

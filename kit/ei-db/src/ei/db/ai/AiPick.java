@@ -86,8 +86,10 @@ public final class AiPick {
   /** 한 번에 찾는 것(메서드 · 쿼리) 수. */
   private static final int FOUND = 400;
 
-  /** 후보를 찾아 AI 가 고르게 한다. 후보가 없으면 files 가 비었다. 멈췄으면 null. */
-  public static Result run(AiSource source, Request q, Asker ai) throws IOException, InterruptedException {
+  public static Result run(AiSource source, Request q, Asker ai) throws IOException, InterruptedException { return run(source, q, Map.of(), ai); }
+
+  /** 후보를 찾아 AI 가 고르게 한다. described: 접속한 DB 의 테이블 · 칼럼 이름 → 설명. 후보가 없으면 files 가 비었다. 멈췄으면 null. */
+  public static Result run(AiSource source, Request q, Map<String, String> described, Asker ai) throws IOException, InterruptedException {
     String photo = "";
     if (!q.pics().isEmpty()) {
       photo = ai.ask(READ, q.pics());
@@ -102,14 +104,17 @@ public final class AiPick {
     else for (AiItems.Item i : items) asked.add(i.text());
     // 소스에 없는 업무 말은 이 프로젝트에서 무엇이라고 부르는지 먼저 묻는다.
     Map<String, List<String>> names = Map.of();
-    List<String> strange = AiWork.strange(source, title(photo) + "\n" + q.question());
+    Map<String, String> noted = new LinkedHashMap<>(described);
+    AiWords.noted(source).forEach(noted::putIfAbsent);
+    List<String> strange = AiWork.strange(source, title(photo) + "\n" + q.question(), noted);
     if (!strange.isEmpty()) {
       String said = ai.ask(AiWords.ask(source, q.question(), strange), List.of());
       if (said == null) return null;
       names = AiWords.parse(said, strange);
     }
+    AiFollow follow = new AiFollow(source);
     List<List<AiWork.Found>> found = new ArrayList<>();
-    for (String text : asked) found.add(found(source, text, title(photo), q.scope(), names));
+    for (String text : asked) found.add(found(source, text, title(photo), q.scope(), names, noted, follow));
     Picked picked = new Picked(List.of(), List.of(), List.of());
     boolean open = false;
     List<Group> groups = List.of();
@@ -125,7 +130,7 @@ public final class AiPick {
       picked = parse(said, groups);
       open = open(said);
       if (!more || !picked.files().isEmpty() || !picked.screens().isEmpty() || open || picked.searches().isEmpty()) break;
-      List<AiWork.Found> again = found(source, String.join(" ", picked.searches()), "", q.scope(), names);
+      List<AiWork.Found> again = found(source, String.join(" ", picked.searches()), "", q.scope(), names, noted, follow);
       if (again.isEmpty()) break;
       found.replaceAll(f -> merged(again, f));
     }
@@ -143,9 +148,9 @@ public final class AiPick {
     return new Result(files, screens, open, photo, all);
   }
 
-  private static List<AiWork.Found> found(AiSource source, String text, String title, List<Path> scope, Map<String, List<String>> names) {
-    List<AiWork.Found> own = AiWork.find(source, text, scope, names, FOUND);
-    return title.isBlank() ? own : merged(AiWork.find(source, title + "\n" + text, scope, names, FOUND), own);
+  private static List<AiWork.Found> found(AiSource source, String text, String title, List<Path> scope, Map<String, List<String>> names, Map<String, String> noted, AiFollow follow) {
+    List<AiWork.Found> own = AiWork.find(source, text, scope, names, noted, follow, FOUND);
+    return title.isBlank() ? own : merged(AiWork.find(source, title + "\n" + text, scope, names, noted, follow, FOUND), own);
   }
 
   /** 보낼 파일을 이름으로 말했는가. ORA-01427 처럼 이름 모양이지만 그런 파일이 없으면 아니다. */

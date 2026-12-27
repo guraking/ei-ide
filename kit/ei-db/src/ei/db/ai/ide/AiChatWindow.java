@@ -1200,7 +1200,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       List<AiChat.Message> before = remembered(mine, port, past, old);
       List<String> folded = new ArrayList<>();
-      Gathered gathered = (search != null || trace) && indexed() ? gather(port, effort, question, given, naming, opened, pics, past, trace, explain) : new Gathered(opened, "", false, List.of());
+      Gathered gathered = (search != null || trace) && indexed() ? gather(port, effort, question, given, naming, opened, pics, past, trace, explain, db) : new Gathered(opened, "", false, List.of());
       if (!gathered.screens().isEmpty()) {
         String which = AiPick.which(gathered.screens());
         ApplicationManager.getApplication().invokeLater(() -> {
@@ -2522,7 +2522,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private record Gathered(Attached attached, String notes, boolean picked, List<AiPick.File> screens) {}
 
   /** 질문이 말한 파일을 붙인다. 이름이 없으면 후보를 AI 에게 보내 고르게 하고, 거기서 이어지는 파일을 더한다. */
-  private Gathered gather(int port, String effort, String question, String given, String naming, Attached opened, List<String> pics, List<AiChat.Message> past, boolean trace, boolean explain) throws IOException, InterruptedException {
+  private Gathered gather(int port, String effort, String question, String given, String naming, Attached opened, List<String> pics, List<AiChat.Message> past, boolean trace, boolean explain, DbConfig db) throws IOException, InterruptedException {
     AiSource src = AiSourceService.get(project).source();
     AiSource.Asked files = named(naming, opened);
     // 고칠 파일을 하나하나 적은 질문이면 그 파일들이 먼저다. 이어지는 파일은 AI 가 필요한 만큼 달라고 한다.
@@ -2532,7 +2532,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     scoped(src, question, now);
     if (!scope.isEmpty()) opened.parts().removeIf(p -> p.rank() != AiParts.Rank.ASKED && !SourceShare.inside(p.path(), scope));
     Attached attached = opened;
-    AiPick.Result pick = trace ? pick(src, port, effort, question, now, opened, pics, past) : null;
+    AiPick.Result pick = trace ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
     if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens());
     AiPick.Result before = lastPick;
     boolean follows = now.files().isEmpty() && !before.files().isEmpty() && !AiPick.here(question);
@@ -2570,7 +2570,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 후보를 보내 AI 가 고르게 한다. 고를 것이 없는 질문이면 null. */
-  private AiPick.Result pick(AiSource src, int port, String effort, String question, AiSource.Asked now, Attached opened, List<String> pics, List<AiChat.Message> past) throws IOException, InterruptedException {
+  private AiPick.Result pick(AiSource src, int port, String effort, String question, AiSource.Asked now, Attached opened, List<String> pics, List<AiChat.Message> past, DbConfig db) throws IOException, InterruptedException {
     if (Plan.goes(question) || opened.current() != null && AiPick.here(question)) return null;
     List<AiItems.Item> items = AiItems.of(question);
     boolean named = !items.isEmpty() ? items.stream().allMatch(i -> AiPick.named(src, i.text())) : now.certain() && !now.files().isEmpty();
@@ -2583,7 +2583,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (AiPick.File f : lastPick.files()) has.add(f.path());
     String open = opened.parts().stream().noneMatch(p -> p.rank() == AiParts.Rank.CURRENT) || opened.current() == null ? "" : SourceFinder.path(project, opened.current());
     onTurn(t -> t.waiting(EiDbBundle.message("ai.pick.finding")));
-    AiPick.Result out = AiPick.run(src, new AiPick.Request(question, first ? "" : before, scope, has, open, pics), (text, pictures) -> {
+    AiPick.Result out = AiPick.run(src, new AiPick.Request(question, first ? "" : before, scope, has, open, pics), described(db), (text, pictures) -> {
       onTurn(t -> t.waiting(EiDbBundle.message(pictures.isEmpty() ? "ai.pick.choosing" : "ai.pick.photo")));
       try {
         String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, stop, piece -> {}, timings -> onTurn(t -> t.speed.add(timings)), percent -> {});
@@ -2598,6 +2598,32 @@ public final class AiChatWindow extends JPanel implements Disposable {
     onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
     return out;
   }
+
+  /** 고른 접속의 테이블 · 칼럼 설명. 업무 말을 칼럼 이름으로 바꿔 찾는 데 쓴다. 없거나 늦으면 설명 없이 찾는다. */
+  private Map<String, String> described(DbConfig db) throws InterruptedException {
+    if (db == null || db.id.equals(undescribed)) return Map.of();
+    Future<Map<String, String>> f = ApplicationManager.getApplication().executeOnPooledThread(() -> ChatTables.described(project, db));
+    long end = System.currentTimeMillis() + DESCRIBE_MILLIS;
+    while (System.currentTimeMillis() < end) {
+      try {
+        return f.get(DB_POLL_MILLIS, TimeUnit.MILLISECONDS);
+      }
+      catch (TimeoutException e) {
+        if (stop.get()) throw new ProcessCanceledException();
+      }
+      catch (ExecutionException e) {
+        undescribed = db.id;
+        onTurn(t -> t.notice(EiDbBundle.message("ai.db.failed", db.name, String.valueOf(e.getCause().getMessage()))));
+        return Map.of();
+      }
+    }
+    // 읽던 것은 뒤에서 끝나 다음 질문부터 쓰인다.
+    return Map.of();
+  }
+
+  /** 설명을 읽는 데 실패한 접속. 질문마다 다시 기다리지 않는다. */
+  private volatile String undescribed;
+  private static final int DESCRIBE_MILLIS = 10_000;
 
   /** 열린 파일에서 온 것을 뺀 것. 이름을 부른 파일은 남는다. */
   private static Attached bare(Attached opened) {

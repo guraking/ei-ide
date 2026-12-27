@@ -1499,7 +1499,7 @@ public final class FrontFlow {
     return b.toString();
   }
 
-  static String flat(String name) { return name.replaceAll("[-_:]", "").toLowerCase(Locale.ROOT); }
+  static String flat(String name) { return (name.indexOf('-') < 0 && name.indexOf('_') < 0 && name.indexOf(':') < 0 ? name : name.replaceAll("[-_:]", "")).toLowerCase(Locale.ROOT); }
 
   /** mapActions("order", ["search"]) 로 가져온 이름이면 그 액션을 따라간다. */
   private boolean vuex(Scope s, List<String> chain, List<Site> trail, List<Call> out, int depth) {
