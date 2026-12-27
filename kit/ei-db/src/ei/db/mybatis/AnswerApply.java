@@ -53,6 +53,7 @@ import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.psi.util.PsiTreeUtil;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
+import ei.db.ai.AiLinks;
 import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
 import ei.db.front.FrontLinks;
@@ -72,6 +73,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -139,6 +141,35 @@ public final class AnswerApply {
     List<String> out = new ArrayList<>();
     for (Merged m : merge(project, code, open)) out.addAll(AnswerLoss.of(m.file.getName(), m.before, m.now.text()));
     return out;
+  }
+
+  /** 답의 자바 메서드들이 지금 어떤지. was 는 그 메서드들의 글(새 메서드는 뺀다), before · after 는 그 파일의 지금 글과 답을 넣은 글. */
+  public record Old(VirtualFile file, String was, String before, String after) {}
+
+  private static final Pattern NOTES = Pattern.compile("^(?:\\s*+(?:/\\*(?s:.*?)\\*/|//[^\\n]*+))++\\s*+");
+
+  /** 메서드만 적은 자바 코드가 바꿀 메서드들. 바꿀 메서드가 없거나 파일이 여럿이거나 같은 이름이 둘 이상이면 null. 읽기 동작 안에서 부른다. */
+  public static @Nullable Old old(Project project, String code, @Nullable VirtualFile open) {
+    List<String> names = AiLinks.methods(code);
+    if (names.isEmpty() || Set.copyOf(names).size() < names.size() || AnswerMerge.typed(code)) return null;
+    List<Merged> all = merge(project, code, open);
+    if (all.size() != 1 || !all.get(0).now.failed().isEmpty() || !all.get(0).file.getName().endsWith(".java")) return null;
+    String before = all.get(0).before;
+    List<String> have = AiLinks.methods(before);
+    List<int[]> at = AiLinks.units(before, false);
+    StringBuilder was = new StringBuilder();
+    for (String n : names) {
+      int k = have.indexOf(n);
+      if (k < 0) continue;
+      if (have.lastIndexOf(n) != k) return null;
+      String old = before.substring(at.get(k)[0], at.get(k)[1]);
+      Matcher note = NOTES.matcher(old);
+      // 답이 주석을 안 적었으면 원본의 주석은 그대로 남는다.
+      if (note.find() && !code.contains(note.group().strip())) old = old.substring(note.end());
+      String indent = before.substring(before.lastIndexOf('\n', at.get(k)[0]) + 1, at.get(k)[0]);
+      was.append(was.isEmpty() ? "" : "\n\n").append(indent.isBlank() ? indent : "").append(old);
+    }
+    return was.isEmpty() ? null : new Old(all.get(0).file, was.toString(), before, all.get(0).now.text());
   }
 
   /** 필드 · 상수만 적은 답을 넣은 파일 하나. before 는 그 파일의 지금 글. */
@@ -396,7 +427,7 @@ public final class AnswerApply {
    * 고칠 파일을 아는 답(계획의 한 단계)의 클래스 · 메서드 · 필드를 그 파일의 글 text 에 넣은 글. 바꿀 메서드가 확실하지 않거나 넣지 못한 것이 있으면 null.
    * 읽기 동작 안에서 부른다.
    */
-  static @Nullable String put(Project project, String text, String code) {
+  public static @Nullable String put(Project project, String text, String code) {
     PsiJavaFile answer = RealMethods.answer(project, code);
     if (answer == null || broken(answer) || answer.getClasses().length != 1 || !(PsiFileFactory.getInstance(project).createFileFromText("Answer.java", JavaFileType.INSTANCE, text) instanceof PsiJavaFile f) || f.getClasses().length != 1) return null;
     PsiClass from = answer.getClasses()[0];

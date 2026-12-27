@@ -1968,6 +1968,23 @@ public final class AiChatWindow extends JPanel implements Disposable {
       Draft d = new Draft(file, before, after);
       if (!made.contains(d)) made.add(d);
     }
+    // 통째로 적은 자바 메서드도 지금 메서드와 견줘 보인다. 넣는 일은 「교체」 가 그때의 파일로 다시 한다.
+    Map<VirtualFile, Draft> methods = new LinkedHashMap<>();
+    for (Draft d : made) methods.put(d.file(), d);
+    boolean known = true;
+    for (AiMarkdown.Block b : AiMarkdown.parse(reply.text())) {
+      if (!b.code() || !b.lang().equalsIgnoreCase("java") || shown.containsKey(b.text())) continue;
+      AnswerApply.Old old = whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.old(project, b.text(), k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously());
+      known &= old != null;
+      if (old == null) continue;
+      shown.put(b.text(), new AiTranscript.Shown(old.was(), old.file(), null, null));
+      Draft d = methods.get(old.file());
+      String after = d == null ? old.after() : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.put(project, d.after(), b.text())).inSmartMode(project).expireWith(this).executeSynchronously());
+      known &= after != null;
+      if (after != null) methods.put(old.file(), new Draft(old.file(), d == null ? old.before() : d.before(), after));
+    }
+    // 넣을 곳을 모르는 코드가 하나라도 있으면 빌드에 없는 메서드로 나온다.
+    if (known) made = new ArrayList<>(methods.values());
     List<String> left = new ArrayList<>();
     if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
     List<String> wrong = new ArrayList<>(r.lost());
@@ -2705,7 +2722,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       case REPLACE, KEEP -> {
         boolean keep = how == AiTranscript.Put.KEEP;
         VirtualFile file = shown == null || shown.file() == null ? currentFile() : shown.file();
-        AnswerApply.replace(project, code, shown == null ? "" : shown.was(), file, pending(), shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
+        AnswerApply.replace(project, code, shown == null || shown.file() != null && shown.apply() == null ? "" : shown.was(), file, pending(), shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
                             f -> setStatus(EiDbBundle.message(keep ? "ai.put.kept" : "ai.put.replaced", f.getName())), () -> {
           if (Messages.showYesNoDialog(project, EiDbBundle.message("ai.put.nowhere"), EiDbBundle.message("ai.put.caret"), Messages.getQuestionIcon()) == Messages.YES) atCaret(code);
         });
