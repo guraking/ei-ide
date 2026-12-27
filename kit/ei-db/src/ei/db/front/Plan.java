@@ -307,6 +307,12 @@ public record Plan(List<String> questions, List<Step> steps) {
     return BROKEN.matcher(s).find() && !QUESTION.matcher(s).find() || WRONG.matcher(s).find() && STATED.matcher(s).find() && !QUESTION.matcher(s).find() && !TELL.matcher(s).find();
   }
 
+  /** 잘못된 일을 말한 문장이 있는가. */
+  public static boolean symptoms(String text) {
+    for (String raw : text.split(SENTENCE)) if (symptom(raw)) return true;
+    return false;
+  }
+
   private static final String SENTENCE = "[\\n!]|\\.(?=\\s|$)|(?<=\\?)";
 
   /** 고쳐 달라는 문장인가. */

@@ -530,7 +530,12 @@ public final class AnswerLoss {
   private static final Pattern PAGE = Pattern.compile("\\.(?:vue|html?|jspf?|tag|[jt]sx|css|scss)$");
 
   /** 지우라고 한 일이어도 고쳐야 하는 것인가: 문법 에러 · 줄여 쓴 곳 · 끊긴 것. */
-  public static boolean broken(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다") || line.endsWith(UNPAIRED) || FrontCheck.broken(line); }
+  public static boolean broken(String line) { return torn(line) || FrontCheck.broken(line); }
+
+  private static boolean torn(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다") || line.endsWith(UNPAIRED); }
+
+  /** after 가 문법이 깨졌거나 줄여 쓴 글이라 파일에 넣으면 안 되는가. */
+  public static boolean spoiled(String name, String before, String after) { return of(name, before, after).stream().anyMatch(l -> torn(l) || FrontCheck.unreadable(l)); }
 
   private static List<String> all(Pattern p, String text) {
     List<String> out = new ArrayList<>();

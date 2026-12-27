@@ -214,6 +214,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** AI 가 고른 파일에서 따라가는 것의 수와, 거기서 이어지는 파일을 보내는 수. 나머지는 이름만 알려 AI 가 달라고 한다. */
   private static final int PICK_STARTS = 8;
   private static final int FLOW_FILES = 12;
+  /** AI 가 고른 파일들을 처음 보낼 때 적어도 쓰는 자리(글자). */
+  private static final int CHOSEN_LEAST = 50_000;
+  /** 거기에 더해, 고른 화면이 쓰는 그리드 · 팝업을 보내는 수. */
+  private static final int SCREEN_PARTS = 6;
+  /** 원본과 달라진 답을 다시 고치게 하는 수. */
+  private static final int FIXES = 2;
   /** 관련된 소스를 다 보라고 하면 요청이 이만큼인 것처럼 넉넉히 따라간다. */
   private static final int WIDE = 4;
   /** 알림에 이름을 적는 파일 수. */
@@ -336,6 +342,32 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private volatile List<Path> scope = List.of();
   /** 어느 화면인지 되물은 질문. 답을 받으면 비운다. */
   private volatile Choice choice;
+
+  /** 한 건씩 나눠 묻고 있는 요청들과, 마지막으로 나눠 물은 것(「2번 다시」 · 「진행」 에 쓴다). */
+  private volatile Batch batch;
+  private Batch batched;
+
+  /** picks: 건마다 고른 파일들, reviewed: 앞에서 검토한 것을 고치는 차례인가, end: 다 묻고 난 대화의 길이. */
+  private static final class Batch {
+    final List<AiItems.Ask> asks;
+    final List<String> pics;
+    final boolean source;
+    final boolean planning;
+    final boolean reviewed;
+    final List<AiPick.Result> picks = new ArrayList<>();
+    int at;
+    /** 이번 건을 묻기 전의 대화 길이. 늘지 않았으면 답을 받지 못한 것이다. */
+    int asked;
+    int end = -1;
+
+    Batch(List<AiItems.Ask> asks, List<String> pics, boolean source, boolean planning, boolean reviewed) {
+      this.asks = asks;
+      this.pics = pics;
+      this.source = source;
+      this.planning = planning;
+      this.reviewed = reviewed;
+    }
+  }
 
   private record Choice(String question, List<AiPick.File> screens, List<String> pics, boolean planning) {}
 
@@ -527,6 +559,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     tokens.show(AiTokens.NONE);
     sentParts = List.of();
     lastPick = AiPick.Result.NONE;
+    batch = null;
+    batched = null;
     scope = List.of();
     choice = null;
     drafts = List.of();
@@ -1119,7 +1153,86 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 고른 화면을 파일 이름으로 적은 질문이 된다.
       begin(shown, asked.question + "\n대상 화면: " + String.join(", ", paths), null, source, asked.planning);
     }
-    else begin(shown, question, given, source, planning);
+    else if (given != null || !source || !batched(question, planning)) begin(shown, question, given, source, planning);
+  }
+
+  /** 저마다 다른 잘못을 여러 건 적었으면 한 건씩 묻기 시작한다. 한 번에 물을 질문이면 false. */
+  private boolean batched(String question, boolean planning) {
+    Batch old = batched != null && batched.end <= history.size() ? batched : null;
+    if (old != null && Plan.goes(question) && old.end == history.size()) {
+      boolean reviewed = true;
+      for (AiItems.Ask a : old.asks) reviewed &= Plan.explains(a.question(), true);
+      if (reviewed && !planning) {
+        List<AiItems.Ask> fixes = new ArrayList<>();
+        for (AiItems.Ask a : old.asks) fixes.add(new AiItems.Ask(a.no(), a.text(), a.text() + "\n" + REVIEWED));
+        batch = new Batch(List.copyOf(fixes), old.pics, old.source, false, true);
+        batch.picks.addAll(old.picks);
+      }
+      else lastPick = joined(old.picks);
+    }
+    else {
+      List<AiItems.Ask> asks = planning && !Plan.explains(question, false) ? List.of() : AiItems.apart(question);
+      if (!asks.isEmpty()) batch = new Batch(asks, List.copyOf(images), true, planning, false);
+      else if (old != null) {
+        List<AiPick.Result> told = new ArrayList<>();
+        for (int no : AiItems.told(question)) if (no >= 1 && no <= old.picks.size()) told.add(old.picks.get(no - 1));
+        if (!told.isEmpty()) lastPick = joined(told);
+      }
+    }
+    if (batch == null) return false;
+    next();
+    return true;
+  }
+
+  private static final String REVIEWED = "앞에서 검토한 대로 고쳐줘";
+
+  /** 나눠 물을 다음 한 건을 묻는다. 앞 건의 소스는 자리를 비우려고 뺀다. */
+  private void next() {
+    Batch b = batch;
+    AiItems.Ask a = b.asks.get(b.at);
+    b.asked = history.size();
+    lastPick = b.reviewed ? b.picks.get(b.at) : AiPick.Result.NONE;
+    withSources.clear();
+    // 답을 기다리며 새로 붙인 사진은 다음 질문의 것이다.
+    List<String> mine = List.copyOf(images);
+    images.clear();
+    images.addAll(b.pics);
+    begin(EiDbBundle.message("ai.batch", b.at + 1, b.asks.size(), a.text()), a.question(), null, b.source, b.planning);
+    if (b.at > 0) images.addAll(mine);
+    updateImageInfo();
+  }
+
+  /** 한 건이 끝났다. 멈췄거나 답을 받지 못했으면 남은 것을 입력 칸에 돌려놓는다. */
+  private void stepped() {
+    Batch b = batch;
+    if (b == null) return;
+    if (history.size() > b.asked) {
+      if (b.reviewed) b.picks.set(b.at, lastPick);
+      else b.picks.add(lastPick);
+      b.at++;
+    }
+    boolean go = history.size() > b.asked && !stop.get();
+    if (go && b.at < b.asks.size()) {
+      next();
+      return;
+    }
+    batch = null;
+    b.end = history.size();
+    if (b.at == b.asks.size()) batched = b;
+    else if (input.getText().isBlank()) {
+      input.setText(AiItems.joined(b.asks.subList(b.at, b.asks.size())));
+      setStatus(EiDbBundle.message("ai.batch.left", b.asks.size() - b.at));
+    }
+  }
+
+  private static AiPick.Result joined(List<AiPick.Result> picks) {
+    Map<Path, AiPick.File> files = new LinkedHashMap<>();
+    List<AiWork.Found> found = List.of();
+    for (AiPick.Result p : picks) {
+      for (AiPick.File f : p.files()) files.putIfAbsent(f.path(), f);
+      found = AiPick.merged(found, p.found());
+    }
+    return new AiPick.Result(List.copyOf(files.values()), List.of(), false, "", found);
   }
 
   private void begin(String shown, String question, String given, boolean source, boolean planning) {
@@ -1200,7 +1313,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       List<AiChat.Message> before = remembered(mine, port, past, old);
       List<String> folded = new ArrayList<>();
-      Gathered gathered = (search != null || trace) && indexed() ? gather(port, effort, question, given, naming, opened, pics, past, trace, explain, db) : new Gathered(opened, "", false, List.of());
+      Gathered gathered = (search != null || trace) && indexed() ? gather(port, effort, question, given, naming, opened, pics, past, trace, explain, db) : new Gathered(opened, "", false, List.of(), false);
       if (!gathered.screens().isEmpty()) {
         String which = AiPick.which(gathered.screens());
         ApplicationManager.getApplication().invokeLater(() -> {
@@ -1232,6 +1345,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       int room = whole.total() - rules.text().length() - question.length() - numbers - (given == null ? 0 : given.length());
       for (AiChat.Message m : before) room -= m.content().length();
+      // 사용자가 적은 파일이 아니면 반만 채운다. 나머지는 AI 가 읽어 보고 필요한 곳을 달라고 할 자리다.
+      if (gathered.chosen()) room = Math.min(room, Math.max(whole.total() / 2, CHOSEN_LEAST));
       room -= attached.real().length() + attached.state().length();
       ChatTables.Found schema = db == null || !aboutDb ? null : tables(db, question, tables, given, attached);
       if (schema != null) room -= schema.schema().length();
@@ -1909,6 +2024,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (AiChat.Cut e) {
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
     }
+    answer = AiEdits.headed(answer);
     k.thoughts().put(answer, thought);
     // 고칠 곳만 적은 답은 원본에 끼운 뒤에 본다.
     if (stop.get() || AiEdits.marked(answer)) return new Reply(answer, stop.get(), List.of(), List.of(), List.of(), List.of(), List.of());
@@ -2095,11 +2211,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (RuntimeException e) {
       LOG.warn("답을 원본과 견주지 못했습니다", e);
       k.msgs().subList(size, k.msgs().size()).clear();
-      return new Fixed(first, Map.of(), EiDbBundle.message("ai.lost.raw"), List.of(), List.of());
+      return new Fixed(first.with(AiEdits.unmarked(first.text())), Map.of(), EiDbBundle.message("ai.lost.raw"), List.of(), List.of());
     }
   }
 
-  /** 고칠 곳만 적은 답을 원본에 끼우고 빠진 것이 없는지 견준다. 있으면 한 번 다시 묻고, 덜 빠진 답을 쓴다. */
+  /** 고칠 곳만 적은 답을 원본에 끼우고 빠진 것이 없는지 견준다. 있으면 다시 묻고, 덜 빠진 답을 쓴다. 나아졌는데도 깨진 곳이 남으면 한 번 더 묻는다. */
   private Fixed fitted(Talk k, Reply answer, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
     Originals from = originals(k, answer.text(), question, sent);
     Reply first = named(k, answer, question, from);
@@ -2109,16 +2225,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String said = first.text();
     Reply reply = first;
     List<String> dropped = new ArrayList<>();
-    String fix = r.problems() == 0 ? "" : AnswerWhole.again(r, from.sources());
-    if (!fix.isEmpty() && k.room().left(k.msgs()) - first.text().length() - fix.length() > SourceShare.LEAST) {
+    boolean more = true;
+    for (int go = 0; go < FIXES && more; go++) {
+      more = false;
+      String fix = r.problems() == 0 || go > 0 && r.failed().isEmpty() && r.lost().stream().noneMatch(AnswerLoss::broken) ? "" : AnswerWhole.again(r, from.sources());
+      if (fix.isEmpty() || k.room().left(k.msgs()) - said.length() - fix.length() <= SourceShare.LEAST) break;
       onTurn(t -> t.restart(EiDbBundle.message("ai.lost.again")));
-      k.msgs().add(AiChat.Message.assistant(first.text()));
+      k.msgs().add(AiChat.Message.assistant(said));
       k.msgs().add(AiChat.Message.user(fix));
       Reply second = reply(k);
       AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk);
       String text = second.text();
       // 틀린 것만 다시 쓴 답이면 앞 답에서 넣은 묶음과 새 파일도 같이 넣는다.
-      String both = better == null ? text : together(k, r, first.text(), text, from);
+      String both = better == null ? text : together(k, r, said, text, from);
       if (!both.equals(text)) {
         AnswerWhole.Result joined = compared(k, both, from, question, talk);
         boolean drops = false;
@@ -2136,14 +2255,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
         r = better;
         reply = second;
         said = text;
+        more = true;
       }
       // 이어지는 질문은 고른 답만 보고 답한다.
       k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
-      if (stop.get()) reply = new Reply(reply.text(), true, reply.inventedNames(), reply.invented(), reply.wrong(), reply.used(), reply.columns());
+      if (stop.get()) {
+        reply = reply.cut();
+        break;
+      }
     }
-    if (!reply.stopped()) reply = AiEdits.marked(reply.text()) ? checked(k, r.text()) : reply.with(r.text());
+    for (int n = 0; n < r.after().size(); n++) if (r.after().get(n) != null) dropped.remove(from.sources().get(n).name());
+    if (!reply.stopped()) reply = AiEdits.marked(reply.text()) ? checked(k, AiEdits.unmarked(r.text())) : reply.with(r.text());
     Map<String, AiTranscript.Shown> shown = new HashMap<>();
     List<Draft> made = new ArrayList<>();
+    List<String> at = r.after();
     // 이 답의 새 파일들과, 아직 만들지 않은 앞 답의 새 파일을 고친 것.
     Map<String, AnswerApply.Made> news = new LinkedHashMap<>(created(k, said, from));
     for (int n = 0; n < from.sources().size(); n++) {
@@ -2152,14 +2277,26 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (r.after().get(n) == null || from.files().get(n) != null) continue;
       for (AnswerApply.Made m : created) if (m.path().equals(s.path())) news.put(m.path(), new AnswerApply.Made(m.path(), m.sample(), r.after().get(n)));
     }
-    List<AnswerApply.Made> all = List.copyOf(news.values());
+    // 깨진 새 파일은 만들지도 빌드에 넣지도 않는다.
+    List<AnswerApply.Made> sound = new ArrayList<>(news.values());
+    sound.removeIf(m -> AnswerLoss.spoiled(m.path(), "", m.code()));
+    List<AnswerApply.Made> all = List.copyOf(sound);
     // package 를 더한 새 파일은 답에 적힌 코드와 글이 다르다.
+    Set<String> spoiled = new LinkedHashSet<>();
     news.forEach((code, m) -> {
-      AiTranscript.Shown one = new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path()));
+      boolean bad = !all.contains(m);
+      if (bad) spoiled.add(m.path().substring(m.path().lastIndexOf('/') + 1));
+      AiTranscript.Shown one = bad ? new AiTranscript.Shown("", null, null, null, true) : new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path()));
       shown.put(code, one);
       shown.put(m.code(), one);
     });
+    Map<Integer, Boolean> bad = new HashMap<>();
     for (AnswerWhole.Piece p : r.pieces()) {
+      if (p.source() >= 0 && r.after().get(p.source()) != null && bad.computeIfAbsent(p.source(), n -> spoiled(from.sources(), n, at))) {
+        spoiled.add(from.sources().get(p.source()).name());
+        shown.put(p.code(), new AiTranscript.Shown(p.was(), from.files().get(p.source()), null, null, true));
+        continue;
+      }
       AnswerApply.Made changed = p.source() < 0 ? null : news.get(from.sources().get(p.source()).path());
       if (changed != null) {
         shown.put(p.code(), new AiTranscript.Shown(p.was(), null, keep -> AnswerApply.create(project, merged(all, created), changed), SourceFinder.path(project, changed.path())));
@@ -2205,6 +2342,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (known) made = new ArrayList<>(methods.values());
     List<String> left = new ArrayList<>();
     if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
+    if (!spoiled.isEmpty()) left.add(EiDbBundle.message("ai.lost.spoiled", String.join(", ", spoiled)));
     if (!dropped.isEmpty()) left.add(EiDbBundle.message("ai.lost.dropped", String.join(", ", dropped)));
     if (!AnswerNew.nameless(said, question, from.sources()).isEmpty()) left.add(EiDbBundle.message("ai.new.nameless"));
     List<String> wrong = new ArrayList<>(r.lost());
@@ -2214,6 +2352,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
     if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
     return new Fixed(reply, shown, String.join("\n", left), made, all);
+  }
+
+  /** n 번째 원본을 고친 글이 깨졌는가. 앞 답으로 고친 것이면 파일의 글과 견준다. */
+  private static boolean spoiled(List<AnswerWhole.Source> sources, int n, List<String> after) {
+    AnswerWhole.Source s = sources.get(n);
+    String was = s.text();
+    for (AnswerWhole.Source o : sources) if (!o.answer() && s.path() != null && s.path().equals(o.path())) was = o.text();
+    return AnswerLoss.spoiled(s.name(), was, after.get(n));
   }
 
   /** 파일 이름이 없는 새 파일의 코드에 이름을 적은 답. 코드에서 알 수 없으면 AI 에게 이름만 한 번 묻는다. */
@@ -2518,8 +2664,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return false;
   }
 
-  /** 질문에 붙인 소스와 AI 에게 알릴 글. picked: 고칠 파일을 하나하나 적은 질문, screens: 어느 화면인지 사용자에게 물을 것들. */
-  private record Gathered(Attached attached, String notes, boolean picked, List<AiPick.File> screens) {}
+  /** 질문에 붙인 소스와 AI 에게 알릴 글. picked: 고칠 파일을 하나하나 적은 질문, chosen: AI 가 고른 파일을 붙였는가, screens: 어느 화면인지 사용자에게 물을 것들. */
+  private record Gathered(Attached attached, String notes, boolean picked, List<AiPick.File> screens, boolean chosen) {}
 
   /** 질문이 말한 파일을 붙인다. 이름이 없으면 후보를 AI 에게 보내 고르게 하고, 거기서 이어지는 파일을 더한다. */
   private Gathered gather(int port, String effort, String question, String given, String naming, Attached opened, List<String> pics, List<AiChat.Message> past, boolean trace, boolean explain, DbConfig db) throws IOException, InterruptedException {
@@ -2527,13 +2673,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
     AiSource.Asked files = named(naming, opened);
     // 고칠 파일을 하나하나 적은 질문이면 그 파일들이 먼저다. 이어지는 파일은 AI 가 필요한 만큼 달라고 한다.
     boolean picked = files.certain() && files.files().size() > FLOW_STARTS;
-    if (given != null) return new Gathered(opened, unclear(files), picked, List.of());
+    if (given != null) return new Gathered(opened, unclear(files), picked, List.of(), false);
     AiSource.Asked now = naming.equals(question) ? files : src.asked(question, null);
     scoped(src, question, now);
     if (!scope.isEmpty()) opened.parts().removeIf(p -> p.rank() != AiParts.Rank.ASKED && !SourceShare.inside(p.path(), scope));
     Attached attached = opened;
-    AiPick.Result pick = trace ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
-    if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens());
+    Batch asking = batch;
+    AiPick.Result pick = trace && (asking == null || !asking.reviewed || lastPick.files().isEmpty()) ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
+    // 나눠 묻는 중에는 되묻지 않고 후보 화면을 모두 보낸다.
+    if (pick != null && !pick.screens().isEmpty() && batch != null) pick = new AiPick.Result(pick.screens(), List.of(), pick.open(), pick.photo(), pick.found());
+    if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens(), false);
     AiPick.Result before = lastPick;
     boolean follows = now.files().isEmpty() && !before.files().isEmpty() && !AiPick.here(question);
     if (pick != null && !pick.files().isEmpty()) {
@@ -2558,7 +2707,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String notes = "";
     if (!picked || Pattern.compile(NEW_SCREEN).matcher(question).find()) notes = flow(AiSource.names(naming), Plan.goes(question) ? listed(past, question) : question, attached, pick);
     notes += likes(question, attached, explain) + unclear(files);
-    return new Gathered(attached, notes + columns(src, attached), picked, List.of());
+    return new Gathered(attached, notes + columns(src, attached), picked, List.of(), pick != null);
   }
 
   /** 「공통 …」 이라고 했으면 이 대화가 끝날 때까지 공통 소스만 본다. 다른 소스까지 보라고 하거나 밖의 파일을 적으면 그만둔다. */
@@ -2655,20 +2804,27 @@ public final class AiChatWindow extends JPanel implements Disposable {
     attached.real().append(ReadAction.nonBlocking(() -> RealMethods.describe(project, from, question, whole, RealMethods.LIMIT)).expireWith(this).executeSynchronously());
   }
 
-  /** 이어지는 파일 가운데 질문과 가까운 것부터 FLOW_FILES 개까지, scope 안의 것만. */
-  private List<ChatFlow.Stop> closest(List<ChatFlow.Stop> all, AiPick.Result pick, Attached attached, int items) {
+  /** 이어지는 파일 가운데 질문과 가까운 것부터 FLOW_FILES 개까지, scope 안의 것만. 고른 화면이 쓰는 그리드 · 팝업은 SCREEN_PARTS 개까지 따로 센다. */
+  private List<ChatFlow.Stop> closest(ChatFlow.Flow flow, AiPick.Result pick, Attached attached, int items) {
     Set<Path> has = new HashSet<>();
     for (AiParts.Part p : attached.parts()) has.add(p.path());
     Map<Path, Integer> order = new HashMap<>();
     if (pick != null) for (AiWork.Found f : pick.found()) order.putIfAbsent(f.path(), order.size());
-    List<ChatFlow.Stop> out = new ArrayList<>(all);
+    List<ChatFlow.Stop> out = new ArrayList<>(flow.stops());
     out.removeIf(s -> !SourceShare.inside(s.file().toNioPath(), scope));
     if (pick == null) return out;
     // 이미 붙인 파일은 자리를 쓰지 않는다. 지나가는 메서드만 더한다.
     out.sort(Comparator.comparing((ChatFlow.Stop s) -> !has.contains(s.file().toNioPath())).thenComparing(s -> order.getOrDefault(s.file().toNioPath(), Integer.MAX_VALUE)));
     int own = 0;
-    for (ChatFlow.Stop s : out) if (has.contains(s.file().toNioPath())) own++;
-    return List.copyOf(out.subList(0, Math.min(out.size(), own + Math.max(FLOW_FILES, FLOW_FILES / 2 * items))));
+    List<ChatFlow.Stop> parts = new ArrayList<>();
+    for (ChatFlow.Stop s : out) {
+      if (has.contains(s.file().toNioPath())) own++;
+      else if (flow.parts().contains(s.file()) && parts.size() < Math.max(SCREEN_PARTS, SCREEN_PARTS / 2 * items)) parts.add(s);
+    }
+    out.removeAll(parts);
+    List<ChatFlow.Stop> near = new ArrayList<>(out.subList(0, Math.min(out.size(), own + Math.max(FLOW_FILES, FLOW_FILES / 2 * items))));
+    near.addAll(own, parts);
+    return List.copyOf(near);
   }
 
   /** 이어지지만 보내지 않은 파일들의 이름. */
@@ -2719,7 +2875,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     ProgressIndicator indicator = new EmptyProgressIndicator();
     String broken = "";
     try {
-      ChatFlow.Flow flow = starts.isEmpty() ? new ChatFlow.Flow(List.of(), List.of())
+      ChatFlow.Flow flow = starts.isEmpty() ? new ChatFlow.Flow(List.of(), List.of(), Set.of())
                                             : whileNotStopped(() -> chatFlow.follow(indicator, starts, names, fresh || SCREEN.matcher(question).find(), fresh));
       // 새 기능인데 보고 있는 파일에서 서버까지 이어지지 않으면 비슷한 화면을 하나 골라 본뜨게 한다.
       if (fresh && !served(starts, flow)) {
@@ -2729,7 +2885,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           attached.add("[본뜰 비슷한 기능: " + SourceFinder.path(project, f) + "]", f.getName(), f.toNioPath(), ReadAction.compute(() -> MapperFiles.text(f)), Set.of(), AiParts.Rank.FLOW);
           List<ChatFlow.Stop> both = new ArrayList<>(flow.stops());
           both.addAll(like.stops());
-          flow = new ChatFlow.Flow(both, flow.broken());
+          flow = new ChatFlow.Flow(both, flow.broken(), flow.parts());
           break;
         }
       }
@@ -2738,7 +2894,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         onTurn(t -> t.notice(EiDbBundle.message("ai.flow.broken", apis)));
         broken = "\n[서버 쪽을 찾지 못한 API] " + apis + "\n답에 필요하면 「검색:」 으로 주소나 이름의 일부를 찾아 달라고 한다.\n";
       }
-      List<ChatFlow.Stop> stops = pick == null && scope.isEmpty() ? flow.stops() : closest(flow.stops(), pick, attached, AiPick.wide(question) ? WIDE : AiItems.of(question).size());
+      List<ChatFlow.Stop> stops = pick == null && scope.isEmpty() ? flow.stops() : closest(flow, pick, attached, AiPick.wide(question) ? WIDE : AiItems.of(question).size());
       if (stops.size() < flow.stops().size()) broken += others(flow.stops(), stops, attached);
       for (ChatFlow.Stop s : stops) {
         // 골라낸 규칙들이라 파일을 통째로 보낸 것으로 치지 않는다.
@@ -2966,6 +3122,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       PlanCard made = autoRun;
       autoRun = null;
       if (made != null && made == card && !stop.get()) made.auto();
+      stepped();
       // 답하다 꺼진 엔진을 버튼에 맞춘다.
       refreshEngine();
     });

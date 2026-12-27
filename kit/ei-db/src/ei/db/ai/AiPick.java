@@ -35,6 +35,8 @@ public final class AiPick {
   private static final int LABEL = 80;
   /** 고르게 하는 파일 수(항목마다). */
   private static final int PICKS = 6;
+  /** 한 건만 물었을 때. 같은 증상을 내는 쿼리가 여러 매퍼에 있을 수 있다. */
+  private static final int PICKS_ONE = 9;
   /** 「관련된 소스 전체 검토해줘」 처럼 다 보라고 했을 때. */
   private static final int PICKS_ALL = 16;
   private static final Pattern WHOLE = Pattern.compile("(?:관련|연관|해당|이어지)\\S*\\s*(?:된|되는|있는)?\\s*(?:소스|파일|코드|곳|것|거|부분|쿼리|화면)|(?:소스|파일|코드|화면|쿼리)\\s*(?:를|을)?\\s*(?:전체|전부|모두|다(?![가-힣]))|(?:전체|전부|모든)\\s*(?:소스|파일|코드|곳)|전체적으로|전반적으로|빠짐\\s*없이");
@@ -96,19 +98,20 @@ public final class AiPick {
       if (photo == null) return null;
       photo = THINK.matcher(photo).replaceAll("").strip();
     }
-    List<AiItems.Item> items = new ArrayList<>(AiItems.of(q.question()));
+    String own = AiItems.own(q.question());
+    List<AiItems.Item> items = new ArrayList<>(AiItems.of(own));
     // 파일 이름을 적은 항목은 그 파일을 바로 보낸다.
     items.removeIf(i -> named(source, i.text()));
     List<String> asked = new ArrayList<>();
-    if (items.isEmpty()) asked.add(q.question());
+    if (items.isEmpty()) asked.add(own);
     else for (AiItems.Item i : items) asked.add(i.text());
     // 소스에 없는 업무 말은 이 프로젝트에서 무엇이라고 부르는지 먼저 묻는다.
     Map<String, List<String>> names = Map.of();
     Map<String, String> noted = new LinkedHashMap<>(described);
     AiWords.noted(source).forEach(noted::putIfAbsent);
-    List<String> strange = AiWork.strange(source, title(photo) + "\n" + q.question(), noted);
+    List<String> strange = AiWork.strange(source, title(photo) + "\n" + own, noted);
     if (!strange.isEmpty()) {
-      String said = ai.ask(AiWords.ask(source, q.question(), strange), List.of());
+      String said = ai.ask(AiWords.ask(source, own, strange), List.of());
       if (said == null) return null;
       names = AiWords.parse(said, strange);
     }
@@ -191,7 +194,7 @@ public final class AiPick {
       .append("- 새 화면 · 기능을 만드는 요청이면 본뜰 만한 가장 비슷한 화면과 그 서비스 · 쿼리를 고른다.\n")
       .append("- 같은 일을 하는 화면이 둘(등록 · 상세)이면 둘 다 고른다.\n")
       .append(wide(q.question()) ? "- 관련된 것을 다 봐 달라는 요청이다. 그 일을 하는 화면 · API · 서비스 · 쿼리, 그 값을 바꾸거나 읽는 다른 곳까지 " + (groups.size() == 1 ? "" : "항목마다 ") + "많아야 " + PICKS_ALL + "개를 고른다.\n"
-              : groups.size() == 1 ? "- 많아야 " + PICKS + "개.\n" : "- 항목마다 많아야 " + PICKS + "개. 모든 항목에서 고른다.\n")
+              : groups.size() == 1 ? "- 같은 증상을 낼 수 있는 쿼리 · 화면이 여럿이면 모두 고른다. 많아야 " + PICKS_ONE + "개.\n" : "- 항목마다 많아야 " + PICKS + "개. 모든 항목에서 고른다.\n")
       .append("\n[답하는 꼴] 아래 줄만 쓴다.\n고름: 3, 7\n")
       .append("화면 여럿: 3, 9 (요청만으로는 서로 다른 업무 가운데 어느 화면인지 정할 수 없을 때만. 이때는 고름을 쓰지 않는다)\n");
     if (!q.before().isBlank()) b.append("고름: 없음 (이미 보낸 파일로 충분할 때)\n");

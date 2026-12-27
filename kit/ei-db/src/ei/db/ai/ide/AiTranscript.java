@@ -743,7 +743,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 이 코드에 보일 버튼들. 원본이 없는 조각만 커서 자리에 넣는다. */
     static List<Put> of(String lang, String code, @Nullable Shown s) {
       // 자리를 찾지 못해 바꿀 줄만 보인 것 · 원본에 끼우지 않은 SEARCH/REPLACE 는 넣을 수 있는 코드가 아니다.
-      if (lang.equals("diff") || AiEdits.marked(code)) return List.of();
+      if (lang.equals("diff") || AiEdits.marked(code) || s != null && s.spoiled) return List.of();
       if (s != null && s.created != null) return List.of(CREATE);
       if (s != null && s.was.isBlank() && s.apply != null) return List.of(ADD);
       if (s != null ? s.was.isBlank() : !AnswerMerge.applicable(lang, code)) return List.of(CARET);
@@ -826,9 +826,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /**
    * 답의 완성된 코드가 고치기 전에 어땠는지와, 그 파일의 전 · 후 창을 여는 일(할 수 없으면 null, true 면 기존 코드를 주석으로 남긴다).
-   * file 은 원본이 든 파일(모르거나 새로 만들 파일이면 null), created 는 새로 만들 파일의 경로.
+   * file 은 원본이 든 파일(모르거나 새로 만들 파일이면 null), created 는 새로 만들 파일의 경로. spoiled 면 깨진 코드라 넣는 버튼을 보이지 않는다.
    */
-  record Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created) {}
+  record Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created, boolean spoiled) {
+    Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created) { this(was, file, apply, created, false); }
+  }
 
   /** 코드 하나: 위에 언어 · 넣는 버튼들 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {

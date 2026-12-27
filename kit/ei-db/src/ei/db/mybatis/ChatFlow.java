@@ -54,7 +54,7 @@ public final class ChatFlow {
   public record Stop(VirtualFile file, String text, Set<String> uses, boolean part) {}
 
   /** 이어지는 파일들과, 서버 쪽을 끝내 못 찾은 API 의 이름들(주소를 읽었으면 주소도). */
-  public record Flow(List<Stop> stops, List<String> broken) {}
+  public record Flow(List<Stop> stops, List<String> broken, Set<VirtualFile> parts) {}
 
   /** 한 파일에서 따라가는 API · 메서드 수. */
   private static final int MAX_STARTS = 12;
@@ -105,6 +105,7 @@ public final class ChatFlow {
     List<VirtualFile> begin = new ArrayList<>(starts);
     // 화면 쪽 이웃. 자리가 남을 때만 보내게 맨 뒤에 둔다.
     Set<VirtualFile> fronts = new LinkedHashSet<>();
+    Set<VirtualFile> parts = new LinkedHashSet<>();
     Map<VirtualFile, String> styles = new LinkedHashMap<>();
     ProgressManager.getInstance().runProcess(() -> {
       for (VirtualFile f : starts) {
@@ -112,7 +113,8 @@ public final class ChatFlow {
           FrontSource source = FrontSource.read(project);
           FrontFlow flow = source.flow();
           List<String> ups = flow.screens(f.getPath(), MAX_USERS);
-          for (String p : flow.parts(f.getPath())) fronts.add(source.front(p).file());
+          for (String p : flow.parts(f.getPath())) parts.add(source.front(p).file());
+          fronts.addAll(parts);
           for (String p : ups) fronts.add(source.front(p).file());
           // 표 · 검색 조건처럼 서버를 부르지 않는 조각은 부르는 화면에서 따라간다.
           if (!screen(indicator, f, names, out, broken)) {
@@ -157,7 +159,7 @@ public final class ChatFlow {
       if (!text.isEmpty()) stops.add(new Stop(f, text, uses, false));
     });
     styles.forEach((f, rules) -> stops.add(new Stop(f, rules, Set.of(), true)));
-    return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)));
+    return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)), parts);
   }
 
   /** 물어본 화면이 쓰는 다른 폴더의 공통 컴포넌트 · 함수를 out 에, 퍼블리싱 HTML 을 out 에, 쓰는 class 의 스타일을 styles 에 더한다. */

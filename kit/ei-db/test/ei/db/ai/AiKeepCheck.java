@@ -34,6 +34,18 @@ public final class AiKeepCheck {
     List<AiChat.Message> first = new ArrayList<>(List.of(AiChat.Message.user(a + "q")));
     one.add(0, "A", a, Set.of());
     check(one.free(first, already, 10) > 900, "처음 질문에 붙인 것뿐이면 그것을 뺀다");
+    // 뺀 파일을 다시 달라고 해 보낸 것은 남기고 다른 것을 뺀다.
+    AiKeep twice = new AiKeep(0);
+    String e = "[보낸 소스] " + "e".repeat(1_000);
+    String f = "[보낸 소스] " + "f".repeat(1_000);
+    List<AiChat.Message> talk = new ArrayList<>(List.of(AiChat.Message.user(a + "q"), AiChat.Message.user(e), AiChat.Message.user(f), AiChat.Message.user(d)));
+    Set<String> had = new HashSet<>(Set.of("w/A.java"));
+    twice.add(0, "A", a, Set.of("w/A.java"));
+    check(twice.free(talk, had, 10) > 900, "A 를 뺀다");
+    twice.add(1, "A", e, Set.of("w/A.java\0e", "w/A.java (1~20줄)"));
+    twice.add(2, "F", f, Set.of("w/F.java\0f"));
+    twice.add(3, "D", d, Set.of("w/D.java\0d"));
+    check(twice.free(talk, had, 1_000_000) > 900 && talk.get(1).content().equals(e) && !talk.get(2).content().equals(f) && talk.get(3).content().equals(d), "다시 보낸 A 와 방금 보낸 D 는 남고 F 를 뺀다");
     System.out.println("AiKeepCheck ok");
   }
 }

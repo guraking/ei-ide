@@ -307,6 +307,85 @@ public final class AiEdits {
     return out;
   }
 
+  private static final Pattern BARE = Pattern.compile("[ \\t]*<{5,}[ \\t]*");
+  private static final Pattern SPLIT = Pattern.compile("[ \\t]*={5,9}[ \\t]*");
+  private static final Pattern CLOSE = Pattern.compile("[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[ \\t]*");
+
+  /** 코드 블록 안에서 「<<<<<<< SEARCH」 를 빠뜨리거나 화살표만 적은 묶음에 첫 줄을 넣은 답. 바꿀 줄 없이 「=======」 로 시작한 것은 그대로 둔다. */
+  public static String headed(String answer) {
+    List<String> out = new ArrayList<>();
+    boolean code = false;
+    boolean open = false;
+    // 이 묶음이 시작할 수 있는 자리와 「=======」 의 자리. 없으면 -1.
+    int from = -1;
+    int split = -1;
+    for (String line : answer.replace("\r", "").split("\n", -1)) {
+      if (line.strip().startsWith("```")) {
+        code = !code;
+        open = false;
+        split = -1;
+        out.add(line);
+        from = code ? out.size() : -1;
+        continue;
+      }
+      if (OPEN.matcher(line).find()) {
+        open = true;
+        if (BARE.matcher(line).matches()) line = HEAD_LINE;
+      }
+      else if (code && !open && split < 0 && SPLIT.matcher(line).matches()) split = out.size();
+      else if (CLOSE.matcher(line).matches()) {
+        if (code && !open && split >= 0 && !String.join("", out.subList(from, split)).isBlank()) {
+          while (out.get(from).isBlank()) from++;
+          out.add(from, HEAD_LINE);
+        }
+        out.add(line);
+        open = false;
+        split = -1;
+        from = out.size();
+        continue;
+      }
+      out.add(line);
+    }
+    return String.join("\n", out);
+  }
+
+  private static final String HEAD_LINE = "<<<<<<< SEARCH";
+
+  /** 원본에 끼우지 못해 남은 묶음을 표시 없이 보일 글. 코드 블록이면 「- 바꿀 줄」 「+ 바꾼 줄」 로 바꾼다. */
+  public static String unmarked(String text) {
+    if (!marked(text)) return text;
+    StringBuilder out = new StringBuilder();
+    List<String> code = null;
+    for (String line : text.split("\n", -1)) {
+      boolean fence = line.strip().startsWith("```");
+      if (fence && code == null) code = new ArrayList<>(List.of(line));
+      else if (code == null) out.append(MARK_LINE.matcher(line).matches() ? "" : line + "\n");
+      else {
+        code.add(line);
+        if (!fence) continue;
+        out.append(diff(code));
+        code = null;
+      }
+    }
+    if (code != null) out.append(diff(code));
+    return out.toString().stripTrailing();
+  }
+
+  private static final Pattern MARK_LINE = Pattern.compile("[ \\t]*(?:<{5,}[ \\t]*(?:SEARCH.*)?|={5,9}[ \\t]*|>{5,}[ \\t]*(?:REPLACE.*)?)");
+
+  private static String diff(List<String> code) {
+    String all = String.join("\n", code) + "\n";
+    if (!marked(all)) return all;
+    StringBuilder b = new StringBuilder("```diff\n");
+    String head = "- ";
+    for (String line : code.subList(1, code.size())) {
+      if (line.strip().startsWith("```")) return b.append(line).append('\n').toString();
+      if (!MARK_LINE.matcher(line).matches()) b.append(head).append(line).append('\n');
+      else head = line.strip().startsWith("=") ? "+ " : "- ";
+    }
+    return b.append("```\n").toString();
+  }
+
   /** 고친 묶음을 쓰려던 답인가. 모양이 깨진 것도 센다. */
   public static boolean marked(String answer) { return MARK.matcher(answer).find(); }
 

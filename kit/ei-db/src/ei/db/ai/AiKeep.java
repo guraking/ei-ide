@@ -1,6 +1,7 @@
 package ei.db.ai;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -10,20 +11,29 @@ public final class AiKeep {
   private record Block(int at, String name, String text, Set<String> keys) {}
 
   private final List<Block> blocks = new ArrayList<>();
+  /** 뺀 적이 있는 파일들. */
+  private final Set<String> gone = new HashSet<>();
 
   /** 처음 질문의 차례. 처음 질문에 붙인 것은 이어 보낸 것이 없어도 뺀다. */
   private final int first;
+  /** 마지막으로 보낸 글의 차례. */
+  private int last = -1;
 
   public AiKeep(int first) { this.first = first; }
 
-  /** 먼저 넣은 것을 먼저 뺀다. */
-  public void add(int at, String name, String text, Set<String> keys) { blocks.add(new Block(at, name, text, Set.copyOf(keys))); }
+  /** 먼저 넣은 것을 먼저 뺀다. 뺀 뒤에 AI 가 다시 달라고 한 파일이 들었으면 답에 쓸 것이라 빼지 않는다. */
+  public void add(int at, String name, String text, Set<String> keys) {
+    last = Math.max(last, at);
+    for (String k : keys) if (gone.contains(file(k))) return;
+    blocks.add(new Block(at, name, text, Set.copyOf(keys)));
+  }
+
+  /** 「경로\\0글」 이나 「경로 (1~20줄)」 의 경로. */
+  private static String file(String key) { return key.replaceFirst("(?s)\0.*|\\s\\(\\d[^)]*줄\\)$", ""); }
 
   /** want 글자가 넘게 비울 때까지 빼고 already 에서도 지운다. 마지막으로 보낸 글은 아직 읽는 중이라 남긴다. 뺀 글자 수를 돌려준다. */
   public int free(List<AiChat.Message> msgs, Set<String> already, int want) {
     int freed = 0;
-    int last = -1;
-    for (Block b : blocks) last = Math.max(last, b.at());
     for (int k = 0; k < blocks.size() && freed < want; ) {
       Block b = blocks.get(k);
       if (b.at() == last && b.at() > first) {
@@ -38,6 +48,7 @@ public final class AiKeep {
       if (left.length() >= b.text().length()) continue;
       msgs.set(b.at(), m.content(m.content().substring(0, from) + left + m.content().substring(from + b.text().length())));
       already.removeAll(b.keys());
+      for (String key : b.keys()) gone.add(file(key));
       freed += b.text().length() - left.length();
     }
     return freed;

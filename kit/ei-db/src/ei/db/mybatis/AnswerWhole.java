@@ -85,7 +85,7 @@ public final class AnswerWhole {
     List<String> unplaced = new ArrayList<>();
     // 살펴본 코드마다, 그것이 통째로 다시 쓴 화면 파일의 경로.
     Map<String, String> wholes = new HashMap<>();
-    String said = AnswerFront.edits(conditions(answer.replace("\r", ""), sources), sources, fresh, talk, files, wholes, unplaced);
+    String said = AnswerFront.edits(conditions(AiEdits.headed(answer), sources), sources, fresh, talk, files, wholes, unplaced);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();

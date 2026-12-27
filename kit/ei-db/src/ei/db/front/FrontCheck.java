@@ -42,6 +42,9 @@ public final class FrontCheck {
 
   public static boolean reads(String name) { return FILE.matcher(name).matches(); }
 
+  /** 문법이 깨져 화면이 뜨지 않는 것인가. */
+  public static boolean unreadable(String line) { return line.contains(BRACKET) || line.contains(TAG); }
+
   /** 지우라고 한 일이어도 고쳐야 하는 것인가. */
   public static boolean broken(String line) { return BROKEN.stream().anyMatch(line::contains) || FrontLinks.broken(line); }
 
