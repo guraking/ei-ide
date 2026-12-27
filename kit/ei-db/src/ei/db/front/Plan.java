@@ -306,12 +306,14 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern CODE_WORD = Pattern.compile("(?:칼럼|컬럼|필드|조건|조건문|메서드|메소드|함수|주석|버튼|단추|쿼리|파라미터|변수|상수|어노테이션|임포트|태그|속성|별칭|조인|정렬|구문|블록|클래스|로직|기능|체크박스|팝업|부분|줄|호출|의존성|검증|이거|이것|그거|여기)$|^[`'\"@]*(?!TB_|T_)[A-Za-z_$][\\w$.@()]*$");
   /** 데이터의 이름이기도 해, 삭제가 아니라 빼거나 지우라고 할 때만 코드로 보는 말. */
   private static final Pattern MAYBE_CODE = Pattern.compile("(?:코드|로그|파일|항목|메뉴|처리|탭|링크)$");
-  private static final Pattern UNUSED = Pattern.compile("안\\s*쓰|쓰지\\s*않|쓰이지|사용\\s*(?:하지|안)|미사용|불필요|필요\\s*없");
+  private static final Pattern UNUSED = Pattern.compile("중복(?:된|되는)?\\s*코드|안\\s*쓰|쓰지\\s*않|쓰이지|사용\\s*(?:하지|안)|미사용|불필요|필요\\s*없");
   /** 「SELECT 에서 비고를」 처럼 코드의 어디에서 빼는지 적은 말. */
   private static final Pattern FROM_CODE = Pattern.compile("(?:SELECT|INSERT|UPDATE|WHERE|목록|쿼리|화면|그리드|표|폼|엑셀|매퍼|DTO|VO|응답)\\s*(?:절|문|항목)?\\s*에서\\s+\\S");
   /** 값에서 빼는 것이라 코드를 지우라는 말이 아니다. */
   private static final Pattern VALUES = Pattern.compile("(?:공백|빈칸|여백|하이픈|대시|중복|문자|쉼표|콤마|개행|줄바꿈|소수점|(?<!조)건|행|데이터)$");
-  private static final Pattern WHEN = Pattern.compile("누르면|클릭|(?:선택|체크)[한된]|일괄|여러\\s*건|하면|되면");
+  private static final Pattern WHEN = Pattern.compile("누르면|클릭|(?:선택|체크)[한된]|(?:삭제|취소|탈퇴|해지|반려|만료)[한된](?!\\s*(?:칼럼|컬럼|필드|메서드|변수))|일괄|여러\\s*건|하면|되면");
+  /** 데이터를 지울 때 같이 할 일을 말한 것. */
+  private static final Pattern DELETES = Pattern.compile("(?:삭제|탈퇴|취소|해지)(?:할\\s*때|하면|되면)|(?:지우|없애)면|지울\\s*때");
 
   /** 코드를 지우라고 한 일인가. 「삭제 기능 추가」 · 「삭제 여부」 · 「주문을 삭제한다」 · 「취소 건은 빼고 합계」 처럼 만들 기능이나 값을 말한 것은 아니다. */
   public static boolean removes(String text) {
@@ -323,6 +325,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       what = what.substring(Math.max(what.lastIndexOf(' '), what.lastIndexOf('\t')) + 1);
       if (VALUES.matcher(what).find()) continue;
       if (CODE_WORD.matcher(what).find() || UNUSED.matcher(clause).find()) return true;
+      if (DELETES.matcher(clause).find()) continue;
       boolean asked = m.group("asked") != null;
       if ((asked || m.group("cut") != null) && (MAYBE_CODE.matcher(what).find() || FROM_CODE.matcher(clause).find())) return true;
       if (asked && !WHEN.matcher(clause).find()) return true;

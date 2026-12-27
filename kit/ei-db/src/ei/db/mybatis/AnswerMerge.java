@@ -1,6 +1,7 @@
 package ei.db.mybatis;
 
 import ei.db.front.AiEdits;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -38,9 +39,15 @@ public final class AnswerMerge {
   /** 자바 파일 맨 위의 주석 · package · import. */
   private static final Pattern HEAD = Pattern.compile("(?s)\\G(?:\\s++|//[^\\n]*+|/\\*.*?\\*/|((?:package|import)\\b[^;]*+;))");
 
-  /** 「교체」 할 것이 있는 답인가: 자바 클래스 · 메서드나 매퍼 XML 의 문장 · sql · resultMap. */
+  /** 코드가 들어갈 자바 파일을 적은 주석: 「// OrderDto.java」 · 「// OrderDto 클래스에 추가」. 문서 주석과 다른 파일을 가리키는 말(에서 · 참고)은 아니다. */
+  private static final Pattern NAMED = Pattern.compile("(?m)^[ \\t]*+(?://+|/\\*(?!\\*))[ \\t=#\\[(<「`-]*+(?:\\d+[.)][ \\t]*+)?(?:(?:파일|수정|추가|변경|file)[ \\t]*+:[ \\t]*+)?(?:[\\w.-]++/)*+([A-Z]\\w*+)(?:\\.java\\b(?![`」]?[ \\t]*+(?:에서|처럼|참고|참조|와|과|을|를))|[ \\t]*+(?:클래스|인터페이스)?+(?:[ \\t]*+에[ \\t]*+(?:추가|넣)|(?<=스)[ \\t]*+(?:\\*/)?+$))");
+  private static final Pattern JAVA_FILE = Pattern.compile("[A-Z]\\w*+\\.java\\b");
+  /** 필드 · 상수 선언. 메서드 안의 변수에는 private 이 없다. */
+  private static final Pattern JAVA_FIELD = Pattern.compile("(?m)^[ \\t]*+(?:" + ANNOTATION + "\\s++)*+(?:private|protected|public)\\s[^;{}()=]*+[;=]");
+
+  /** 「교체」 할 것이 있는 답인가: 자바 클래스 · 메서드, 들어갈 파일을 적은 필드나 매퍼 XML 의 문장 · sql · resultMap. */
   public static boolean applicable(String lang, String code) {
-    if (lang.equalsIgnoreCase("java")) return JAVA_TYPE.matcher(code).find() || JAVA_METHOD.matcher(code).find();
+    if (lang.equalsIgnoreCase("java")) return JAVA_TYPE.matcher(code).find() || JAVA_METHOD.matcher(code).find() || fields(code) && named(code) != null;
     return MAPPER_LANGS.contains(lang.toLowerCase(Locale.ROOT)) && code.contains("<") && !parts(MapperDoc.parse(MapperPart.whole(code, null))).isEmpty();
   }
 
@@ -68,6 +75,18 @@ public final class AnswerMerge {
     StringBuilder b = new StringBuilder();
     for (String q : names) b.append("\nimport ").append(q).append(';');
     return java.substring(0, at) + (imports ? b : at == 0 ? b.substring(1) + "\n\n" : "\n" + b) + java.substring(at);
+  }
+
+  /** 클래스 · 메서드 없이 필드 · 상수만 적은 자바 코드인가. */
+  static boolean fields(String code) { return JAVA_FIELD.matcher(code).find() && !JAVA_TYPE.matcher(code).find() && !JAVA_METHOD.matcher(code).find(); }
+
+  /** 자바 파일 이름을 적은 글인가. */
+  static boolean file(String text) { return JAVA_FILE.matcher(text).find(); }
+
+  /** 주석이 적은 클래스 이름. 여럿이면 첫 것, 없으면 null. */
+  static @Nullable String named(String code) {
+    Matcher m = NAMED.matcher(code);
+    return m.find() ? m.group(1) : null;
   }
 
   /** 클래스를 적은 자바 코드인가. */

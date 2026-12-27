@@ -1,5 +1,6 @@
 package ei.db.mybatis;
 
+import com.intellij.ide.highlighter.JavaFileType;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
@@ -25,6 +26,7 @@ import com.intellij.psi.PsiEnumConstant;
 import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.PsiExpression;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiImportList;
 import com.intellij.psi.PsiImportStatement;
 import com.intellij.psi.PsiImportStaticStatement;
@@ -85,6 +87,13 @@ public final class AnswerApply {
   private static final Pattern DATA = Pattern.compile("(?i)\\w*(?:mapper|dao|repository)");
   /** 주입하는 어노테이션. 필드 하나에 하나만 쓴다. */
   private static final Set<String> INJECT = Set.of("Autowired", "Resource", "Inject");
+  /** 오버로드가 있을 수 있는 DB 인터페이스의 이름. */
+  private static final Pattern JPA = Pattern.compile("(?i)\\w*repository");
+  private static final Pattern SETTER = Pattern.compile("set[A-Z]\\w*");
+  /** 컨트롤러가 화면이나 본문을 스스로 정해 돌려주는 타입. */
+  private static final Pattern VIEW = Pattern.compile("(?:[\\w.]*\\.)?(?:String|void|ModelAndView|View|Object|(?:Response|Http)Entity\\b.*)");
+  private static final Pattern PATH_VARIABLES = Pattern.compile("(?:/\\{\\w+})+$");
+  private static final Pattern OUTER = Pattern.compile("\\w+\\.");
   private static final Set<String> LOGGERS = Set.of("log", "logger");
   /** 상위 타입을 적지 않은 클래스도 @Override 로 바꾸는 메서드. */
   private static final Set<String> OBJECT_METHODS = Set.of("toString", "equals", "hashCode", "clone");
@@ -130,6 +139,31 @@ public final class AnswerApply {
     List<String> out = new ArrayList<>();
     for (Merged m : merge(project, code, open)) out.addAll(AnswerLoss.of(m.file.getName(), m.before, m.now.text()));
     return out;
+  }
+
+  /** 필드 · 상수만 적은 답을 넣은 파일 하나. before 는 그 파일의 지금 글. */
+  public record Fields(VirtualFile file, String before, String after) {}
+
+  /** 필드 · 상수만 적은 code 를 files 가운데 하나에 넣은 것: 코드의 주석 · 바로 위의 말 head 가 적은 클래스, 아니면 그 이름의 필드가 있는 하나뿐인 클래스. 모르면 null. 읽기 동작 안에서 부른다. */
+  public static @Nullable Fields fields(Project project, String code, String head, List<VirtualFile> files) {
+    PsiJavaFile answer = AnswerMerge.fields(code) ? RealMethods.answer(project, code) : null;
+    if (answer == null || broken(answer) || answer.getClasses().length != 1) return null;
+    Set<String> names = new HashSet<>();
+    for (PsiField f : answer.getClasses()[0].getFields()) names.add(f.getName());
+    String said = AnswerMerge.named(code);
+    List<VirtualFile> named = new ArrayList<>();
+    List<VirtualFile> having = new ArrayList<>();
+    for (VirtualFile file : new LinkedHashSet<>(files)) {
+      if (!file.isValid() || !(PsiManager.getInstance(project).findFile(file) instanceof PsiJavaFile f) || f.getClasses().length == 0 || f.getClasses()[0].isInterface()) continue;
+      PsiClass c = f.getClasses()[0];
+      if (said != null ? said.equals(c.getName()) : Pattern.compile("(?<!\\w)" + Pattern.quote(String.valueOf(c.getName())) + "(?!\\w)(?!`?\\s*(?:에서|에 있))").matcher(head).find()) named.add(file);
+      if (names.stream().anyMatch(n -> c.findFieldByName(n, false) != null)) having.add(file);
+    }
+    List<VirtualFile> to = said != null || !named.isEmpty() || AnswerMerge.file(head) ? named : having;
+    if (to.size() != 1) return null;
+    List<Merged> put = merge(project, code, to.get(0));
+    if (put.size() != 1 || !put.get(0).file.equals(to.get(0)) || !put.get(0).now.failed().isEmpty() || !put.get(0).now.notes().isEmpty() || put.get(0).now.text().equals(put.get(0).before)) return null;
+    return new Fields(to.get(0), put.get(0).before, put.get(0).now.text());
   }
 
   /** 고친 파일 하나를 살펴본 것. keep 이면 기존 코드를 주석으로 남기고, 남길 수 없으면 null. */
@@ -201,8 +235,8 @@ public final class AnswerApply {
     List<FixReview.Answer> rows = new ArrayList<>();
     String nokeep = null;
     boolean fresh = true;
-    // 클래스 이름을 적었으면 새 메서드라도 넣을 곳을 안다.
-    boolean known = AnswerMerge.typed(code);
+    // 클래스 · 파일 이름을 적었으면 새 메서드라도 넣을 곳을 안다.
+    boolean known = AnswerMerge.typed(code) || AnswerMerge.named(code) != null;
     for (Merged m : all) {
       boolean same = m.now.text().equals(m.before) && m.now.failed().isEmpty();
       if (!same && m.file.getName().endsWith(".java")) fresh &= !known && m.file.equals(file);
@@ -358,20 +392,47 @@ public final class AnswerApply {
     return out;
   }
 
+  /**
+   * 고칠 파일을 아는 답(계획의 한 단계)의 클래스 · 메서드 · 필드를 그 파일의 글 text 에 넣은 글. 바꿀 메서드가 확실하지 않거나 넣지 못한 것이 있으면 null.
+   * 읽기 동작 안에서 부른다.
+   */
+  static @Nullable String put(Project project, String text, String code) {
+    PsiJavaFile answer = RealMethods.answer(project, code);
+    if (answer == null || broken(answer) || answer.getClasses().length != 1 || !(PsiFileFactory.getInstance(project).createFileFromText("Answer.java", JavaFileType.INSTANCE, text) instanceof PsiJavaFile f) || f.getClasses().length != 1) return null;
+    PsiClass from = answer.getClasses()[0];
+    PsiClass to = f.getClasses()[0];
+    JavaMerge j = new JavaMerge(f);
+    if (!RealMethods.SNIPPET.equals(from.getName())) {
+      if (!String.valueOf(from.getName()).equals(to.getName()) || !answer.getPackageName().isEmpty() && !answer.getPackageName().equals(f.getPackageName())) return null;
+      j.members(from, to);
+    }
+    else for (PsiElement e : from.getChildren()) {
+      if (!(e instanceof PsiMember m) || m.getName() == null || m instanceof PsiTypeParameter) continue;
+      String said = AnswerMerge.named(JavaMerge.above(m));
+      if (said != null && !said.equals(to.getName()) || m.getName().equals(RealMethods.BODY) || m instanceof PsiClass && to.findInnerClassByName(m.getName(), false) == null || m instanceof PsiMethod x && foreign(x, to)) return null;
+      j.member(m, to);
+    }
+    return j.failed.isEmpty() && !j.unsure ? j.result().text() : null;
+  }
+
   private static void whole(Project project, PsiClass c, PsiJavaFile answer, @Nullable PsiJavaFile seen, Map<VirtualFile, JavaMerge> files, List<String> dropped) {
-    PsiClass to = same(project, c, answer, seen);
+    PsiClass to = same(project, c.getName(), answer, seen);
     JavaMerge m = into(to, files);
     if (m != null) m.members(c, to);
     else if (c.getName() != null) dropped.add(c.getName());
   }
 
-  /** 답의 클래스와 이름이 같은 프로젝트의 클래스: 패키지가 같은 것, 보고 있는 파일의 것, 하나뿐인 것. 클래스가 있는 다른 패키지를 적은 답이면 새 클래스다. */
-  private static @Nullable PsiClass same(Project project, PsiClass c, PsiJavaFile answer, @Nullable PsiJavaFile seen) {
-    if (c.getName() == null) return null;
-    PsiClass[] all = PsiShortNamesCache.getInstance(project).getClassesByName(c.getName(), GlobalSearchScope.projectScope(project));
+  /** 이름이 name 인 프로젝트의 클래스: 보고 있는 파일의 것(답이 적은 패키지가 같을 때), 패키지가 답과 같은 하나, 하나뿐인 것. 클래스가 있는 다른 패키지를 적은 답이면 새 클래스다. */
+  private static @Nullable PsiClass same(Project project, @Nullable String name, PsiJavaFile answer, @Nullable PsiJavaFile seen) {
+    if (name == null) return null;
+    PsiClass[] all = PsiShortNamesCache.getInstance(project).getClassesByName(name, GlobalSearchScope.projectScope(project));
     String pack = answer.getPackageName();
+    for (PsiClass p : all) if (p.getContainingFile().equals(seen) && (pack.isEmpty() || seen.getPackageName().equals(pack))) return p;
     if (!pack.isEmpty()) {
-      for (PsiClass p : all) if (p.getContainingFile() instanceof PsiJavaFile f && f.getPackageName().equals(pack)) return p;
+      List<PsiClass> own = new ArrayList<>();
+      for (PsiClass p : all) if (p.getContainingFile() instanceof PsiJavaFile f && f.getPackageName().equals(pack)) own.add(p);
+      // 모듈마다 있으면 어느 것인지 모른다.
+      if (!own.isEmpty()) return own.size() == 1 ? own.get(0) : null;
       PsiPackage there = JavaPsiFacade.getInstance(project).findPackage(pack);
       if (there != null && there.getClasses(GlobalSearchScope.projectScope(project)).length > 0) return null;
     }
@@ -379,22 +440,33 @@ public final class AnswerApply {
     return all.length == 1 ? all[0] : null;
   }
 
-  /** 클래스 없이 준 메서드 · 필드들을 넣는다. 한 답에 여러 계층의 메서드가 있으면 메서드마다 맞는 클래스에. */
+  /** 클래스 없이 준 메서드 · 필드들을 넣는다. 위의 주석이 파일을 적었으면 그 클래스에, 한 답에 여러 계층의 메서드가 있으면 메서드마다 맞는 클래스에. */
   private static void loose(Project project, PsiClass answer, PsiJavaFile file, @Nullable PsiJavaFile seen, Map<VirtualFile, JavaMerge> files, List<String> dropped) {
     List<PsiMethod> methods = new ArrayList<>();
     for (PsiElement e : answer.getChildren()) if (e instanceof PsiMethod m && !broken(m)) methods.add(m);
-    if (methods.isEmpty() && answer.getInnerClasses().length == 0) return;
+    // 메서드 안의 문장들은 어느 메서드의 것인지 모른다.
+    if (answer.findMethodsByName(RealMethods.BODY, false).length > 0) return;
     PsiClass open = seen == null || seen.getClasses().length == 0 ? null : seen.getClasses()[0];
-    PsiClass home = methods.isEmpty() ? null : holder(project, methods, open);
+    PsiClass home = !methods.isEmpty() ? holder(project, methods, open) : open == null || open.isInterface() ? null : open;
+    String said = null;
     for (PsiElement e : answer.getChildren()) {
       if (!(e instanceof PsiMember m) || m.getName() == null || m instanceof PsiTypeParameter) continue;
+      String above = AnswerMerge.named(JavaMerge.above(m));
+      if (above != null) said = above;
+      PsiClass at = said == null ? home : same(project, said, file, seen);
       if (m instanceof PsiClass c) {
-        whole(project, c, file, seen, files, dropped);
+        // private · static 은 안쪽 클래스에만 쓴다.
+        boolean inner = at != null && (c.hasModifierProperty(PsiModifier.STATIC) || c.hasModifierProperty(PsiModifier.PRIVATE)) && same(project, c.getName(), file, seen) == null;
+        JavaMerge j = inner || at != null && at.findInnerClassByName(c.getName(), false) != null ? into(at, files) : null;
+        if (j == null) whole(project, c, file, seen, files, dropped);
+        else j.member(c, at);
         continue;
       }
       PsiMethod method = m instanceof PsiMethod x && !broken(x) ? x : null;
-      PsiClass at = home;
-      if (method != null && (home == null || foreign(method, home))) at = named(project, method.getName()).isEmpty() ? null : holder(project, List.of(method), open);
+      if (method != null && (at == null || foreign(method, at))) {
+        at = named(project, method.getName()).isEmpty() ? null : holder(project, List.of(method), open);
+        if (at != null && said != null && !said.equals(at.getName())) at = null;
+      }
       if (at != null && method != null && foreign(method, at)) at = null;
       JavaMerge j = into(at, files);
       if (j == null) {
@@ -446,7 +518,10 @@ public final class AnswerApply {
       for (PsiClass c : any) if (fields(c).containsAll(uses)) own.put(c, found.getOrDefault(c, 0));
       if (!own.isEmpty()) return most(own);
     }
-    return any.contains(open) ? open : found.isEmpty() ? null : most(found);
+    if (any.contains(open)) return open;
+    if (!found.isEmpty()) return most(found);
+    // 본문 없이 적은 메서드는 인터페이스의 것이다. 보고 있는 것이 인터페이스면 거기에 새로 넣으려는 것일 수 있다.
+    return any.size() == 1 && (open == null || !open.isInterface()) && methods.stream().allMatch(m -> m.getBody() == null) ? any.iterator().next() : null;
   }
 
   /** 가장 많은 것 하나. 같은 것이 있으면 null. */
@@ -524,9 +599,11 @@ public final class AnswerApply {
     private final List<String> failed = new ArrayList<>();
     private final Set<String> notes = new LinkedHashSet<>();
     private final Set<String> imports = new TreeSet<>();
-    /** 넣은 새 메서드들(클래스 · 이름 · 파라미터 타입). */
-    private final Set<String> fresh = new HashSet<>();
+    /** 넣은 새 메서드들(클래스 · 이름 · 파라미터 타입 → 글). */
+    private final Map<String, String> fresh = new HashMap<>();
     private boolean touched;
+    /** 어느 메서드를 바꿀지 짐작했다. */
+    private boolean unsure;
 
     JavaMerge(PsiJavaFile file) {
       this.file = file;
@@ -577,15 +654,24 @@ public final class AnswerApply {
     /** 전 · 후를 같이 적은 답의 고치기 전 메서드인가: 「수정 전」 같은 주석이 위에 있고 같은 메서드가 뒤에 또 있다. */
     private static boolean earlier(PsiMember m) {
       if (!(m instanceof PsiMethod method) || method.getContainingClass() == null) return false;
-      StringBuilder above = new StringBuilder(m.getContainingFile().getText().substring(m.getTextRange().getStartOffset(), head(m)));
-      for (PsiElement e = m.getPrevSibling(); e instanceof PsiComment || e instanceof PsiWhiteSpace; e = e.getPrevSibling()) above.append(e.getText());
+      String above = above(m);
       if (!OLD_CODE.matcher(above).find() || NEW_CODE.matcher(above).find()) return false;
       for (PsiMethod o : named(method.getContainingClass(), method.getName())) if (o.getTextOffset() > method.getTextOffset() && types(o).equals(types(method))) return true;
       return false;
     }
 
+    /** 멤버 위에 적은 주석들. */
+    static String above(PsiMember m) {
+      StringBuilder out = new StringBuilder(m.getContainingFile().getText().substring(m.getTextRange().getStartOffset(), head(m)));
+      for (PsiElement e = m.getPrevSibling(); e instanceof PsiComment || e instanceof PsiWhiteSpace; e = e.getPrevSibling()) out.insert(0, e.getText());
+      return out.toString();
+    }
+
     /** 창에서 보고 정할 것. key 는 메시지의 이름. */
-    void note(String key, String what) { notes.add(EiDbBundle.message(key, what)); }
+    void note(String key, String what) {
+      notes.add(EiDbBundle.message(key, what));
+      unsure |= !key.equals("answerapply.kept");
+    }
 
     /** 파라미터 타입까지 같은 메서드, 없으면 양쪽에 그 이름이 한 가지뿐이고 파라미터가 바뀐 것으로 볼 수 있을 때 그것. 새 오버로드면 null. */
     private @Nullable PsiMember old(PsiMember m, PsiClass to) {
@@ -594,6 +680,9 @@ public final class AnswerApply {
       if (!(m instanceof PsiMethod method)) return null;
       List<PsiMethod> named = named(to, method.getName());
       for (PsiMethod p : named) if (types(p).equals(types(method))) return p;
+      List<PsiMethod> alike = new ArrayList<>(named);
+      alike.removeIf(p -> !alike(types(p), types(method)));
+      if (alike.size() == 1) return alike.get(0);
       if (named.size() != 1) return null;
       for (PsiMethod o : named(method.getContainingClass(), method.getName())) if (!types(o).equals(types(method))) return null;
       PsiMethod one = named.get(0);
@@ -603,15 +692,61 @@ public final class AnswerApply {
       PsiAnnotation was = mapping(one);
       PsiAnnotation now = mapping(method);
       boolean both = was != null && now != null;
+      if (retyped(method, to)) return one;
       if (both && url(was).equals(url(now)) && (simple(was).equals(simple(now)) || !url(now).isEmpty()) || method.isConstructor() && bean(to)) return one;
       String change = signature(one) + " → " + signature(method);
-      // MyBatis 매퍼에는 오버로드가 없다. 주소가 다르면 새 메서드다.
-      if (to.isInterface() && DATA.matcher(String.valueOf(to.getName())).matches() || !both && (within(types(one), types(method)) || within(types(method), types(one)))) {
-        note("answerapply.signature", change);
+      boolean grown = within(types(one), types(method)) || within(types(method), types(one));
+      // MyBatis 매퍼에는 오버로드가 없다. 주소가 다르면 새 메서드다(@PostMapping 을 @PutMapping("/{id}") 로 바꾼 것은 같은 것).
+      boolean mapper = to.isInterface() && DATA.matcher(String.valueOf(to.getName())).matches();
+      if (mapper || (both ? !simple(was).equals(simple(now)) && base(was).equals(base(now)) && grown : grown || packed(one, method))) {
+        if (!mapper || !grown || !mybatis(to)) note("answerapply.signature", change);
         return one;
       }
       note("answerapply.overload", signature(one));
       return null;
+    }
+
+    /** 답이 타입을 바꾼 필드의 setter 인가. */
+    private static boolean retyped(PsiMethod m, PsiClass to) {
+      if (!SETTER.matcher(m.getName()).matches() || m.getParameterList().getParametersCount() != 1 || m.getContainingClass() == null) return false;
+      String name = StringUtil.decapitalize(m.getName().substring(3));
+      PsiField f = m.getContainingClass().findFieldByName(name, false);
+      return f != null && to.findFieldByName(name, false) != null && f.getType().getPresentableText().equals(m.getParameterList().getParameters()[0].getType().getPresentableText());
+    }
+
+    /** @Param 을 쓰는 매퍼 인터페이스인가. MapStruct 의 매퍼 · JPA 의 리포지터리에는 오버로드가 있다. */
+    private static boolean mybatis(PsiClass c) {
+      if (JPA.matcher(String.valueOf(c.getName())).matches()) return false;
+      for (PsiMethod m : c.getMethods()) if (m.getParameterList().getText().contains("@Param")) return true;
+      return !MapperIndex.find(c.getProject(), c.getQualifiedName()).isEmpty();
+    }
+
+    /** 여러 파라미터를 객체 하나로 묶은 것인가: 있던 메서드가 부르던 것을 새 메서드도 다 부른다. */
+    private static boolean packed(PsiMethod old, PsiMethod method) {
+      if (old.getParameterList().getParametersCount() < 2 || method.getParameterList().getParametersCount() != 1 || simple(method.getParameterList().getParameters()[0])) return false;
+      if (method.getBody() == null) {
+        // 인터페이스는 같은 답의 구현을 따른다.
+        for (PsiMethod m : PsiTreeUtil.findChildrenOfType(method.getContainingFile(), PsiMethod.class)) {
+          if (m.getBody() == null || !m.getName().equals(method.getName()) || !types(m).equals(types(method))) continue;
+          for (PsiMethod o : AnswerApply.named(old.getProject(), old.getName())) if (o.getBody() != null && types(o).equals(types(old)) && packed(o, m)) return true;
+        }
+        return false;
+      }
+      Set<String> calls = called(old);
+      return !calls.isEmpty() && called(method).containsAll(calls);
+    }
+
+    private static boolean simple(PsiParameter p) { return !(p.getType() instanceof PsiClassType t) || t.getParameterCount() > 0 || t.getCanonicalText().startsWith("java."); }
+
+    /** 다른 객체에 부르는 메서드들(orderMapper.selectList). */
+    private static Set<String> called(PsiMethod m) {
+      Set<String> out = new HashSet<>();
+      for (PsiMethodCallExpression c : PsiTreeUtil.findChildrenOfType(m, PsiMethodCallExpression.class)) {
+        if (!(c.getMethodExpression().getQualifierExpression() instanceof PsiReferenceExpression q) || LOGGERS.contains(String.valueOf(q.getReferenceName()))) continue;
+        PsiElement is = q.resolve();
+        if (is == null || is instanceof PsiField) out.add(q.getReferenceName() + "." + c.getMethodExpression().getReferenceName());
+      }
+      return out;
     }
 
     /** 새 메서드가 있던 메서드를 부르는가: 파라미터 수가 다르거나 타입이 다 다르면 자기를 부르는 것이 아니다. */
@@ -633,10 +768,26 @@ public final class AnswerApply {
     }
 
     /** 어노테이션이 적은 주소. method = 같은 것은 보지 않는다. */
-    private static String url(PsiAnnotation a) {
+    private static String url(PsiAnnotation a) { return value(a).replaceAll("[{}\\s]", ""); }
+
+    private static String value(PsiAnnotation a) {
       PsiAnnotationMemberValue v = a.findDeclaredAttributeValue("value");
       if (v == null) v = a.findDeclaredAttributeValue("path");
-      return v == null ? "" : v.getText().replaceAll("[{}\\s]", "");
+      return v == null ? "" : v.getText();
+    }
+
+    /** 끝의 경로 변수를 뺀 주소. */
+    private static String base(PsiAnnotation a) { return PATH_VARIABLES.matcher(value(a).replace("\"", "")).replaceFirst(""); }
+
+    /** 안쪽 클래스의 바깥 이름만 적거나 뺀 것까지(InspectResult.Item 과 Item) 같은 타입들인가. */
+    private static boolean alike(List<String> a, List<String> b) {
+      if (a.size() != b.size()) return false;
+      for (int k = 0; k < a.size(); k++) {
+        String x = a.get(k);
+        String y = b.get(k);
+        if (!x.equals(y) && (x.contains(".") == y.contains(".") || !OUTER.matcher(x).replaceAll("").equals(OUTER.matcher(y).replaceAll("")))) return false;
+      }
+      return true;
     }
 
     /** 파라미터를 더하거나 뺀 것인가: some 이 all 안에 차례대로 다 있다. */
@@ -667,7 +818,8 @@ public final class AnswerApply {
     /** 답이 빠뜨린 문서 주석 · 어노테이션(@Transactional 등)은 원래 것을 남긴다. 어노테이션을 일부만 적었으면 뺀 것인지 몰라 알린다. */
     private void replace(PsiMember m, PsiMember old) {
       if (AnswerMerge.bare(m.getText()).equals(AnswerMerge.bare(old.getText()))) return;
-      if (!old.isPhysical() || old.getContainingFile() != file || shared(old) || shared(m) || m instanceof PsiMethod n && misplaced(n, old.getContainingClass())) {
+      if (shared(old) && !shared(m) && m instanceof PsiField a && old instanceof PsiField b && declares(a, b)) return;
+      if (old.getNode() == null || old.getContainingFile() != file || shared(old) || shared(m) || m instanceof PsiMethod n && misplaced(n, old.getContainingClass())) {
         failed.add(m.getName());
         return;
       }
@@ -700,7 +852,8 @@ public final class AnswerApply {
         else {
           if (met) rest.append(a.getText()).append('\n').append(has);
           else first.append(a.getText()).append('\n').append(has);
-          if (!own.isEmpty() && !name(a).equals("Override")) kept.add(a.getText());
+          // 화면 이름이 아닌 값을 돌려주는 메서드의 @ResponseBody 는 빼려던 것이 아니다.
+          if (!own.isEmpty() && !name(a).equals("Override") && !(name(a).equals("ResponseBody") && m instanceof PsiMethod n && n.getReturnTypeElement() != null && !VIEW.matcher(n.getReturnTypeElement().getText()).matches())) kept.add(a.getText());
         }
       }
       int end = said(m) ? old.getTextRange().getEndOffset() : end(old);
@@ -722,6 +875,14 @@ public final class AnswerApply {
       return m instanceof PsiField f && !(m instanceof PsiEnumConstant) && (f.getTypeElement() == null || f.getTypeElement().getParent() != f || !f.getText().substring(0, end(f) - f.getTextRange().getStartOffset()).endsWith(";"));
     }
 
+    /** 한 줄에 여럿이던 필드를 따로 적었을 뿐인가. */
+    private static boolean declares(PsiField m, PsiField old) {
+      PsiExpression now = m.getInitializer();
+      PsiExpression was = old.getInitializer();
+      return doc(m) == null && m.getType().getPresentableText().equals(old.getType().getPresentableText()) && m.getModifierList() != null && old.getModifierList() != null && AnswerMerge.bare(m.getModifierList().getText()).equals(AnswerMerge.bare(old.getModifierList().getText()))
+          && (now == null ? was == null : was != null && AnswerMerge.bare(now.getText()).equals(AnswerMerge.bare(was.getText())));
+    }
+
     /** 뒤에 붙은 주석을 뺀 끝. */
     private static int end(PsiMember m) {
       PsiElement e = m.getLastChild();
@@ -733,7 +894,10 @@ public final class AnswerApply {
     private static boolean said(PsiMember m) { return end(m) < m.getTextRange().getEndOffset(); }
 
     private void add(PsiMember m, PsiClass to) {
-      if (to.getLBrace() == null || to.getRBrace() == null || shared(m) || m instanceof PsiMethod n && (misplaced(n, to) || !fresh.add(to.getQualifiedName() + "#" + signature(n)))) {
+      String twice = m instanceof PsiMethod n ? fresh.putIfAbsent(to.getQualifiedName() + "#" + signature(n), AnswerMerge.bare(m.getText())) : null;
+      // 새 메서드를 똑같이 두 번 적은 답.
+      if (twice != null && twice.equals(AnswerMerge.bare(m.getText()))) return;
+      if (to.getLBrace() == null || to.getRBrace() == null || shared(m) || twice != null || m instanceof PsiMethod n && misplaced(n, to)) {
         failed.add(m.getName());
         return;
       }

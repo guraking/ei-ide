@@ -109,6 +109,8 @@ public final class RealMethods {
   private static final String ACCESSOR = "^(?:get|set|is|with)(?=[A-Z])";
   /** 클래스 없이 적은 코드 조각을 감싸는 이름. */
   public static final String SNIPPET = "Answer__";
+  /** 메서드 안의 문장들만 준 조각을 감싼 메서드. */
+  public static final String BODY = "answer__";
 
   /**
    * AI 에게 줄 [실제 메서드] · [사용 예]. 없거나 못 읽으면 빈 글.
@@ -451,7 +453,7 @@ public final class RealMethods {
     while (i.find()) if (i.group(1) != null) head.append(i.group().strip()).append('\n');
     code = i.replaceAll("");
     String open = head + "class " + SNIPPET + " {\n" + fields;
-    List<String> shapes = List.of(type ? whole : open + code + "\n}", type ? open + code + "\n}" : open + "void answer__() {\n" + code + "\n}\n}");
+    List<String> shapes = List.of(type ? whole : open + code + "\n}", type ? open + code + "\n}" : open + "void " + BODY + "() {\n" + code + "\n}\n}");
     PsiJavaFile best = null;
     int errors = Integer.MAX_VALUE;
     for (String s : shapes) {

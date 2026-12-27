@@ -2,6 +2,7 @@ package ei.db.front;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -61,13 +62,19 @@ public final class AiEdits {
     return out;
   }
 
-  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, names 는 바로 위 줄의 이름들, less · more 는 뺀 줄과 더한 줄. */
-  private record Edit(String head, String block, String search, String to, Set<String> names, Set<String> less, Set<String> more) {
+  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, files · names 는 바로 위 줄에 적은 파일과 메서드 · 쿼리들, less · more 는 뺀 줄과 더한 줄. */
+  private record Edit(String head, String block, String search, String to, Set<String> files, Set<String> names, Set<String> less, Set<String> more) {
     /** 바로 위에 서로 다른 곳을 적었다. */
-    boolean apart(Edit o) { return !names.containsAll(o.names) && !o.names.containsAll(names); }
+    boolean apart(Edit o) { return !files.containsAll(o.files) && !o.files.containsAll(files) || !names.containsAll(o.names) && !o.names.containsAll(names); }
 
-    /** 더한 줄이 o 에 다 있거나 같은 줄을 뺐다. */
-    boolean in(Edit o) { return !more.isEmpty() && lines(o.to).containsAll(more) || !Collections.disjoint(less, o.less); }
+    /** 같은 줄을 더하거나, 더한 것 없이 같은 줄을 뺀 묶음인가. */
+    boolean same(Edit o) { return more.equals(o.more) && (!more.isEmpty() || less.equals(o.less)); }
+
+    /** 더한 줄이 o 에 다 있거나, other 들이 빼지 않은 같은 줄을 뺐다. */
+    boolean in(Edit o, List<Edit> other) { return !more.isEmpty() && lines(o.to).containsAll(more) || less.stream().anyMatch(l -> o.less.contains(l) && other.stream().noneMatch(e -> e.less.contains(l))); }
+
+    /** o 와 같은 곳을 고친 것으로 볼 만한 정도. */
+    int near(Edit o) { return (head.equals(o.head) ? 8 : 0) + (files.equals(o.files) && names.equals(o.names) ? 4 : 0) + (search.strip().equals(o.search.strip()) ? 2 : 0) + (Collections.disjoint(more, o.more) ? 0 : 1); }
   }
 
   /**
@@ -84,27 +91,46 @@ public final class AiEdits {
     for (int k = was.size() - 1; k >= 0; k--) if (left.remove(was.get(k).search.strip()) || left.remove(was.get(k).block.strip())) missed.add(was.get(k));
     // 들어가지 못한 묶음을 다시 쓴 것은 다른 묶음을 다시 쓴 것으로 보지 않는다.
     Map<Edit, Edit> fixed = new IdentityHashMap<>();
-    for (Edit m : missed) for (Edit n : now) if (!fixed.containsKey(n) && !m.apart(n) && m.in(n)) {
+    for (Edit m : missed) for (Edit n : now) if (!fixed.containsKey(n) && !m.apart(n) && m.in(n, List.of())) {
       fixed.put(n, m);
       break;
     }
+    Set<Edit> again = Collections.newSetFromMap(new IdentityHashMap<>());
+    again.addAll(fixed.values());
     // 앞의 어느 묶음과도 짝이 없는 묶음은 못 들어간 것을 다르게 고쳐 쓴 것이다. 그보다 많이 남은 것은 버리지 않고 둔다.
-    long free = now.stream().filter(n -> !fixed.containsKey(n) && was.stream().noneMatch(w -> !missed.contains(w) && (w.in(n) || w.search.strip().equals(n.search.strip())))).count();
+    int free = 0;
+    for (Edit n : now) {
+      Edit m = fixed.get(n);
+      // 여러 곳에 같은 것을 고친 묶음들은 하나만 다시 쓴 것이다. 같은 곳을 적은 것이 먼저다.
+      List<Edit> mine = new ArrayList<>(m == null ? List.of() : List.of(m));
+      for (Edit w : was.stream().filter(x -> !again.contains(x) && !x.apart(n)).sorted(Comparator.comparingInt((Edit x) -> -x.near(n))).toList()) {
+        if (mine.stream().noneMatch(w::same) && (w.in(n, mine) || mine.isEmpty() && w.search.strip().equals(n.search.strip()))) mine.add(w);
+      }
+      again.addAll(mine);
+      if (mine.isEmpty()) free++;
+    }
     StringBuilder out = new StringBuilder();
     for (Edit w : was) {
-      boolean again = fixed.containsValue(w) || missed.contains(w) && free-- > 0;
-      for (Edit n : now) {
-        Edit m = fixed.get(n);
-        again |= !w.apart(n) && (w.in(n) && (m == null || !m.more.equals(w.more)) || m == null && w.search.strip().equals(n.search.strip()));
-      }
-      out.append(w.head);
-      if (!again) out.append(w.block).append('\n');
+      // 뺀 묶음의 바로 위 줄은 다음 묶음의 자리를 말한 것이 아니다.
+      if (again.contains(w) || missed.contains(w) && free-- > 0) out.append(w.head, 0, w.head.stripTrailing().lastIndexOf('\n') + 1);
+      else out.append(w.head).append(w.block).append('\n');
     }
     return out + "\n" + second;
   }
 
-  /** 설명에 적은 파일 · 메서드 · 쿼리의 이름. 확장자는 뺀다. */
-  private static final Pattern TOLD = Pattern.compile("(?<![\\w$])(?!(?:java|xml|vue|[jt]sx?|jsp|html?|s?css)\\b)[A-Za-z_$][\\w$]{2,}");
+  /** 설명에 적은 파일(확장자는 뺀다)이나 클래스, 메서드 · 쿼리. 「Mapper」 나 백틱 없이 적은 소문자 낱말은 이름이 아니다. */
+  private static final Pattern TOLD = Pattern.compile("(?<![\\w$])(?:([A-Za-z_$][\\w$-]*+)\\.(?:java|xml|vue|[jt]sx?|jsp|html?|s?css)\\b|(?!MyBatis|JavaScript|TypeScript)([A-Z][a-z\\d]++[A-Z][\\w$]*+)|(?<=`)([a-z_$][\\w$]*+)|([a-z][a-z\\d]*+[A-Z][\\w$]*+))");
+
+  /** 첫 콜론 앞에 이름이 있으면 거기에 적은 것만. */
+  private static void told(String line, Set<String> files, Set<String> names) {
+    for (String part : new String[]{line.replaceFirst("[:：].*", ""), line}) {
+      if (!files.isEmpty() || !names.isEmpty()) return;
+      for (Matcher m = TOLD.matcher(part); m.find(); ) {
+        if (m.group(1) != null || m.group(2) != null) files.add(m.group(1) != null ? m.group(1) : m.group(2));
+        else names.add(m.group(3) != null ? m.group(3) : m.group(4));
+      }
+    }
+  }
 
   private static List<Edit> edits(String answer) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
@@ -118,13 +144,14 @@ public final class AiEdits {
         else if (!code) said.add(l);
       }
       String head = String.join("\n", said).strip();
+      Set<String> files = new HashSet<>();
       Set<String> names = new HashSet<>();
-      for (Matcher n = TOLD.matcher(head.substring(head.lastIndexOf('\n') + 1)); n.find(); ) names.add(n.group());
+      told(head.substring(head.lastIndexOf('\n') + 1), files, names);
       Set<String> less = lines(m.group(1));
       Set<String> more = lines(m.group(2));
       more.removeAll(less);
       less.removeAll(lines(m.group(2)));
-      out.add(new Edit(head.isEmpty() ? "" : "\n" + head + "\n", m.group(), m.group(1), m.group(2), names, less, more));
+      out.add(new Edit(head.isEmpty() ? "" : "\n" + head + "\n", m.group(), m.group(1), m.group(2), files, names, less, more));
     }
     return out;
   }
@@ -149,6 +176,12 @@ public final class AiEdits {
   public static int[] find(String text, String block) {
     Matcher m = BLOCK.matcher(block.replace("\r", ""));
     return m.find() ? find(text, m.group(1), true) : new int[]{NONE, NONE, SAME};
+  }
+
+  /** 자바 · 매퍼에서 SEARCH 의 줄에 새 줄을 더하는 묶음의 REPLACE 가 이미 있는가. */
+  public static boolean has(String text, String block) {
+    Matcher m = BLOCK.matcher(block.replace("\r", ""));
+    return m.find() && !m.group(1).strip().equals(m.group(2).strip()) && lines(m.group(2)).containsAll(lines(m.group(1))) && find(text, m.group(2), true)[0] != NONE;
   }
 
   /** 자바 파일이나 매퍼의 글인가. */
@@ -250,7 +283,9 @@ public final class AiEdits {
   private static final Pattern NAME = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
   private static final Set<String> KEYWORDS = Set.of("const", "let", "var", "function", "async", "await", "return", "if", "else", "for", "of", "in", "new", "this", "try", "catch", "finally", "break", "continue");
   /** 줄임표만 있는 줄. */
-  private static final Pattern DOTS = Pattern.compile("(?m)^[ \\t]*(\\.{3}|…)[,;]?[ \\t]*$");
+  private static final Pattern DOTS = Pattern.compile("(?m)^[ \\t]*(\\.{3}|…|⋮|⋯|\\. \\. \\.|[ㆍ·]{3})[,;]?[ \\t]*$");
+  /** 줄임표 노릇을 하는 기호뿐인 말. 길게 이은 것은 구분선이다. */
+  private static final Pattern MARKS = Pattern.compile("\\s*(?:[.…⋮⋯ㆍ·:~]\\s*){1,6}");
 
   /** 있던 것을 그대로 둔다는 말. */
   private static final String KEEPS = "동일|같음|같습|생략|중략|그대로|유지|나머지|(?:변경|수정)(?: ?사항| ?내용| ?된 ?것)?[은는이가]? ?(?:없|하지|되지|안 )|\\b(?:existing|unchanged|remaining|omitted|same|no changes?|rest of|keep|as[- ]is)\\b";
@@ -292,7 +327,7 @@ public final class AiEdits {
         said = said.substring(0, end.start());
       }
       String mark = now.substring(m.start(1), to);
-      if (HINT.matcher(said).find() && (KEPT.matcher(said).find() || !CHANGED.matcher(said).find()) && !was.contains(mark.strip())) out.add(new Note(mark, said.strip(), m.start(1), to));
+      if ((MARKS.matcher(said).matches() || HINT.matcher(said).find()) && (KEPT.matcher(said).find() || !CHANGED.matcher(said).find()) && !was.contains(mark.strip())) out.add(new Note(mark, said.strip(), m.start(1), to));
     }
     return out;
   }
@@ -314,7 +349,7 @@ public final class AiEdits {
   public static boolean elided(String before, String after) {
     List<Note> notes = notes(before, after);
     String code = notes.isEmpty() ? "" : code(after);
-    for (Note n : notes) if (SURELY.matcher(n.said).matches() || STANDS.matcher(n.said).matches() && LAST.matcher(n.said).matches() && below(code, after, n) == null) return true;
+    for (Note n : notes) if (MARKS.matcher(n.said).matches() || SURELY.matcher(n.said).matches() || STANDS.matcher(n.said).matches() && LAST.matcher(n.said).matches() && below(code, after, n) == null) return true;
     // 줄임표는 펼침(...a)에도 들어 있어 줄째로 견준다.
     return DOTS.matcher(after).find() && !DOTS.matcher(before).find();
   }
@@ -335,7 +370,7 @@ public final class AiEdits {
       for (; read < n.to; read++) if (now.charAt(read) == '\n') line++;
       // 있던 줄을 주석으로 남긴 것이다.
       if (a.count.containsKey(n.said)) continue;
-      if (n.said.startsWith("...") || n.said.startsWith("…")) return true;
+      if (MARKS.matcher(n.said).matches() || n.said.startsWith("...") || n.said.startsWith("…")) return true;
       boolean stands = STANDS.matcher(n.said).matches();
       String next = below(code, now, n);
       boolean opens = !stands && next != null && !next.startsWith("...") && OPENS.matcher(now.substring(now.lastIndexOf('\n', now.lastIndexOf('\n', n.from) - 1) + 1, n.from)).find();
@@ -398,6 +433,13 @@ public final class AiEdits {
       if (a.get(head + i).equals(b.get(head + k))) out[head + k++] = head + i++;
       else if (most[i + 1][k] >= most[i][k + 1]) i++;
       else k++;
+    }
+    // 함수마다 같은 줄(search())로 끝나면 지운 함수의 끝줄과 맞춘 것이다. 바로 앞 짝에서 같은 만큼 떨어진 것에 붙인다.
+    for (int k = 0, last = -1; k < out.length; k++) {
+      if (out[k] < 0) continue;
+      int near = last < 0 ? out[k] : out[last] + k - last;
+      if (out[k] > near && a.get(near).equals(b.get(k))) out[k] = near;
+      last = k;
     }
     return out;
   }

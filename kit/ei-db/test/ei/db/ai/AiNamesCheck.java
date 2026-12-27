@@ -34,6 +34,9 @@ public final class AiNamesCheck {
     eq(AiNames.dropped(q, q.replace("AS dueDate", "AS dueDate, a.MEMO AS memo")), List.of());
     eq(AiNames.dropped(q, q.replace("<select id=\"one\">SELECT 1</select>", "")), List.of("one"));
     eq(AiNames.dropped(q, q.replace("a.DUE_DATE AS dueDate", "<include refid=\"d\"/>").replace("<mapper>", "<mapper><sql id=\"d\">a.DUE_DATE AS dueDate</sql>")), List.of());
+    // 소수의 끝자리는 칼럼이 아니다.
+    String days = q.replace("a.USE_YN = 'Y'", "a.USE_YN = 'Y' AND a.DUE_DATE <= SYSDATE + 0.99999");
+    eq(AiNames.dropped(days, days.replace("0.99999", "1")), List.of());
     // get · set 을 붙인 이름과 대소문자만 다른 이름은 남은 것이다.
     eq(AiNames.dropped(q, q.replace("AS dueDate", "AS getDueDate").replace("a.DUE_DATE", "a.due_date")), List.of());
 

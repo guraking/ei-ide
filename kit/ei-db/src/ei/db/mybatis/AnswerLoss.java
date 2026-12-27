@@ -18,16 +18,19 @@ import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * AI 가 고친 글을 원본과 견줘 빠지거나 달라진 것을 찾는다. 한 줄에 한 가지. before 가 비었으면 새 파일이다. IntelliJ 클래스를 쓰지 않는다.
@@ -71,12 +74,19 @@ public final class AnswerLoss {
   static List<String> of(String name, String before, String after, String told, Set<String> fresh) {
     if (before.equals(after)) return List.of();
     if (before.isBlank()) return fresh(name, after);
-    if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after) : List.of();
+    String said = AnswerWhole.prose(told);
+    if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after, said) : List.of();
     List<String> out = new ArrayList<>();
     if (AiEdits.omitted(before, after)) out.add(ELIDED);
     List<String> methods = gone(AiLinks.methods(STYLE.matcher(before).replaceAll("")), AiLinks.methods(STYLE.matcher(after).replaceAll("")));
     if (!methods.isEmpty() && FrontCheck.reads(name) && (paired(after) || !paired(before))) methods.removeAll(kept(name, before, after, methods));
-    if (name.endsWith(".java")) java(out, before, after, methods, fresh);
+    // 다른 파일로 옮기고 가져와 쓰는 것은 없어진 것이 아니다.
+    if (!methods.isEmpty() && FrontCheck.reads(name)) {
+      Set<String> brought = imported(after);
+      String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
+      methods.removeIf(n -> brought.contains(n) && count(rest, n) > 0);
+    }
+    if (name.endsWith(".java")) java(out, before, after, methods, said, fresh);
     else add(out, "없어진 메서드: ", methods);
     if (PAGE.matcher(name).find()) {
       add(out, "빠진 태그 속성: ", dropped(name, before, after));
@@ -97,12 +107,24 @@ public final class AnswerLoss {
       Set<String> covered = new LinkedHashSet<>(all(STAR, after));
       covered.addAll(all(PACKAGE, after));
       for (Matcher m = SINGLE.matcher(before); m.find(); ) if (covered.contains(m.group(1))) used.remove(m.group(2));
-      String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
-      used.removeIf(n -> count(rest, n) == 0);
+      String rest = PACKAGE.matcher(IMPORT.matcher(bare(after)).replaceAll(" ")).replaceAll(" ");
+      used.removeIf(n -> !uses(rest, n));
       add(out, "쓰는데 빠진 import: ", List.copyOf(used));
     }
-    add(out, "빠진 주석: ", reworded(gone(comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)), comments(CODE_COMMENT, before), comments(CODE_COMMENT, after)));
+    List<String> notes = comments(CODE_COMMENT, name.endsWith(".java") ? written(before, after) : before);
+    add(out, "빠진 주석: ", reworded(gone(notes, comments(CODE_COMMENT, after)), notes, comments(CODE_COMMENT, after), after, said));
     return out;
+  }
+
+  /** before 에서, after 의 롬복이 대신 만들어 주는 메서드를 위의 주석까지 뺀 글. */
+  private static String written(String before, String after) {
+    List<String> made = made(bare(before), bare(after));
+    if (made.isEmpty()) return before;
+    List<String> names = AiLinks.methods(before);
+    List<int[]> at = AiLinks.units(before, false);
+    StringBuilder out = new StringBuilder(before);
+    for (int k = names.size() - 1; k >= 0; k--) if (made.contains(names.get(k))) out.delete(at.get(k)[0], at.get(k)[1]);
+    return out.toString();
   }
 
   private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*+package\\s++([\\w.]++)\\s*+;");
@@ -110,7 +132,7 @@ public final class AnswerLoss {
   private static final Pattern SINGLE = Pattern.compile("(?m)^\\s*+import\\s++(?:static\\s++)?([\\w.]+)\\.(\\w+)\\s*+;");
   private static final String TYPE = "[A-Za-z_][\\w.]*+(?:<[^;(){}=]*>)?(?:\\s*+\\[])*+";
   private static final Pattern FIELD = Pattern.compile("(?<![\\w$])(?:private|protected|public)\\s++(?:(?:static|final|volatile|transient)\\s++)*+(" + TYPE + "\\s++\\w++)\\s*+[=;,]");
-  private static final Pattern ABSTRACT = Pattern.compile("(?m)^[ \\t]*+(?:@\\w++(?:\\([^()]*+(?:\\([^()]*+\\)[^()]*+)*+\\))?\\s++)*+(?:(?:public|protected|abstract)\\s++)*+(?:<[^;(){}=]*>\\s*+)?((?!(?:return|throw|new|else|package|import)\\b)" + TYPE + "\\s++\\w++)\\s*+\\([^;{}()]*+(?:\\([^()]*+\\)[^;{}()]*+)*+\\)\\s*+(?:(?:throws|default)\\s[^;]++)?;");
+  static final Pattern ABSTRACT = Pattern.compile("(?m)^[ \\t]*+(?:@\\w++(?:\\([^()]*+(?:\\([^()]*+\\)[^()]*+)*+\\))?\\s++)*+(?:(?:public|protected|abstract)\\s++)*+(?:<[^;(){}=]*>\\s*+)?((?!(?:return|throw|new|else|package|import)\\b)" + TYPE + "\\s++\\w++)\\s*+(\\([^;{}()]*+(?:\\([^()]*+\\)[^;{}()]*+)*+\\))\\s*+(?:(?:throws|default)\\s[^;]++)?;");
   private static final Pattern BODILESS = Pattern.compile("\\binterface\\s+\\w|\\babstract\\s+class\\b");
   private static final Pattern EXTENDS = Pattern.compile("\\bclass\\s+\\w+[^{]*?\\bextends\\s+(\\w+)");
   private static final Pattern CATCH = Pattern.compile("(?<![\\w$])(catch\\s*+\\(\\s*+(?:final\\s++)?[\\w.| ]+?)\\s\\w++\\s*+\\)");
@@ -125,29 +147,40 @@ public final class AnswerLoss {
   private static final Pattern WORDS = Pattern.compile("[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])");
   private static final Pattern ANNOTATED = Pattern.compile("(?<![\\w$.])@(?!interface\\b)[A-Z]\\w*+");
   private static final Pattern OPTION = Pattern.compile("(?:^|,)\\s*+(\\w++)\\s*+=(?!=)");
+  /** 요청 값 하나를 받는 파라미터: 어노테이션, 그 옵션, 타입, 이름. */
+  private static final Pattern REQUESTED = Pattern.compile("(@(?:RequestParam|RequestHeader|CookieValue))\\s*+(?:\\(([^()]*+)\\)\\s*+)?(?:final\\s++)?(" + TYPE + ")\\s++(\\w++)\\s*+[,)]");
+  /** 값이 없어도 되게 하는 옵션. */
+  private static final Pattern OPTIONAL = Pattern.compile("\\b(?:(required)\\s*+=\\s*+false\\b|(defaultValue)\\s*+=)");
+  /** 같은 객체의 메서드 부르기나 선언. */
+  private static final Pattern OWN_CALL = Pattern.compile("(?:(?<![\\w$.])|(?<=\\bthis\\.))([a-z]\\w*+)\\s*+\\(|(?<=\\bthis::)([a-z]\\w*+)");
   /** 파라미터에 붙은 것 가운데 빠지면 검증이나 바디 읽기가 조용히 멈추는 것. */
   private static final Set<String> CHECKED = Set.of("@Valid", "@Validated", "@RequestBody");
   /** 서로 바꿔 쓰는 어노테이션들. */
-  private static final List<Pattern> FAMILIES = List.of(Pattern.compile("@(?:Request|Get|Post|Put|Delete|Patch)Mapping"), Pattern.compile("@(?:Data|Getter|Value)"), Pattern.compile("@Not(?:Null|Blank|Empty)"), Pattern.compile("@Valid(?:ated)?"), Pattern.compile("@(?:RequestBody|ModelAttribute|RequestPart)"), Pattern.compile("@(?:Repository|Mapper)"), Pattern.compile("@(?:Rest)?Controller"));
+  private static final List<Pattern> FAMILIES = List.of(Pattern.compile("@(?:Request|Get|Post|Put|Delete|Patch)Mapping"), Pattern.compile("@(?:Data|Getter|Value)"), Pattern.compile("@Not(?:Null|Blank|Empty)"), Pattern.compile("@Valid(?:ated)?"), Pattern.compile("@(?:RequestBody|ModelAttribute|RequestPart)"), Pattern.compile("@(?:Repository|Mapper)"), Pattern.compile("@(?:Rest)?Controller"),
+    Pattern.compile("@(?:Api\\w*+|Tag|Operation|Parameters?|Schema|Hidden)"));
   /** 하나가 여럿을 대신하는 어노테이션 → 대신할 수 있는 것. */
-  private static final Map<String, Pattern> COVERS = Map.of("@RequiredArgsConstructor", Pattern.compile("@(?:Autowired|Resource|Inject)"), "@AllArgsConstructor", Pattern.compile("@(?:Autowired|Resource|Inject)"), "@RestController", Pattern.compile("@ResponseBody"));
+  private static final Map<String, Pattern> COVERS = Map.of("@RequiredArgsConstructor", Pattern.compile("@(?:Autowired|Resource|Inject)"), "@AllArgsConstructor", Pattern.compile("@(?:Autowired|Resource|Inject)"), "@RestController", Pattern.compile("@ResponseBody"), "@Data", Pattern.compile("@(?:Setter|ToString|RequiredArgsConstructor)"));
+  private static final Pattern INJECTED = Pattern.compile("@(?:Autowired|Resource|Inject)");
+  /** 생성자를 만드는 어노테이션. 직접 쓴 생성자나 필드 주입이 대신한다. */
+  private static final Pattern MAKER = Pattern.compile("@(?:Required|All)ArgsConstructor");
   /** 클래스에 붙인 @Transactional. 메서드마다 붙인 것을 대신한다. */
   private static final Pattern WHOLE_TRANSACTION = Pattern.compile("@Transactional\\b[^;{}]*?\\bclass\\s");
   private static final Pattern ASSIGNED = Pattern.compile("\\bthis\\.\\w++\\s*+=\\s*+\\w++\\s*+;");
   /** 빼거나 풀어 써도 하는 일이 같은 옵션. */
   private static final String SOFT_OPTION = "@Transactional(readOnly)";
 
-  /** 자바 파일에서 빠진 것. methods 는 몸이 있는 메서드 가운데 이름이 없어진 것, fresh 는 답이 새로 만든 파일의 코드들. */
-  private static void java(List<String> out, String before, String after, List<String> methods, Set<String> fresh) {
+  /** 자바 파일에서 빠진 것. methods 는 몸이 있는 메서드 가운데 이름이 없어진 것, said 는 질문과 답에서 코드를 뺀 말, fresh 는 답이 새로 만든 파일의 코드들. */
+  private static void java(List<String> out, String before, String after, List<String> methods, String said, Set<String> fresh) {
     if (!methods.isEmpty()) methods.removeAll(renamed(before, after, methods));
     Predicate<String> moved = n -> fresh.stream().anyMatch(f -> count(f, n) > 0);
     String was = bare(before);
     String is = bare(after);
-    if (BODILESS.matcher(was).find()) methods.addAll(members(all(ABSTRACT, was), all(ABSTRACT, is), AiLinks.methods(after)));
+    if (BODILESS.matcher(was).find()) methods.addAll(members(all(ABSTRACT, was), all(ABSTRACT, is), AiLinks.methods(after), (a, b) -> related(a, b) && (verb(a).equals(verb(b)) || signatures(was, a).stream().anyMatch(signatures(is, b)::contains))));
     methods.removeIf(moved);
+    for (String m : made(was, is)) methods.remove(m);
     add(out, "없어진 메서드: ", methods);
     // 부모 클래스를 새로 두었으면 필드가 그리로 옮겨 간 것일 수 있다.
-    List<String> fields = all(EXTENDS, was).containsAll(all(EXTENDS, is)) ? members(all(FIELD, was), all(FIELD, is), List.of()) : new ArrayList<>();
+    List<String> fields = all(EXTENDS, was).containsAll(all(EXTENDS, is)) ? members(all(FIELD, was), all(FIELD, is), List.of(), (a, b) -> related(a, b) || BEAN.matcher(a).find() && BEAN.matcher(b).find() && !uses(IMPORT.matcher(is).replaceAll(" "), a)) : new ArrayList<>();
     fields.removeIf(moved);
     add(out, "빠진 필드: ", fields);
     List<String> had = annotations(was, false);
@@ -156,17 +189,133 @@ public final class AnswerLoss {
     boolean built = ASSIGNED.matcher(is).results().count() > ASSIGNED.matcher(was).results().count();
     List<String> gone = new ArrayList<>(lost);
     if (WHOLE_TRANSACTION.matcher(is).find() && !WHOLE_TRANSACTION.matcher(was).find()) gone.removeIf("@Transactional"::equals);
-    gone.removeIf(a -> FAMILIES.stream().anyMatch(f -> f.matcher(a).matches() && family(f, now) >= family(f, had))
+    boolean injected = family(INJECTED, now) > family(INJECTED, had);
+    gone.removeIf(a -> MAKER.matcher(a).matches() && (built || injected) || FAMILIES.stream().anyMatch(f -> f.matcher(a).matches() && family(f, now) >= family(f, had))
       || COVERS.entrySet().stream().anyMatch(e -> e.getValue().matcher(a).matches() && (now.contains(e.getKey()) && !had.contains(e.getKey()) || built && !a.equals("@ResponseBody"))));
     add(out, "빠진 어노테이션: ", gone);
     List<String> options = gone(annotations(was, true), annotations(is, true));
     options.removeIf(o -> o.equals(SOFT_OPTION) || lost.contains(o.substring(0, o.indexOf('('))));
+    if (!said.contains("필수")) options.addAll(required(was, is));
+    options.addAll(unnamed(was, is));
     add(out, "빠진 어노테이션 옵션: ", options);
-    for (Pattern p : List.of(CATCH, THROW)) if (all(p, is).size() < all(p, was).size()) add(out, "빠진 예외 처리: ", gone(all(p, was), all(p, is)));
-    List<String> calls = calls(all(BEAN_CALL, was), all(BEAN_CALL, is), was, is);
+    String full = shared(was, is);
+    for (Pattern p : List.of(CATCH, THROW)) if (all(p, full).size() < all(p, was).size()) add(out, "빠진 예외 처리: ", gone(all(p, was), all(p, full)));
+    List<String> calls = calls(all(BEAN_CALL, was), all(BEAN_CALL, full), was, full);
     calls.removeIf(c -> moved.test(last(c)));
     add(out, "빠진 호출: ", calls);
   }
+
+  private static final Pattern GETTER = Pattern.compile("\\{\\s*+return\\s++(?:this\\s*+\\.\\s*+)?(\\w++)\\s*+;\\s*+\\}\\s*+$");
+  private static final Pattern SETTER = Pattern.compile("\\{\\s*+(?:this\\s*+\\.\\s*+)?(\\w++)\\s*+=\\s*+\\w++\\s*+;\\s*+\\}\\s*+$");
+  private static final Pattern FILLS = Pattern.compile("\\{\\s*+(?:this\\.\\w++\\s*+=\\s*+\\w++\\s*+;\\s*+)*+\\}\\s*+$");
+
+  /** is 에 새로 붙인 롬복 어노테이션이 똑같이 만들어 주는, was 에 직접 쓴 getter · setter · 생성자의 이름들. */
+  private static List<String> made(String was, String is) {
+    List<String> added = gone(annotations(is, false), annotations(was, false));
+    boolean data = added.contains("@Data") || added.contains("@Value");
+    boolean get = data || added.contains("@Getter");
+    boolean set = added.contains("@Data") || added.contains("@Setter");
+    boolean fill = data || added.contains("@RequiredArgsConstructor");
+    boolean fillAll = added.contains("@AllArgsConstructor") || added.contains("@NoArgsConstructor");
+    if (!get && !set && !fill && !fillAll) return List.of();
+    Map<String, String> fields = new HashMap<>();
+    for (String f : all(FIELD, is)) fields.put(names(List.of(f)).get(0), type(f));
+    // 값을 안 준 final 필드만 @RequiredArgsConstructor 가 받는다.
+    Set<String> fixed = new LinkedHashSet<>(all(FINAL, is));
+    List<String> out = new ArrayList<>();
+    List<String> names = AiLinks.methods(was);
+    List<int[]> at = AiLinks.units(was, false);
+    for (int k = 0; k < names.size(); k++) {
+      String n = names.get(k);
+      String code = was.substring(at.get(k)[0], at.get(k)[1]);
+      Matcher g = GETTER.matcher(code);
+      Matcher s = SETTER.matcher(code);
+      if (get && g.find() && n.equals(("boolean".equals(fields.get(g.group(1))) ? "is" : "get") + capital(g.group(1))) && fields.containsKey(g.group(1))) out.add(n);
+      else if (set && s.find() && n.equals("set" + capital(s.group(1))) && fields.containsKey(s.group(1))) out.add(n);
+      else if (Character.isUpperCase(n.charAt(0)) && FILLS.matcher(code).find() && (fillAll || fill && fixed.containsAll(all(FILLED, code)))) out.add(n);
+    }
+    return out;
+  }
+
+  private static final Pattern FINAL = Pattern.compile("\\bfinal\\s++" + TYPE + "\\s++(\\w++)\\s*+;");
+  private static final Pattern FILLED = Pattern.compile("\\bthis\\.(\\w++)\\s*+=");
+
+  private static String capital(String name) { return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1); }
+
+  /** 되풀이하던 코드를 메서드로 묶은 것을 풀어 센다: is 의 뒤에, 더 부르게 된 메서드의 몸을 더 부른 만큼 붙인 글. */
+  private static String shared(String was, String is) {
+    Map<String, Integer> before = called(was);
+    Map<String, Integer> after = called(is);
+    Set<String> had = Set.copyOf(AiLinks.methods(was));
+    List<String> names = AiLinks.methods(is);
+    List<int[]> at = AiLinks.units(is, false);
+    StringBuilder out = new StringBuilder(is);
+    for (int k = 0; k < names.size(); k++) {
+      String n = names.get(k);
+      // 새 메서드는 선언과 처음 부른 것을 뺀다.
+      int more = after.getOrDefault(n, 0) - (had.contains(n) ? before.getOrDefault(n, 0) : 2);
+      if (more > 0) out.append('\n').append(is.substring(at.get(k)[0], at.get(k)[1]).repeat(Math.min(more, MANY)));
+    }
+    return out.toString();
+  }
+
+  private static Map<String, Integer> called(String code) {
+    Map<String, Integer> out = new HashMap<>();
+    for (Matcher m = OWN_CALL.matcher(code); m.find(); ) out.merge(m.group(1) != null ? m.group(1) : m.group(2), 1, Integer::sum);
+    return out;
+  }
+
+  /** 값이 없어도 되던 요청 파라미터가 꼭 있어야 하게 된 것: 「@RequestParam(required) 이름」. */
+  private static List<String> required(String was, String is) {
+    List<String> must = new ArrayList<>(requested(is, false));
+    for (String n : requested(was, false)) must.remove(n);
+    List<String> out = gone(requested(was, true), requested(is, true));
+    out.removeIf(o -> !must.remove(o.substring(o.lastIndexOf(' ') + 1)));
+    return out;
+  }
+
+  private static final Pattern NAMED_PARAM = Pattern.compile("@Param\\s*+\\([^()]*+\\)\\s*+(?:final\\s++)?" + TYPE + "\\s++(\\w++)");
+
+  /** 파라미터가 둘 이상이고 타입이 그대로인 매퍼 메서드에서 @Param 만 빠진 것 「@Param 이름」. */
+  private static List<String> unnamed(String was, String is) {
+    if (!was.contains("@Param")) return List.of();
+    Map<String, String> now = new HashMap<>();
+    for (Matcher m = ABSTRACT.matcher(is); m.find(); ) now.put(m.group(1) + AnswerWhole.typed(m.group(2)), m.group(2));
+    List<String> out = new ArrayList<>();
+    for (Matcher m = ABSTRACT.matcher(was); m.find(); ) {
+      String types = AnswerWhole.typed(m.group(2));
+      String params = now.get(m.group(1) + types);
+      if (params == null || !types.contains(",")) continue;
+      List<String> named = all(NAMED_PARAM, params);
+      for (String n : all(NAMED_PARAM, m.group(2))) if (!named.contains(n) && uses(params, n)) out.add("@Param " + n);
+    }
+    return out;
+  }
+
+  /** optional 이면 값이 없어도 되는 요청 파라미터 「@RequestParam(옵션) 이름」, 아니면 꼭 있어야 하는 것의 이름. */
+  private static List<String> requested(String code, boolean optional) {
+    List<String> out = new ArrayList<>();
+    for (Matcher m = REQUESTED.matcher(code); m.find(); ) {
+      Matcher o = OPTIONAL.matcher(m.group(2) == null ? "" : m.group(2));
+      if (o.find()) {
+        if (optional) out.add(m.group(1) + "(" + (o.group(1) != null ? o.group(1) : o.group(2)) + ") " + m.group(4));
+      }
+      else if (!optional && !m.group(3).startsWith("Optional")) out.add(m.group(4));
+    }
+    return out;
+  }
+
+  /** 몸이 없는 메서드 name 들의 파라미터 타입. */
+  private static List<String> signatures(String code, String name) {
+    List<String> out = new ArrayList<>();
+    for (Matcher m = ABSTRACT.matcher(code); m.find(); ) if (names(List.of(m.group(1))).contains(name)) out.add(AnswerWhole.typed(m.group(2)));
+    return out;
+  }
+
+  private static String verb(String name) { return name.replaceFirst("(?<=[a-z])[^a-z].*+", ""); }
+
+  /** 낱말 name 이 대소문자까지 같게 나오는가. */
+  private static boolean uses(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
 
   private static long family(Pattern family, List<String> names) { return names.stream().filter(n -> family.matcher(n).matches()).count(); }
 
@@ -197,8 +346,8 @@ public final class AnswerLoss {
     return out;
   }
 
-  /** 「타입 이름」 들에서 이름이 없어진 것. 같은 자리의 같은 타입으로 낱말 하나가 같은 새 이름이 있거나 같은 매퍼 · 서비스 타입의 새 이름이 있으면 이름만 바꾼 것이다. */
-  private static List<String> members(List<String> was, List<String> is, List<String> more) {
+  /** 「타입 이름」 들에서 이름이 없어진 것. 같은 자리의 같은 타입으로 renamed 인 새 이름이 있거나 같은 매퍼 · 서비스 타입의 새 이름이 있으면 이름만 바꾼 것이다. */
+  private static List<String> members(List<String> was, List<String> is, List<String> more, BiPredicate<String, String> renamed) {
     List<String> had = names(was);
     List<String> now = names(is);
     List<String> lost = gone(had, now);
@@ -217,7 +366,7 @@ public final class AnswerLoss {
     List<String> out = new ArrayList<>();
     for (int k = 0; k < had.size(); k++) {
       String name = had.get(k);
-      if (lost.remove(name) && !beans.contains(type(was.get(k))) && fresh.getOrDefault(ahead(had, k, after) + " " + kind(was.get(k)), List.of()).stream().noneMatch(n -> related(name, n))) out.add(name);
+      if (lost.remove(name) && !beans.contains(type(was.get(k))) && fresh.getOrDefault(ahead(had, k, after) + " " + kind(was.get(k)), List.of()).stream().noneMatch(n -> renamed.test(name, n))) out.add(name);
     }
     return out;
   }
@@ -358,7 +507,7 @@ public final class AnswerLoss {
   }
 
   private static List<FrontCheck.Unit> units(String name, String text) {
-    List<FrontCheck.Unit> out = new ArrayList<>(FrontCheck.units(name, text));
+    List<FrontCheck.Unit> out = new ArrayList<>(AnswerFront.units(name, text));
     for (FrontCheck.Unit u : FrontCheck.locals(name, text)) if (u.head().equals(FrontCheck.FUNCTION)) out.add(u);
     return out;
   }
@@ -516,7 +665,7 @@ public final class AnswerLoss {
   }
 
   /** 두 매퍼에 다 있고 글이 달라진 문장 · sql 조각마다 빠지거나 달라진 것. 한 줄에 한 가지. */
-  private static List<String> queries(String before, String after) {
+  private static List<String> queries(String before, String after, String said) {
     List<String> out = new ArrayList<>();
     Map<String, MapperDoc.Node> now = AnswerMerge.parts(MapperDoc.parse(after));
     Map<String, MapperDoc.Node> had = AnswerMerge.parts(MapperDoc.parse(before));
@@ -534,11 +683,11 @@ public final class AnswerLoss {
         continue;
       }
       String is = after.substring(a.start, a.end);
-      if (!was.equals(is)) out.addAll(of(b.attr("id"), was, is, before, after));
+      if (!was.equals(is)) out.addAll(of(b.attr("id"), was, is, before, after, said));
     }
     // 쿼리 위에 적은 주석은 쿼리 밖에 있다.
     List<String> notes = gone(comments(COMMENT, between(before, had)), comments(COMMENT, between(after, now)), () -> comments(COMMENT, before), () -> comments(COMMENT, after));
-    if (!notes.isEmpty()) add(out, "빠진 주석: ", reworded(notes, comments(COMMENT, before), comments(COMMENT, after)));
+    if (!notes.isEmpty()) add(out, "빠진 주석: ", reworded(notes, comments(COMMENT, before), comments(COMMENT, after), after, said));
     return out;
   }
 
@@ -556,8 +705,8 @@ public final class AnswerLoss {
     return b.append(mapper.substring(at)).toString();
   }
 
-  /** 문장 하나. beforeAll · afterAll 은 그 문장이 든 글 전체로, 다른 조각으로 옮긴 것은 빠진 것으로 보지 않는다. */
-  static List<String> of(@Nullable String id, String before, String after, String beforeAll, String afterAll) {
+  /** 문장 하나. beforeAll · afterAll 은 그 문장이 든 글 전체로, 다른 조각으로 옮긴 것은 빠진 것으로 보지 않는다. said 는 질문과 답에서 코드를 뺀 말. */
+  static List<String> of(@Nullable String id, String before, String after, String beforeAll, String afterAll, String said) {
     List<String> out = new ArrayList<>();
     String head = id == null || id.isEmpty() ? "" : id + " ";
     int error = errorLine(after);
@@ -566,7 +715,7 @@ public final class AnswerLoss {
     String had = spread(before, after, beforeAll, beforeAll);
     // 조건을 원래 있던 조각으로 옮긴 것은 빠진 것이 아니다.
     String now = spread(after, before, afterAll, beforeAll);
-    add(out, head + "빠지거나 바뀐 태그 · 조건: ", tested(gone(tags(before), tags(after), () -> tags(beforeAll), () -> tags(afterAll)), tags(before), tags(after), before, after, beforeAll));
+    add(out, head + "빠지거나 바뀐 태그 · 조건: ", tested(gone(tags(before), tags(after), () -> tags(beforeAll), () -> tags(afterAll)), tags(before), tags(after), before, after, beforeAll, said));
     Scan w = scan(sql(had));
     Scan i = scan(sql(now));
     // 별칭이 인라인 뷰를 가리키게 됐으면 조건은 뷰 안에 다른 별칭으로 있다.
@@ -602,12 +751,15 @@ public final class AnswerLoss {
     add(out, head + "빠진 파라미터: ", params);
     List<String> changed = new ArrayList<>();
     Map<String, String> aliases = aliases(w.text, i.text);
+    Set<String> renamed = new LinkedHashSet<>();
     was.forEach((key, all) -> {
       List<String> left = is.get(key);
       String name = named(all.get(0));
       if (pagers.contains(name)) return;
       if (left == null) {
-        lost.add(name);
+        // 내보내는 이름만, 말한 대로 바꾼 것이다.
+        if (is.entrySet().stream().anyMatch(n -> !was.containsKey(n.getKey()) && n.getValue().stream().anyMatch(v -> plain(value(v)).equals(plain(value(all.get(0))))) && said(said, n.getKey()))) renamed.add(key);
+        else lost.add(name);
         return;
       }
       List<String> rest = new ArrayList<>(left);
@@ -617,19 +769,23 @@ public final class AnswerLoss {
         changed.add(name + " (" + cut(one) + " → " + cut(rest.isEmpty() ? left.get(0) : rest.get(0)) + ")");
       }
     });
+    String sorted = String.join(", ", w.orders);
     if (id != null) for (String n : AiNames.dropped(wrap(id, had), wrap(id, now))) {
       if (lost.size() >= MANY) break;
       String name = n.substring(n.indexOf(':') + 1).strip();
       // 함수는 칼럼이 아니다. 「칼럼(+)」 은 칼럼이다.
-      if (Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(name) + "\\s*\\((?!\\s*\\+)").matcher(before).find() || pagers.contains(name.toUpperCase(Locale.ROOT))) continue;
+      if (Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(name) + "\\s*\\((?!\\s*\\+)").matcher(before).find() || pagers.contains(name.toUpperCase(Locale.ROOT)) || renamed.contains(name.toUpperCase(Locale.ROOT).replace("_", ""))) continue;
+      // 정렬에만 쓰던 칼럼은 ORDER BY 로 본다.
+      if (count(sorted, name) > 0 && count(sorted, name) >= count(had, name)) continue;
       if (conditions.stream().anyMatch(c -> count(c, name) > 0) || !moved.isEmpty() && count(called.toString(), name) >= count(had, name)) continue;
       if (!afterAll.contains(name) || !beforeAll.contains(name) || count(afterAll, name) < count(beforeAll, name)) if (lost.stream().noneMatch(name::equalsIgnoreCase)) lost.add(name);
     }
     add(out, head + "빠진 칼럼 · 테이블: ", List.copyOf(lost));
     add(out, head + "빠진 외부 조인: ", inner(w, i));
-    if (i.orders.isEmpty() && ORDER.matcher(now).results().count() < ORDER.matcher(had).results().count() && all(UNKNOWN, had).containsAll(all(UNKNOWN, now))) add(out, head + "빠진 ORDER BY: ", w.orders);
+    long ordered = ORDER.matcher(had).results().count() - ORDER.matcher(now).results().count();
+    if (all(UNKNOWN, had).containsAll(all(UNKNOWN, now))) add(out, head + "빠진 ORDER BY: ", i.orders.isEmpty() && ordered > 0 ? w.orders : ordered == 0 && w.orders.size() == i.orders.size() && !SORTED.matcher(said).find() ? unsorted(w.orders, i.orders) : List.of());
     add(out, head + "식이 달라진 칼럼: ", changed);
-    List<String> notes = reworded(gone(comments(COMMENT, before), comments(COMMENT, after), () -> comments(COMMENT, beforeAll), () -> comments(COMMENT, afterAll)), comments(COMMENT, before), comments(COMMENT, after));
+    List<String> notes = reworded(gone(comments(COMMENT, before), comments(COMMENT, after), () -> comments(COMMENT, beforeAll), () -> comments(COMMENT, afterAll)), comments(COMMENT, before), comments(COMMENT, after), afterAll, said);
     // 별칭을 바꾸면 힌트의 별칭도 바뀐다.
     if (!aliases.isEmpty()) notes.removeIf(s -> s.startsWith("+") && comments(COMMENT, after).stream().anyMatch(n -> tokens(n).equals(tokens(s).stream().map(t -> aliases.getOrDefault(t, t)).toList())));
     add(out, head + "빠진 주석: ", notes);
@@ -653,6 +809,8 @@ public final class AnswerLoss {
   private static final Pattern OPERATOR = Pattern.compile("(?i)[=<>]|\\b(?:LIKE|IN|IS|BETWEEN)\\b");
   private static final Pattern NEW_PAGE = Pattern.compile("(?i)\\b(?:ROW_NUMBER|OFFSET|FETCH|LIMIT)\\b");
   private static final Pattern ORDER = Pattern.compile("(?i)\\bORDER\\s+(?:SIBLINGS\\s+)?BY\\b");
+  /** 정렬을 말한 것. */
+  private static final Pattern SORTED = Pattern.compile("정렬|순으로|순서|(?!단)[가-힣]순(?![가-힣])|(?i:order\\s*+by|sort)");
   private static final Pattern FUNCTION = Pattern.compile("[\\w$#.]+\\s*+\\(");
   private static final Pattern PAGER = Pattern.compile("(?i)(?:\\bROWNUM|\\bROW_NUMBER\\s*+\\(\\s*+\\)\\s*+OVER\\s*+\\([^()]*+\\))\\s++(?:AS\\s++)?([A-Za-z]\\w*+)");
   private static final Pattern OUTER = Pattern.compile("(?i)\\b(?:LEFT|FULL)\\s++(?:OUTER\\s++)?JOIN\\s++([\\w$#.]++|\\()");
@@ -914,6 +1072,25 @@ public final class AnswerLoss {
     return out;
   }
 
+  /** 정렬에서 빠지기만 한 항목. 새 항목이 있으면 정렬을 바꾼 것이다. */
+  private static List<String> unsorted(List<String> was, List<String> is) {
+    Map<String, String> left = sorts(was);
+    Set<String> now = sorts(is).keySet();
+    if (!left.keySet().containsAll(now)) return List.of();
+    left.keySet().removeAll(now);
+    return List.copyOf(left.values());
+  }
+
+  /** 별칭 · ASC 를 뺀 정렬 항목 → 적은 글. */
+  private static Map<String, String> sorts(List<String> orders) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (String o : orders) for (String one : SqlParts.splitCommas(o)) out.put(plain(one.replaceAll("(?<![\\w$])\\w++\\.|(?i)\\sASC\\b", "")), one.strip());
+    return out;
+  }
+
+  /** 밑줄과 대소문자를 빼고 견준 이름 key 가 said 에 나오는가. */
+  private static boolean said(String said, String key) { return Pattern.compile("(?i)(?<![\\w$])" + key.chars().mapToObj(c -> Pattern.quote(String.valueOf((char)c))).collect(Collectors.joining("_?")) + "(?![\\w$])").matcher(said).find(); }
+
   private static List<String> upper(List<String> names) { return new ArrayList<>(names.stream().map(n -> n.toUpperCase(Locale.ROOT)).toList()); }
 
   /** 같은 테이블의 별칭만 바뀐 것: 앞 별칭 → 뒤 별칭(대문자). */
@@ -1032,13 +1209,16 @@ public final class AnswerLoss {
   /** int · java.lang.Long 처럼 서로 바꿔도 잃는 것이 없는 결과 타입. */
   private static final Pattern NUMBER_TYPE = Pattern.compile("resultType=\"(?i:(?:java\\.lang\\.)?_?(?:int|integer|long|short|double|float|decimal|bigdecimal))\"");
 
-  /** 빠진 태그 gone 에서 뺄 것: 같은 이름들을 보는 새 조건으로 고친 것, 다른 숫자 타입, 없어도 되는 parameterType, where 와 같은 일을 하는 것으로 바꾼 것, 조각의 글을 다 풀어 쓴 include. */
-  private static List<String> tested(List<String> gone, List<String> was, List<String> is, String before, String after, String beforeAll) {
+  /** 빠진 태그 gone 에서 뺄 것: 같은 이름들을 보는 새 조건으로 고친 것, 다른 숫자 타입, 없어도 되는 parameterType, where 와 같은 일을 하는 것으로 바꾼 것, 말한 대로 바꾼 결과 타입, if 로 풀어 쓴 choose, 조각의 글을 다 풀어 쓴 include. */
+  private static List<String> tested(List<String> gone, List<String> was, List<String> is, String before, String after, String beforeAll, String said) {
     if (gone.isEmpty()) return gone;
+    boolean unfolded = gone.contains("<choose>");
     List<String> fresh = new ArrayList<>(is);
     fresh.removeIf(t -> !t.contains(" test=") || was.contains(t));
     gone.removeIf(t -> {
-      if (t.startsWith("parameterType=")) return true;
+      // 그 안의 조건은 저마다 견준다.
+      if (t.startsWith("parameterType=") || t.equals("<choose>") || unfolded && t.equals("<otherwise>")) return true;
+      if (t.startsWith("result") && is.stream().anyMatch(n -> n.startsWith("result") && !was.contains(n) && said(said, last(n.replaceAll("^\\w+=\"|\"$", ""))))) return true;
       if (NUMBER_TYPE.matcher(t).matches()) return is.stream().anyMatch(n -> NUMBER_TYPE.matcher(n).matches());
       if (t.equals("<where>")) return is.stream().anyMatch(n -> n.startsWith("<trim") && n.contains("WHERE")) || after.matches("(?is).*\\bWHERE\\s+1\\s*=\\s*1\\b.*");
       if (t.startsWith("<trim") && t.contains("WHERE")) return is.contains("<where>");
@@ -1047,8 +1227,14 @@ public final class AnswerLoss {
         return text != null && Set.copyOf(tokens(after)).containsAll(tokens(text));
       }
       if (!t.contains(" test=")) return false;
+      Set<String> old = names(TEST_NAME, t);
       for (String n : fresh) {
-        if (!names(TEST_NAME, n).containsAll(names(TEST_NAME, t)) || CLAUSE.split(n).length < CLAUSE.split(t).length && !n.contains("@")) continue;
+        Set<String> now = names(TEST_NAME, n);
+        // 문자열이던 것을 날짜 · 숫자 타입으로 바꾸면 != '' 를 빼야 한다.
+        boolean typed = NOT_TEXT.matcher(said).find() && plain(n).equals(plain(NOT_BLANK.matcher(t).replaceAll("")));
+        // 값 하나를 받던 조건이 여러 값을 받게 됐다: statCd → statCds.
+        boolean many = old.size() == 1 && now.size() == 1 && old.stream().allMatch(o -> now.stream().allMatch(x -> x.startsWith(o) && PLURAL.matcher(x.substring(o.length())).matches()) && !uses(after, o));
+        if (!typed && !many && (!now.containsAll(old) || CLAUSE.split(n).length < CLAUSE.split(t).length && !n.contains("@"))) continue;
         fresh.remove(n);
         return true;
       }
@@ -1056,6 +1242,11 @@ public final class AnswerLoss {
     });
     return gone;
   }
+
+  private static final Pattern NOT_BLANK = Pattern.compile("(?i)\\s++and\\s++[\\w.]++\\s*+!=\\s*+''|(?<=\")[\\w.]++\\s*+!=\\s*+''\\s++and\\s++");
+  /** 문자열이 아닌 타입으로 바꾼다는 말. */
+  private static final Pattern NOT_TEXT = Pattern.compile("(?<![\\w$])(?:LocalDate(?:Time)?|Date|Integer|int|Long|long|BigDecimal|Double|enum|Enum)(?![\\w$])|숫자|타입");
+  private static final Pattern PLURAL = Pattern.compile("e?s|List|Arr(?:ay)?|Set");
 
   /** 조건식이 보는 이름들. */
   private static Set<String> names(Pattern p, String test) {
@@ -1106,10 +1297,40 @@ public final class AnswerLoss {
     return out;
   }
 
-  /** gone 에서 새 주석이 그 말을 담아 더 자세히 쓴 것을 뺀다. */
-  private static List<String> reworded(List<String> gone, List<String> was, List<String> is) {
-    gone.removeIf(s -> is.stream().anyMatch(n -> n.contains(s) && !was.contains(n)));
+  private static final Pattern COMMENT_WORD = Pattern.compile("\\d++|[A-Za-z_$][\\w$]*+|[가-힣]++");
+  /** 주석을 고치라는 말. */
+  private static final Pattern NOTES_TOLD = Pattern.compile("주석[^\\n.]{0,15}?(?:고[치쳐친]|바[꾸꿔꾼]|수정|다듬|정리|다시)");
+  /** 고쳐 쓴 주석으로 보는, 같은 낱말의 수. */
+  private static final int SAME_WORDS = 3;
+
+  /** gone 에서 새 주석이 그 말을 담아 더 자세히 쓰거나 고쳐 쓴 것을 뺀다. now 는 고친 뒤의 글. */
+  private static List<String> reworded(List<String> gone, List<String> was, List<String> is, String now, String said) {
+    if (gone.isEmpty()) return gone;
+    List<String> fresh = new ArrayList<>(is);
+    fresh.removeAll(Set.copyOf(was));
+    if (fresh.size() >= gone.size() && NOTES_TOLD.matcher(said).find()) return List.of();
+    gone.removeIf(s -> fresh.stream().anyMatch(n -> n.contains(s)));
+    if (gone.isEmpty() || gone.size() > MANY) return gone;
+    List<List<String>> words = new ArrayList<>();
+    for (String n : fresh) words.add(COMMENT_WORD.matcher(n).results().map(m -> m.group()).toList());
+    Set<String> left = COMMENT_WORD.matcher(now).results().map(m -> m.group()).collect(Collectors.toSet());
+    gone.removeIf(s -> edited(COMMENT_WORD.matcher(s).results().map(m -> m.group()).toList(), words, left));
     return gone;
+  }
+
+  /** 주석 was 를 고친 것이 fresh 에 있는가: 숫자나 now 에 없는 이름만 다르거나, 낱말의 셋 중 둘이 남았다. */
+  private static boolean edited(List<String> was, List<List<String>> fresh, Set<String> now) {
+    for (List<String> n : fresh) {
+      List<String> left = new ArrayList<>(n);
+      int same = 0;
+      for (String w : was) if (left.remove(w)) same++;
+      if (same >= SAME_WORDS && same * 3 >= was.size() * 2) return true;
+      if (same == 0 || n.size() != was.size()) continue;
+      boolean only = true;
+      for (int k = 0; k < n.size() && only; k++) only = n.get(k).equals(was.get(k)) || Character.isDigit(n.get(k).charAt(0)) && Character.isDigit(was.get(k).charAt(0)) || was.get(k).charAt(0) < 128 && !Character.isDigit(was.get(k).charAt(0)) && !now.contains(was.get(k));
+      if (only) return true;
+    }
+    return false;
   }
 
   /** 조회 칼럼이 내보내는 이름(대문자). */

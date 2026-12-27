@@ -3,14 +3,18 @@ package ei.db.mybatis;
 import com.intellij.ide.highlighter.JavaFileType;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiArrayType;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiClassType;
+import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiFileFactory;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiModifier;
 import com.intellij.psi.PsiParameter;
+import com.intellij.psi.PsiRecordComponent;
 import com.intellij.psi.PsiType;
 import com.intellij.psi.PsiTypeParameter;
 import com.intellij.psi.search.searches.DirectClassInheritorsSearch;
@@ -27,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,7 +48,8 @@ final class MapperLinks {
   static final String NO_SUPER = "인터페이스에 없는데 @Override 한 메서드: ";
 
   private static final Pattern PATH = Pattern.compile("#\\{\\s*([\\w$.]+)");
-  private static final Pattern TEXT = Pattern.compile("'[^']*'|\"[^\"]*\"|@[\\w$.]+@");
+  private static final Pattern DOLLAR = Pattern.compile("\\$\\{\\s*([\\w.]+)\\s*}");
+  private static final Pattern TEXT = Pattern.compile("'[^']*'|\"[^\"]*\"|@[\\w$.]+@\\w+|\\b(?:instanceof|new)\\s+[\\w$.]+");
   private static final Pattern OGNL = Pattern.compile("(?<![\\w$.@#)\\]])[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*(?![\\w$]|\\s*\\()");
   private static final Pattern CALLED = Pattern.compile("(?<![\\w$.@#)\\]])([A-Za-z_$][\\w$.]*)\\.[A-Za-z_$][\\w$]*\\s*\\(");
   private static final Set<String> WORDS = Set.of("and", "or", "not", "null", "true", "false", "eq", "neq", "ne", "gt", "gte", "lt", "lte", "in", "new", "instanceof", "shl", "shr", "ushr", "band", "bor", "xor", "this", "_parameter", "_databaseId");
@@ -58,7 +64,7 @@ final class MapperLinks {
   private static final Pattern NUMBERING = Pattern.compile("(?i)\\bROWNUM\\b|\\bOVER\\s*\\(");
   private static final Pattern HEAD = Pattern.compile("(?i)^\\s*(?:DISTINCT|ALL|UNIQUE)\\s+");
   private static final Pattern WORD = Pattern.compile("(?i)(?<![\\w$#.])(SELECT|FROM)(?![\\w$#])");
-  private static final Pattern NOISE = Pattern.compile("(?s)<!--.*?-->|/\\*.*?\\*/|--[^\\n]*|</?[A-Za-z][^>]*>|<!\\[CDATA\\[|]]>");
+  private static final Pattern NOISE = Pattern.compile("(?s)<!--.*?-->|/\\*.*?\\*/|--[^\\n]*|</?[A-Za-z](?:\"[^\"]*+\"|'[^']*+'|[^>\"']++)*+>|<!\\[CDATA\\[|]]>");
 
   private final Project project;
   private final Map<String, PsiClass> classes = new HashMap<>();
@@ -66,6 +72,9 @@ final class MapperLinks {
   private final Map<String, String> texts;
   /** 자바 파일마다 그 안의 클래스들. */
   private final Map<String, List<PsiClass>> javas = new LinkedHashMap<>();
+  private final Map<PsiClass, Set<String>> properties = new HashMap<>();
+  /** 고치기 전 매퍼들이 ${} 로 쓰던 이름들. MyBatis 설정이 주는 것(${schema})일 수 있다. 고치기 전 매퍼가 없으면 null 이고 ${} 를 보지 않는다. */
+  private @Nullable Set<String> dollars;
   /** 문법 에러가 있어 메서드 · 필드를 다 읽지 못한 자바 글이 있다. */
   private boolean broken;
 
@@ -83,20 +92,79 @@ final class MapperLinks {
     });
   }
 
+  /**
+   * 고친 자바가 전과 달라 다시 볼, 같이 고치지 않은 매퍼 XML 들(→ 그 자바의 경로): 메서드의 이름 · 파라미터가 바뀐 매퍼 인터페이스의 것, DTO 에서 없어진 필드를 쓰는 것.
+   */
+  private static Map<VirtualFile, String> others(Project project, MapperLinks was, MapperLinks now) {
+    Map<VirtualFile, String> out = new LinkedHashMap<>();
+    if (was.broken) return out;
+    Map<String, Pattern> gone = new LinkedHashMap<>();
+    now.javas.forEach((path, own) -> {
+      for (PsiClass c : own) {
+        PsiClass old = was.classes.get(c.getQualifiedName());
+        if (old == null) continue;
+        if (c.isInterface()) {
+          if (!signatures(old).equals(signatures(c))) for (MapperIndex.Entry e : MapperIndex.find(project, c.getQualifiedName())) out.putIfAbsent(e.file(), path);
+          continue;
+        }
+        Set<String> lost = new HashSet<>(was.properties(old));
+        lost.removeAll(now.properties(c));
+        lost.removeIf(p -> !p.matches("\\w+"));
+        if (!lost.isEmpty()) gone.merge(path, Pattern.compile("(?i)\\b(?:" + String.join("|", lost).replaceAll("(?<=[a-z0-9])(?=[A-Z])", "_?") + ")\\b"), (a, b) -> Pattern.compile(a.pattern() + "|" + b.pattern()));
+      }
+    });
+    if (!gone.isEmpty()) for (MapperIndex.Entry e : MapperIndex.all(project)) {
+      ProgressManager.checkCanceled();
+      if (now.docs.containsKey(e.file().getPath()) || out.containsKey(e.file())) continue;
+      String text = MapperFiles.text(e.file());
+      for (Map.Entry<String, Pattern> g : gone.entrySet()) if (g.getValue().matcher(text).find()) out.putIfAbsent(e.file(), g.getKey());
+    }
+    out.keySet().removeIf(f -> now.docs.containsKey(f.getPath()));
+    out.keySet().retainAll(new HashSet<>(MapperFiles.originals(project, out.keySet())));
+    return out;
+  }
+
+  private static Set<String> signatures(PsiClass c) {
+    Set<String> out = new HashSet<>();
+    for (PsiMethod m : c.getMethods()) out.add(m.getName() + AnswerMerge.bare(m.getParameterList().getText()));
+    return out;
+  }
+
   /** before · after 는 고친 파일의 경로 → 글(새 파일은 before 에 없다), written 은 어느 파일의 것인지 모르는 코드(거기 있는 이름은 내지 않는다). 결과는 경로 → 새로 어긋난 것들. */
   static Map<String, List<String>> problems(Project project, Map<String, String> before, Map<String, String> after, String written) {
     MapperLinks links = new MapperLinks(project, after);
     if (links.broken) return Map.of();
+    MapperLinks origin = new MapperLinks(project, before);
+    Map<VirtualFile, String> others = others(project, origin, links);
+    if (!others.isEmpty()) {
+      Map<String, String> first = new LinkedHashMap<>(before);
+      Map<String, String> last = new LinkedHashMap<>(after);
+      for (VirtualFile f : others.keySet()) for (Map<String, String> m : List.of(first, last)) m.put(f.getPath(), MapperFiles.text(f));
+      links = new MapperLinks(project, last);
+      origin = new MapperLinks(project, first);
+    }
+    if (!origin.docs.isEmpty()) links.dollars = new HashSet<>();
+    for (String path : origin.docs.keySet()) for (Matcher m = DOLLAR.matcher(origin.texts.get(path)); m.find(); ) links.dollars.add(m.group(1));
     Map<String, Set<String>> now = links.all();
-    now.values().forEach(found -> found.removeIf(one -> said(written, one)));
+    now.values().forEach(found -> found.removeIf(one -> said(written, one) || signed(written, one)));
     if (now.values().stream().allMatch(Set::isEmpty)) return Map.of();
-    Map<String, Set<String>> was = new MapperLinks(project, before).all();
-    Map<String, List<String>> out = new LinkedHashMap<>();
+    Map<String, Set<String>> was = origin.all();
     now.forEach((path, found) -> {
       Set<String> old = was.getOrDefault(path, Set.of());
       found.removeAll(old);
       // parameterType 에 부모를 적고 자식을 넘기던 쿼리는 무엇을 받는지 모른다.
       found.removeIf(one -> one.startsWith(NO_PARAM) && old.stream().anyMatch(o -> o.startsWith(NO_PARAM) && o.contains(one.substring(one.indexOf(" ["), one.indexOf("] ") + 1))));
+    });
+    // 고치지 않은 매퍼의 것은 고친 자바에 매퍼 이름과 함께 적는다. 한 매퍼(DB 마다 하나씩 있으면 그것들)의 같은 이름은 한 번만.
+    Set<String> seen = new HashSet<>();
+    for (Map.Entry<VirtualFile, String> e : others.entrySet()) {
+      Set<String> to = now.computeIfAbsent(e.getValue(), k -> new LinkedHashSet<>());
+      String space = links.docs.containsKey(e.getKey().getPath()) ? links.docs.get(e.getKey().getPath()).namespace : null;
+      for (String one : now.getOrDefault(e.getKey().getPath(), Set.of())) if (seen.add(space + one.replaceFirst(" \\[.*", ""))) to.add(one.replaceFirst(" \\[", " [" + Matcher.quoteReplacement(e.getKey().getName()) + " "));
+      now.remove(e.getKey().getPath());
+    }
+    Map<String, List<String>> out = new LinkedHashMap<>();
+    now.forEach((path, found) -> {
       Map<String, List<String>> lines = new LinkedHashMap<>();
       for (String one : found) lines.computeIfAbsent(one.substring(0, one.indexOf(": ") + 2), k -> new ArrayList<>()).add(one.substring(one.indexOf(": ") + 2));
       lines.forEach((head, items) -> out.computeIfAbsent(path, k -> new ArrayList<>()).add(head + String.join(", ", items)));
@@ -108,6 +176,13 @@ final class MapperLinks {
   static boolean said(String written, String one) {
     String name = one.substring(one.indexOf(": ") + 2).replaceFirst(" .*", "");
     return !written.isEmpty() && Pattern.compile("(?<![\\w$])" + Pattern.quote(plain(name.substring(name.lastIndexOf('.') + 1))) + "(?![\\w$])").matcher(plain(written)).find();
+  }
+
+  /** written 에 그 쿼리의 인터페이스 메서드가 있어 파라미터가 바뀌는가. */
+  private static boolean signed(String written, String one) {
+    if (!one.startsWith(NO_PARAM)) return false;
+    String id = one.substring(one.indexOf(" [") + 2, one.indexOf("] "));
+    return Pattern.compile("(?<=[\\w>\\]])(?<!\\b(?:return|else))\\s+" + Pattern.quote(id) + "\\s*+\\((?:[^;{}()]|\\([^()]*\\))*+\\)\\s*+(?:throws\\s[^;{}]*)?;").matcher(written).find();
   }
 
   private Map<String, Set<String>> all() {
@@ -149,7 +224,7 @@ final class MapperLinks {
       }
       // 매퍼 XML 도 고쳤으면 거기서 본다.
       if (docs.values().stream().anyMatch(d -> c.getQualifiedName().equals(d.namespace)) || !complete(c, new HashSet<>())) continue;
-      for (String id : ids) if (id != null && methods(c, id).isEmpty()) out.add(NO_METHOD + id + " (" + c.getName() + ")");
+      for (String id : ids) if (id != null && methods(c, id).isEmpty() && !nested(c.getQualifiedName(), id)) out.add(NO_METHOD + id + " (" + c.getName() + ")");
     }
     Matcher m = NAMED.matcher(text);
     while (m.find()) {
@@ -157,6 +232,14 @@ final class MapperLinks {
       if (ids != null && !ids.contains(m.group(2)) && !ids.contains(m.group(2) + "_S")) out.add(NO_STATEMENT + m.group(1) + "." + m.group(2));
     }
     return out;
+  }
+
+  /** resultMap 의 select 로 부르는 쿼리인가. 인터페이스에 메서드가 없어도 된다. */
+  private boolean nested(String namespace, String id) {
+    Pattern p = Pattern.compile("\\sselect\\s*=\\s*[\"'](?:" + Pattern.quote(namespace) + "\\.)?" + Pattern.quote(id) + "[\"']");
+    for (String path : docs.keySet()) if (p.matcher(texts.get(path)).find()) return true;
+    for (MapperIndex.Entry e : MapperIndex.find(project, namespace)) if (!docs.containsKey(e.file().getPath()) && p.matcher(MapperFiles.text(e.file())).find()) return true;
+    return false;
   }
 
   /** 이름이 name 인 메서드들. 상위 타입도 같이 고쳤으면 그것의 메서드까지. */
@@ -171,6 +254,7 @@ final class MapperLinks {
     if (!complete(c, new HashSet<>())) return;
     Set<String> had = new HashSet<>();
     for (PsiClass s : InheritanceUtil.getSuperClasses(c)) for (PsiMethod m : over(s).getAllMethods()) had.add(m.getName());
+    for (PsiRecordComponent r : c.getRecordComponents()) had.add(r.getName());
     String owner = c.getImplementsListTypes().length > 0 ? c.getImplementsListTypes()[0].getClassName() : String.valueOf(c.getName());
     for (PsiMethod m : c.getMethods()) if (LayerNav.annotationNames(m).stream().anyMatch(n -> n.endsWith("Override")) && !had.contains(m.getName())) out.add(NO_SUPER + m.getName() + " (" + owner + ")");
   }
@@ -184,12 +268,12 @@ final class MapperLinks {
       ProgressManager.checkCanceled();
       if (s.attr("id") == null) continue;
       List<PsiMethod> ms = mapper == null ? List.of() : methods(mapper, s.attr("id"));
-      if (mapper != null && ms.isEmpty() && complete(mapper, new HashSet<>())) out.add(NO_METHOD + s.attr("id") + " (" + mapper.getName() + ")");
+      if (mapper != null && ms.isEmpty() && complete(mapper, new HashSet<>()) && !nested(doc.namespace, s.attr("id"))) out.add(NO_METHOD + s.attr("id") + " (" + mapper.getName() + ")");
       Names names = ms.size() > 1 ? null : names(s, ms.isEmpty() ? null : ms.get(0));
       if (names != null) params(text, doc, s, names, out);
       if ("select".equals(s.name)) results(text, doc, s, out);
     }
-    for (MapperDoc.Node n : AnswerMerge.parts(doc).values()) if ("resultMap".equals(n.name)) mapped(n, find(n.attr("type")), out);
+    for (MapperDoc.Node n : AnswerMerge.parts(doc).values()) if ("resultMap".equals(n.name)) mapped(n, n, find(n.attr("type")), out);
     return out;
   }
 
@@ -198,8 +282,8 @@ final class MapperLinks {
 
   // ---------------------------------------------------------------- 파라미터
 
-  /** 문장이 쓸 수 있는 이름 → 그 타입(모르거나 더 볼 것이 없으면 null). owner 는 알릴 때 적을 타입 이름. */
-  private record Names(Map<String, PsiClass> all, String owner) {}
+  /** 문장이 쓸 수 있는 이름 → 그 타입(모르면 null). dto 는 파라미터가 DTO 하나일 때 그것, owner 는 알릴 때 적을 타입 이름. */
+  private record Names(Map<String, PsiType> all, @Nullable PsiClass dto, String owner) {}
 
   private @Nullable Names names(MapperDoc.Node s, @Nullable PsiMethod m) {
     List<PsiParameter> ps = new ArrayList<>();
@@ -213,38 +297,91 @@ final class MapperLinks {
       if (ps.isEmpty()) return null;
     }
     if (ps.size() > 1 || named) {
-      Map<String, PsiClass> out = new HashMap<>();
+      Map<String, PsiType> out = new HashMap<>();
       for (int k = 0; k < ps.size(); k++) {
         String name = StatementParams.paramName(ps.get(k));
         // @Param(상수) 는 이름을 알 수 없다.
         if (name == null && ps.get(k).getText().contains("@Param")) return null;
-        PsiClass c = dto(ps.get(k).getType());
-        out.put(name != null ? name : ps.get(k).getName(), c);
-        out.put("param" + (k + 1), c);
-        out.put("arg" + k, c);
+        PsiType t = ps.get(k).getType();
+        out.put(name != null ? name : ps.get(k).getName(), t);
+        out.put("param" + (k + 1), t);
+        out.put("arg" + k, t);
       }
-      return new Names(out, m.getContainingClass().getName());
+      return new Names(out, null, m.getContainingClass().getName());
     }
     if (ps.size() == 1) {
       PsiType t = ps.get(0).getType();
       if (t instanceof PsiArrayType || InheritanceUtil.isInheritor(t, "java.util.Collection")) {
-        Map<String, PsiClass> out = new HashMap<>();
-        for (String n : List.of("collection", "list", "array", "arg0", "param1", String.valueOf(ps.get(0).getName()))) out.put(n, null);
-        return new Names(out, m.getContainingClass().getName());
+        Map<String, PsiType> out = new HashMap<>();
+        for (String n : List.of("collection", "list", "array", "arg0", "param1", String.valueOf(ps.get(0).getName()))) out.put(n, t);
+        return new Names(out, null, m.getContainingClass().getName());
       }
       return names(dto(t));
     }
     return names(find(MapperParams.checkedType(s)));
   }
 
-  /** 자식 클래스가 있으면 자식을 넘겨 자식의 필드도 쓸 수 있어 모르는 것으로 본다. */
   private @Nullable Names names(@Nullable PsiClass c) {
-    PsiClass real = c == null ? null : LayerCode.findClass(project, c.getQualifiedName());
-    if (c == null || real != null && DirectClassInheritorsSearch.search(real).findFirst() != null) return null;
-    for (PsiClass n : classes.values()) for (PsiClassType t : n.getExtendsListTypes()) if (t.getClassName().equals(c.getName())) return null;
-    Map<String, PsiClass> out = new HashMap<>();
+    if (c == null || extended(c)) return null;
+    Map<String, PsiType> out = new HashMap<>();
     for (String p : properties(c)) out.put(p, null);
-    return new Names(out, c.getName());
+    return new Names(out, c, c.getName());
+  }
+
+  /** 자식 클래스가 있으면 자식을 넘겨 자식의 필드도 쓸 수 있어 모르는 것으로 본다. */
+  private boolean extended(PsiClass c) {
+    PsiClass real = LayerCode.findClass(project, c.getQualifiedName());
+    if (real != null && DirectClassInheritorsSearch.search(real).findFirst() != null) return true;
+    for (PsiClass n : classes.values()) for (PsiClassType t : n.getExtendsListTypes()) if (t.getClassName().equals(c.getName())) return true;
+    return false;
+  }
+
+  /** c 의 필드 · getter 의 타입. 모르면 null. */
+  private @Nullable PsiType type(PsiClass c, String property) {
+    List<PsiClass> all = new ArrayList<>(List.of(c));
+    for (PsiClass s : InheritanceUtil.getSuperClasses(c)) all.add(over(s));
+    for (PsiClass one : all) {
+      PsiField f = one.findFieldByName(property, false);
+      if (f != null) return f.getType();
+      for (PsiMethod m : one.findMethodsByName("get" + StringUtil.capitalize(property), false)) if (m.getParameterList().isEmpty()) return m.getReturnType();
+    }
+    return null;
+  }
+
+  /** 배열 · 컬렉션에 든 것의 타입. */
+  private static @Nullable PsiType item(@Nullable PsiType t) {
+    if (t instanceof PsiArrayType a) return a.getComponentType();
+    return t instanceof PsiClassType c && c.getParameterCount() == 1 && InheritanceUtil.isInheritor(t, "java.util.Collection") ? c.getParameters()[0] : null;
+  }
+
+  /** 점으로 이어 적은 이름을 끝까지 따라간 타입. 모르면 null. wrong 이면 없는 이름을 out 에 적는다. items 는 foreach 의 item 들. */
+  private @Nullable PsiType follow(String path, MapperDoc.Node s, Names names, Map<String, PsiType> items, @Nullable Set<String> out) {
+    String[] at = path.split("\\.");
+    if (at.length == 0) return null;
+    PsiType t = items.containsKey(at[0]) ? items.get(at[0]) : names.dto != null ? type(names.dto, at[0]) : names.all.get(at[0]);
+    for (int k = 1; k < at.length; k++) {
+      PsiClass c = t == null ? null : dto(t);
+      if (c == null || extended(c)) return null;
+      if (!properties(c).contains(at[k])) {
+        if (out != null) out.add(line(NO_PARAM, path, s, c.getName()));
+        return null;
+      }
+      t = type(c, at[k]);
+    }
+    return t;
+  }
+
+  /** foreach 의 item → 그 타입. 한 문장에서 같은 이름을 다른 것에 쓰면 모르는 것이다. */
+  private void items(MapperDoc.Node n, MapperDoc.Node s, Names names, Map<String, PsiType> items) {
+    for (MapperDoc.Node c : n.children) {
+      if (c.name == null) continue;
+      if (c.name.equals("foreach") && c.attr("item") != null) {
+        PsiType t = c.attr("collection") == null ? null : item(follow(c.attr("collection").strip(), s, names, items, null));
+        String name = c.attr("item").strip();
+        items.put(name, items.containsKey(name) && !Objects.equals(t, items.get(name)) ? null : t);
+      }
+      items(c, s, names, items);
+    }
   }
 
   private void params(String text, MapperDoc doc, MapperDoc.Node s, Names names, Set<String> out) {
@@ -253,24 +390,37 @@ final class MapperLinks {
     List<MapperDoc.Node> parts = new ArrayList<>(List.of(s));
     for (int k = 0; k < parts.size(); k++) {
       locals.addAll(MapperParams.localNames(parts.get(k)));
-      for (MapperParams.Ref r : MapperParams.refs(text, parts.get(k))) {
-        Matcher m = PATH.matcher(text).region(text.lastIndexOf("#{", r.start()), text.length());
-        if (m.lookingAt()) used.add(m.group(1));
-      }
-      walk(doc, parts.get(k), parts, used);
+      walk(text, doc, parts.get(k), parts, used, locals);
     }
+    List<MapperDoc.Node> keys = new ArrayList<>(List.of(s));
+    for (MapperDoc.Node c : s.children) if ("selectKey".equals(c.name)) keys.add(c);
+    for (MapperDoc.Node k : keys) {
+      if (k.attr("keyProperty") == null) continue;
+      // 파라미터가 DTO 하나가 아니면 MyBatis 가 그 이름을 새로 만든다.
+      for (String p : k.attr("keyProperty").split(",")) if (names.dto != null) used.add(p.strip());
+      else locals.add(p.strip());
+    }
+    Map<String, PsiType> items = new HashMap<>();
+    for (MapperDoc.Node p : parts) items(p, s, names, items);
+    Set<String> binds = new HashSet<>(locals);
+    binds.removeAll(items.keySet());
     for (String path : used) {
       String[] at = path.split("\\.");
-      if (at.length == 0 || at[0].isEmpty() || locals.contains(at[0]) || WORDS.contains(at[0]) || Character.isDigit(at[0].charAt(0))) continue;
-      if (!names.all.containsKey(at[0])) out.add(line(NO_PARAM, path, s, names.owner));
-      else if (at.length > 1 && names.all.get(at[0]) != null && !properties(names.all.get(at[0])).contains(at[1])) out.add(line(NO_PARAM, path, s, names.all.get(at[0]).getName()));
+      if (at.length == 0 || at[0].isEmpty() || binds.contains(at[0]) || WORDS.contains(at[0]) || Character.isDigit(at[0].charAt(0))) continue;
+      if (items.containsKey(at[0]) || names.all.containsKey(at[0])) follow(path, s, names, items, out);
+      else out.add(line(NO_PARAM, path, s, names.owner));
     }
   }
 
-  /** test · collection · bind 의 이름들. include 한 조각은 parts 에 더한다. */
-  private static void walk(MapperDoc doc, MapperDoc.Node n, List<MapperDoc.Node> parts, Set<String> used) {
+  /** #{} · ${} · test · collection · bind 의 이름들. include 한 조각은 parts 에, include 가 주는 이름은 locals 에 더한다. */
+  private void walk(String text, MapperDoc doc, MapperDoc.Node n, List<MapperDoc.Node> parts, Set<String> used, Set<String> locals) {
     for (MapperDoc.Node c : n.children) {
-      if (c.name == null) continue;
+      if (c.name == null) {
+        for (Matcher m = PATH.matcher(text).region(c.start, Math.min(c.end, text.length())); m.find(); ) used.add(m.group(1));
+        if (dollars != null) for (Matcher m = DOLLAR.matcher(text).region(c.start, Math.min(c.end, text.length())); m.find(); ) if (!dollars.contains(m.group(1))) used.add(m.group(1));
+        continue;
+      }
+      if (c.name.equals("property") && c.attr("name") != null) locals.add(c.attr("name").strip());
       if (c.name.equals("include")) for (MapperDoc.Node p : AnswerMerge.parts(doc).values()) if (p.name.equals("sql") && p.attr("id").equals(c.attr("refid")) && !parts.contains(p)) parts.add(p);
       String code = c.name.equals("foreach") ? c.attr("collection") : c.name.equals("bind") ? c.attr("value") : c.attr("test");
       if (code != null) {
@@ -280,7 +430,7 @@ final class MapperLinks {
         m = CALLED.matcher(code);
         while (m.find()) used.add(m.group(1));
       }
-      walk(doc, c, parts, used);
+      walk(text, doc, c, parts, used, locals);
     }
   }
 
@@ -309,7 +459,7 @@ final class MapperLinks {
     if (!seen.add(n)) return true;
     for (MapperDoc.Node c : n.children) {
       if (c.name == null) continue;
-      if (c.attr("select") != null || c.attr("columnPrefix") != null || c.name.equals("discriminator")) return false;
+      if (c.attr("select") != null || c.attr("columnPrefix") != null || "true".equals(c.attr("autoMapping")) || c.name.equals("discriminator")) return false;
       if (c.attr("column") != null) out.add(plain(c.attr("column")));
       MapperDoc.Node to = c.attr("resultMap") == null ? null : AnswerMerge.parts(doc).get("resultMap#" + c.attr("resultMap") + "#null");
       if (to == null && c.attr("resultMap") != null || to != null && !columns(doc, to, out, seen) || !columns(doc, c, out, seen)) return false;
@@ -317,13 +467,17 @@ final class MapperLinks {
     return true;
   }
 
-  private void mapped(MapperDoc.Node n, @Nullable PsiClass c, Set<String> out) {
+  private void mapped(MapperDoc.Node map, MapperDoc.Node n, @Nullable PsiClass c, Set<String> out) {
     Set<String> props = c == null ? Set.of() : properties(c);
     for (MapperDoc.Node r : n.children) {
       if (r.name == null || r.name.equals("constructor") || r.name.equals("discriminator")) continue;
       String p = r.attr("property");
-      if (c != null && p != null && !props.contains(p.replaceFirst("[.\\[].*", "").strip())) out.add(line(NO_RESULT, p, n, c.getName()));
-      if (r.name.equals("association") || r.name.equals("collection")) mapped(r, find(r.attr("ofType") != null ? r.attr("ofType") : r.attr("javaType")), out);
+      if (c != null && p != null && !props.contains(p.replaceFirst("[.\\[].*", "").strip())) out.add(line(NO_RESULT, p, map, c.getName()));
+      boolean many = r.name.equals("collection");
+      if (!many && !r.name.equals("association")) continue;
+      String type = many ? r.attr("ofType") : r.attr("javaType");
+      PsiType of = type != null || c == null || p == null ? null : many ? item(type(c, p)) : type(c, p);
+      mapped(map, r, type != null ? find(type) : of == null ? null : dto(of), out);
     }
   }
 
@@ -339,7 +493,8 @@ final class MapperLinks {
       int start = word(masked, depth, "SELECT", from, level);
       if (start < 0) return out;
       int end = word(masked, depth, "FROM", start, level);
-      if (end < 0) end = masked.length();
+      // FROM 이 include 조각에 있으면 어디까지가 칼럼인지 모른다.
+      if (end < 0) return out;
       boolean star = false;
       for (String item : SqlParts.splitCommas(HEAD.matcher(sql.substring(start + 6, end)).replaceFirst(""))) {
         String one = item.strip();
@@ -352,7 +507,7 @@ final class MapperLinks {
         if (!m.matches()) m = ALIASED.matcher(one);
         if (m.matches() && !NOT_ALIAS.contains(m.group(1).toLowerCase(Locale.ROOT))) out.add(m.group(1));
       }
-      int open = Math.min(masked.length(), end + 4);
+      int open = end + 4;
       while (open < masked.length() && Character.isWhitespace(masked.charAt(open))) open++;
       if (!star || open >= masked.length() || masked.charAt(open) != '(') return out;
       from = open;
@@ -372,6 +527,7 @@ final class MapperLinks {
   /** type 의 DTO. Map · 기본형 · 못 읽는 것이면 null. */
   private @Nullable PsiClass find(@Nullable String type) {
     if (type == null || type.isBlank() || MapperParams.isBuiltinType(type)) return null;
+    type = type.strip().replace('$', '.');
     PsiClass c = over(DtoFields.find(project, type));
     if (c != null) return usable(c);
     List<PsiClass> made = new ArrayList<>();
@@ -388,10 +544,13 @@ final class MapperLinks {
   private static @Nullable PsiClass usable(@Nullable PsiClass c) { return c == null || c.isEnum() || c.isInterface() || DtoFields.isMap(c) || !complete(c, new HashSet<>()) ? null : c; }
 
   private Set<String> properties(PsiClass c) {
+    Set<String> known = properties.get(c);
+    if (known != null) return known;
     Set<String> out = new HashSet<>(DtoFields.properties(c));
     // 부모도 같이 고쳤을 수 있다.
     for (PsiClass s : InheritanceUtil.getSuperClasses(c)) if (over(s) != s) out.addAll(DtoFields.properties(over(s)));
     for (PsiMethod m : c.getAllMethods()) if (m.getName().length() > 3 && m.getName().startsWith("set")) out.add(Character.toLowerCase(m.getName().charAt(3)) + m.getName().substring(4));
+    properties.put(c, out);
     return out;
   }
 

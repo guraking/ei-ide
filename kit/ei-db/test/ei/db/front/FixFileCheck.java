@@ -113,6 +113,12 @@ public final class FixFileCheck {
     for (String note : List.of("다른 조건은 서버에서 처리", "id 가 있으면 함께 전달, 나머지는 페이지 조건")) eq(AiEdits.omitted(fold, "function load() {\n  // " + note + "\n  call(form.value, all)\n}"), false);
     String save = "function save(row) {\n  form.value.no = row.no\n  form.value.qty = row.qty\n  form.value.amt = row.amt\n  send(form.value)\n}";
     for (String note : List.of("기존 값 유지", "기존 조건", "나머지 필드", "나머지는 그대로", "값 설정은 그대로", "값 매핑 ...", "이하 생략", "다른 필드", "keep the rest", "same as before")) eq(AiEdits.omitted(save, "function save(row) {\n  // " + note + "\n  form.value.use = row.use\n  send(form.value)\n}"), true);
+    // 줄임표 노릇을 하는 기호. 길게 이은 것은 구분선이다.
+    for (String note : List.of("⋮", ":", "…", "· · ·")) eq(AiEdits.omitted(save, "function save(row) {\n  // " + note + "\n  send(form.value)\n}"), true);
+    eq(AiEdits.omitted(save, "// ::::::::::::::::::::\n" + save), false);
+    // 함수마다 같은 줄로 끝나도, 줄임표 자리에 있던 마지막 함수가 빠지지 않는다.
+    String two = "const a = () => {\n  one()\n  search()\n}\n\nconst b = () => {\n  two()\n  search()\n}\n\nend()\n";
+    eq(AiEdits.omitted(two, "const a = () => {\n  one(1)\n  search()\n}\n\n// 기존 코드 유지\n\nend()\n"), true);
   }
 
   private static String asked(FixFile f) { return FixFile.prompt("이메일", "", "", List.of(f), List.of(), f).user(); }
@@ -160,6 +166,16 @@ public final class FixFileCheck {
     eq(again.contains("`selectList`\n" + list) && again.endsWith("`selectCount`\n" + count), true);
     eq(again.contains("A.X = 2"), false);
     eq(AiEdits.together(list + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), count, List.of(" WHERE A.X = 2\n")).contains("A.NO = 1"), true);
+    // 설명에 다른 영문 낱말이 있거나 파일 이름만 적었어도 같은 곳이다. 앞에서 넣은 다른 쿼리의 묶음은 남는다.
+    for (String say : List.of("`A.xml` 의 `selectCount`: SEARCH 를 원본과 같게 고쳤습니다.", "`A.xml`", "")) {
+      String fixed = AiEdits.together("`A.xml` 의 `selectList`: useYn 조건\n" + list + "`A.xml` 의 `selectCount`: 건수에도 useYn 조건\n" + change(" WHERE A.X = 2", " WHERE A.X = 2\n" + cond), say + "\n" + count, List.of(" WHERE A.X = 2\n"));
+      eq(fixed.contains(list) && !fixed.contains("A.X = 2") && fixed.endsWith(count), true);
+    }
+    // 같은 SEARCH 로 여러 파일을 고쳤으면 다시 쓴 것 하나만 바꾼다.
+    String port = "  int a();";
+    String mapper = "매퍼에\n" + change(port, port + "\n  int b();");
+    String wrong = change("  int x();", port + "\n  int d();");
+    eq(AiEdits.together(mapper + "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + wrong, "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + change("  int y();", "  int y();\n  int d();"), List.of("  int x();\n")).contains(mapper), true);
 
     // 첫 줄이 더 깊은 조각도 뒤의 줄이 밀리지 않는다. 자바 · 매퍼가 아니면 앞의 규칙 그대로다.
     String java = "package a;\n\n/**\n * A\n */\n@X(\"a\")\nclass A {\n  int a;\n}\n";

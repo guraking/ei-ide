@@ -146,6 +146,10 @@ public final class PlanRunCheck {
     eq(PlanRun.methods(text, "public class ItemService {\n    private final ItemMapper mapper;\n" + one + "\n}") != null, true);
     eq(PlanRun.applied("ItemService.java", text, false, "```java\n" + one + "\n```", "").text(), now);
     eq(PlanRun.applied("ItemService.java", text, true, "컨트롤러에서는 이렇게 부른다. ItemController.java\n```java\n" + one + "\n```", "").applied(), 0);
+    // 필드만 적은 코드 블록도 자바 넣기에 맡기고, 다른 파일의 것이나 메서드 안의 문장이면 넣지 않는다.
+    eq(PlanRun.units("ItemDto.java", text, "```java\n    private String regDt;\n```", (a, code) -> a + code.strip()), text + "private String regDt;");
+    eq(PlanRun.units("ItemDto.java", text, "OrderDto.java\n```java\n    private String regDt;\n```", (a, code) -> a + code.strip()), null);
+    eq(PlanRun.units("ItemDto.java", text, "```java\n    String regDt = dto.getRegDt();\n```", (a, code) -> a + code.strip()), null);
   }
 
   /** 여러 가지를 한 줄에 적어도 몇 가지인지 센다. */

@@ -458,6 +458,8 @@ public final class AnswerWholeCheck {
     round4();
     everyday();
     fragments();
+    exact();
+    aimed();
   }
 
   private static final String ORDERS = "<template>\n  <div>\n    <el-input v-model=\"cond.custNm\" />\n    <el-button @click=\"search\">조회</el-button>\n    <el-table :data=\"rows\">\n      <el-table-column prop=\"orderNo\" />\n    </el-table>\n    <order-popup ref=\"popup\" />\n  </div>\n</template>\n\n<script>\nimport { fetchOrders, saveOrder } from '@/api/order'\nimport OrderPopup from './OrderPopup.vue'\n\nexport default {\n  name: 'OrderList',\n  components: { OrderPopup },\n  data() {\n    return {\n      cond: { custNm: '' },\n      rows: []\n    }\n  },\n  methods: {\n    // 조회\n    async search() {\n      const res = await fetchOrders(this.cond)\n      this.rows = res.data\n    },\n    async save(row) {\n      await saveOrder(row)\n      this.$message.success('저장되었습니다.')\n      this.search()\n    }\n  }\n}\n</script>\n";
@@ -937,6 +939,138 @@ public final class AnswerWholeCheck {
     }
   }
 
+  /** 여러 파일을 같이 줬을 때 고친 자리가 글자까지 맞는지, 짚지 않은 파일은 그대로인지. {답, 파일, 옛 글, 새 글, …}, 답만 있으면 다시 묻는다. */
+  private static void exact() {
+    String form = "  const save = async () => {\n    await uploadFile(file);\n    onClose();\n  };\n", input = "      <input type=\"file\" accept=\"image/*\" onChange={(e) => setFile(e.target.files[0])} />\n", button = "      <button onClick={save}>저장</button>\n";
+    String guard = "router.beforeEach((to, from, next) => {\n  const token = localStorage.getItem('token')\n  if (to.meta.auth && !token) next('/login')\n  else next()\n})", load = "      this.user = await getUser()\n";
+    String clicked = "        $('#btnSave').on('click', function () {\n            popup.save(1);\n        });\n", init = "    init: function () {\n        this.bind();\n    },\n";
+    List<AnswerWhole.Source> sources = List.of(
+      front("FileForm.jsx", "import React, { useState } from 'react';\nimport { uploadFile, removeFile } from '../api/file';\nimport Preview from './Preview';\n\nexport default function FileForm({ onClose }) {\n  const [file, setFile] = useState(null);\n\n" + form + "\n  return (\n    <div className=\"popup\">\n" + input + button + "      {/* 닫기 */}\n      <button onClick={onClose}>닫기</button>\n      <button onClick={() => removeFile(file)}>삭제</button>\n      {file && <Preview file={file} />}\n    </div>\n  );\n}\n"),
+      front("file.js", "import axios from 'axios';\n\nexport const uploadFile = file => axios.post('/api/files', file);\nexport const removeFile = file => axios.delete('/api/files/' + file.id);\n"),
+      front("csv.js", "export function toCsv(rows) {\n  return rows.map(r => r.join(',')).join('\\n');\n}\n"),
+      front("router.js", "import { createRouter } from 'vue-router'\nimport routes from './routes'\n\nconst router = createRouter({ routes })\n\n" + guard + "\n\nexport default router\n"),
+      front("user.js", "import { defineStore } from 'pinia'\nimport { getUser } from '@/api/user'\n\nexport const useUserStore = defineStore('user', {\n  state: () => ({\n    user: null\n  }),\n  getters: {\n    isLogin: state => !!state.user\n  },\n  actions: {\n    async load() {\n" + load + "    }\n  }\n})\n"),
+      front("form.css", ".popup {\n  width: 400px;\n}\n\n.popup button {\n  color: #333;\n}\n"),
+      front("popup.js", "var popup = {\n    url: '/popup/save.do',\n    isOpen: false,\n\n" + init + "\n    bind: function () {\n" + clicked + "    },\n\n    save: function (id) {\n        $.post(this.url, { id: id });\n    }\n};\n"));
+    String history = "`file.js` 에 추가합니다.\n" + js("export const listFiles = id => axios.get('/api/files/' + id);") + "\n";
+    String removed = "\nexport const removeFile = file => axios.delete('/api/files/' + file.id);\n", listed = removed.substring(1) + "\nexport const listFiles = id => axios.get('/api/files/' + id);\n";
+    for (String[] c : new String[][]{
+      // 새 함수를 쓰는 보기는 있던 함수를 덮지 않는다. 있던 줄을 남겼으면 고친 것이다.
+      {history + "사용 예시\n" + js("const save = async () => {\n  const res = await listFiles(1);\n  console.log(res.data);\n};"), "file.js", removed.substring(1), listed},
+      {history + "저장한 뒤 다시 읽습니다.\n" + js("const save = async () => {\n  await uploadFile(file);\n  await listFiles(file.id);\n  onClose();\n};"), "file.js", removed.substring(1), listed, "FileForm.jsx", "uploadFile(file);\n", "uploadFile(file);\n    await listFiles(file.id);\n"},
+      // 줄을 뺀 수정 후 코드.
+      {"삭제 버튼을 지웁니다.\n\n수정 전\n```jsx\n<button onClick={onClose}>닫기</button>\n<button onClick={() => removeFile(file)}>삭제</button>\n```\n\n수정 후\n```jsx\n<button onClick={onClose}>닫기</button>\n```", "FileForm.jsx", "      <button onClick={() => removeFile(file)}>삭제</button>\n", ""},
+      {"수정 전\n```jsx\n<button onClick={onCancel}>취소</button>\n<button onClick={onClose}>닫기</button>\n```\n\n수정 후\n```jsx\n<button onClick={onClose}>닫기</button>\n```"},
+      // 짚은 파일에서 쓴다고만 한 코드로 있던 줄을 다 지우지 않는다. 고친다고 했으면 바꾼다.
+      {"`popup.js` 에서 다음과 같이 호출합니다.\n" + js("init: function () {\n    this.save(1);\n},")},
+      {"`popup.js` 의 `init` 을 다음과 같이 호출하도록 수정합니다.\n" + js("init: function () {\n    this.save(1);\n},"), "popup.js", "        this.bind();\n", "        this.save(1);\n"},
+      // 필드와 함수를 같이 쓴 객체.
+      {"플래그를 넣습니다.\n" + js("var popup = {\n    url: '/popup/save.do',\n    isOpen: false,\n    isBusy: false,\n\n    init: function () {\n        this.bind();\n        this.isBusy = false;\n    },\n    // 기존 코드\n};"), "popup.js", "    isOpen: false,\n", "    isOpen: false,\n\n    isBusy: false,\n", "popup.js", "        this.bind();\n", "        this.bind();\n        this.isBusy = false;\n"},
+      // 스타일 파일. 받지 않은 파일이라고 했으면 묻는다.
+      {"`form.css` 를 고칩니다.\n\n```css\n.popup {\n  width: 600px;\n}\n```", "form.css", "400px", "600px"},
+      {"`App.css` 에 추가합니다.\n\n```css\n.box {\n  color: red;\n}\n```"},
+      {"`FileForm.jsx`\n" + js("const save = async () => {\n  if (!file) return;\n  await uploadFile(file);\n  onClose();\n};") + "\n스타일도 고칩니다.\n\n```css\n.popup button {\n  color: #333;\n  float: right;\n}\n```", "FileForm.jsx", "    await uploadFile", "    if (!file) return;\n    await uploadFile", "form.css", "#333;\n", "#333;\n  float: right;\n"},
+      // 받는 것만 바꾼 컴포넌트의 첫 줄과 속성을 더한 태그.
+      {"props 를 받습니다.\n\n```jsx\nexport default function FileForm({ onClose, readOnly }) {\n```\n\n```jsx\n<button onClick={save} disabled={readOnly}>저장</button>\n```", "FileForm.jsx", "({ onClose })", "({ onClose, readOnly })", "FileForm.jsx", "<button onClick={save}>", "<button onClick={save} disabled={readOnly}>"},
+      {"미리보기에 폭을 줍니다.\n\n```jsx\n<Preview file={file} width={320} />\n```", "FileForm.jsx", "<Preview file={file} />", "<Preview file={file} width={320} />"},
+      // 문장이 이름을 말한 함수 안의 한 줄.
+      {"`toCsv` 에서 구분자를 바꿉니다.\n" + js("return rows.map(r => r.join(';')).join('\\n');"), "csv.js", "','", "';'"},
+      {"`popup.js` 의 `save` 를 고칩니다.\n" + js("$.post(this.url, { id: id, type: 'A' });"), "popup.js", "{ id: id }", "{ id: id, type: 'A' }"},
+      {"`popup.js` 의 `save` 를 고칩니다.\n" + js("window.open('/popup/other.do');")},
+      // 따옴표 안의 쉼표와 image/* 는 견줄 때 빼지 않는다.
+      {js("export function toCsv(rows) {\n  return rows.map(r => r.join('')).join('\\n');\n}"), "csv.js", "','", "''"},
+      {"`FileForm.jsx` 의 화면입니다.\n\n```jsx\n<div className=\"popup\">\n" + (input + button.replace("save}", "save} disabled={!file}") + "      {/* 닫기 */}\n      <button onClick={onClose}>닫기</button>\n      <button onClick={() => removeFile(file)}>삭제</button>\n      {file && <Preview file={file} />}\n").replace("      ", "  ") + "</div>\n```", "FileForm.jsx", "onClick={save}", "onClick={save} disabled={!file}"},
+      // 검사 도구가 읽는 주석만 더한 것.
+      {"경고를 끕니다.\n" + js("const save = async () => {\n  // eslint-disable-next-line no-undef\n  await uploadFile(file);\n  onClose();\n};"), "FileForm.jsx", "    await uploadFile", "    // eslint-disable-next-line no-undef\n    await uploadFile"},
+      // 파일 이름이 없는 문장은 여는 줄이 있는 파일의 것이다. 안을 다 바꾼 것은 묻는다.
+      {"토큰을 세션에서 읽습니다.\n" + js(guard.replace("localStorage", "sessionStorage")), "router.js", "localStorage", "sessionStorage"},
+      {js("$('#btnSave').on('click', function () {\n    if (!confirm('저장할까요?')) return;\n    popup.save(1);\n});"), "popup.js", "            popup.save(1);\n", "            if (!confirm('저장할까요?')) return;\n            popup.save(1);\n"},
+      {"이벤트를 추가합니다.\n" + js("$('#btnSave').on('click', function () {\n    alert('저장');\n});")},
+      // 스토어의 getters 와 state.
+      {"`getters` 에 추가합니다.\n" + js("isAdmin: state => state.user?.role === 'ADMIN'"), "user.js", "!!state.user\n", "!!state.user,\n    isAdmin: state => state.user?.role === 'ADMIN'\n"},
+      {"메뉴도 읽습니다.\n" + js("state: () => ({\n  user: null,\n  menus: []\n}),") + js("async load() {\n  this.user = await getUser()\n  this.menus = this.user.menus\n}"), "user.js", "    user: null\n", "    user: null,\n    menus: []\n", "user.js", load, load + "      this.menus = this.user.menus\n"},
+    }) exactly(sources, c);
+    // 옮기고 가져와 쓰는 이름은 없어진 것이 아니다.
+    String page = "function comma(v) {\n  return v.toLocaleString();\n}\n\nexport function show(v) {\n  return comma(v);\n}\n";
+    eq(AnswerLoss.of("a.js", page, "import { comma } from './util';\n\n" + page.substring(page.indexOf("export"))), List.of());
+  }
+
+  /** 답 want[0] 을 넣으면, 뒤에 (파일, 있던 글, 바뀐 글) 로 적은 것만 바뀌는가. 적은 것이 없으면 되물어야 한다. */
+  private static void exactly(List<AnswerWhole.Source> sources, String[] want) {
+    AnswerWhole.Result r = AnswerWhole.of(want[0], sources, "");
+    List<String> after = new ArrayList<>(java.util.Collections.nCopies(sources.size(), null));
+    for (int k = 1; k < want.length; k += 3) {
+      int at = 0;
+      while (!sources.get(at).path().endsWith("/" + want[k])) at++;
+      String was = after.get(at) == null ? sources.get(at).text() : after.get(at);
+      has(was, want[k + 1]);
+      after.set(at, was.replaceFirst(java.util.regex.Pattern.quote(want[k + 1]), java.util.regex.Matcher.quoteReplacement(want[k + 2])));
+    }
+    eq(want[0] + "\n" + r.after(), want[0] + "\n" + after);
+    eq(want[0] + r.failed().isEmpty(), want[0] + (want.length > 1));
+  }
+
+  /** 글이 짚은 파일과, 새로 쓴 코드가 들어갈 자리. */
+  private static void aimed() {
+    String list = "<template>\n  <div>\n    <el-table :data=\"rows\">\n      <el-table-column label=\"이름\">\n        <template #default=\"{ row }\">{{ row.name }}</template>\n      </el-table-column>\n    </el-table>\n  </div>\n</template>\n\n<script>\nexport default {\n  data() {\n    return {\n      rows: [],\n      page: 1\n    }\n  },\n  methods: {\n    search() {\n      this.page = 1\n      this.rows = load(this.page)\n    }\n  }\n}\n</script>\n";
+    AnswerWhole.Source order = new AnswerWhole.Source("List.vue", "/p/src/views/order/List.vue", list, false), stock = new AnswerWhole.Source("List.vue", "/p/src/views/stock/List.vue", list.replace("이름", "품목"), false);
+    String column = "      <el-table-column label=\"단가\">\n        <template #default=\"{ row }\">{{ row.price }}</template>\n      </el-table-column>\n", busy = "      rows: [],\n      page: 1", saving = "search() {\n  this.busy = true\n  this.page = 1\n  this.rows = load(this.page)\n}";
+    String patch = "\n<<<<<<< SEARCH\n      this.page = 1\n=======\n      this.page = 0\n>>>>>>> REPLACE\n";
+    for (String[] c : new String[][]{
+      // 이름이 같은 화면은 폴더로 가른다.
+      {"`views/stock/List.vue`" + patch, "stock/List.vue", "this.page = 1", "this.page = 0"},
+      {"`src/views/order/List.vue` 를 고칩니다.\n" + js("search() {\n  this.page = 0\n  this.rows = load(this.page)\n}"), "order/List.vue", "this.page = 1", "this.page = 0"},
+      {"`views/item/List.vue`" + patch},
+      {"`List.vue`" + patch},
+    }) exactly(List.of(order, stock), c);
+    for (String[] c : new String[][]{
+      // 언어의 이름은 파일의 이름이 아니다.
+      {"**JavaScript**\n" + js("search() {\n  this.page = 0\n  this.rows = load(this.page)\n}"), "order/List.vue", "this.page = 1", "this.page = 0"},
+      // 슬롯은 화면의 template 이 아니다.
+      {"칼럼을 추가합니다.\n\n```vue\n<el-table-column label=\"이름\">\n  <template #default=\"{ row }\">{{ row.name }}</template>\n</el-table-column>\n" + column.indent(-6) + "```", "order/List.vue", "    </el-table>\n", column + "    </el-table>\n"},
+      // data 의 일부나 필드만 쓴 것은 더한다. 있던 필드는 화면이 아직 쓴다.
+      {js("data() {\n  return {\n    busy: false\n  }\n}") + js(saving), "order/List.vue", busy, busy + ",\n      busy: false", "order/List.vue", "      this.page = 1\n", "      this.busy = true\n      this.page = 1\n"},
+      {js("busy: false") + js(saving), "order/List.vue", busy, busy + ",\n      busy: false", "order/List.vue", "      this.page = 1\n", "      this.busy = true\n      this.page = 1\n"},
+    }) exactly(List.of(order), c);
+
+    String setup = "<script setup>\nimport { ref } from 'vue'\n\n// List.vue 의 상태\nconst rows = ref([])\n</script>\n\n<template>\n  <ul>\n    <li v-for=\"r in rows\" :key=\"r.id\">{{ r.name }}</li>\n  </ul>\n</template>\n", ul = setup.substring(setup.indexOf("<template>")).replace("<ul>", "<ul class=\"rows\">");
+    // 마지막 블록인 template 을 고치면서 처음 넣는 style 도 그 뒤에 들어간다.
+    exactly(List.of(front("Rows.vue", setup)), new String[]{"```vue\n" + ul + "\n<style scoped>\n.rows { color: red; }\n</style>\n```", "Rows.vue", "  <ul>", "  <ul class=\"rows\">", "Rows.vue", "  </ul>\n</template>\n", "  </ul>\n</template>\n\n<style scoped>\n.rows { color: red; }\n</style>\n"});
+
+    // 바로 읽는 값이 아래에 있으면 그 뒤로 옮긴다.
+    String effect = "  // 처음 조회\n  useEffect(() => {\n    search();\n  }, []);\n", search = "  const search = useCallback(async () => {\n    setRows(await load());\n  }, []);\n";
+    String page = "import { useCallback, useEffect, useState } from 'react';\n\nexport default function Page() {\n  const [rows, setRows] = useState([]);\n\n" + effect + "\n" + search + "\n  return <Table rows={rows} />;\n}\n";
+    exactly(List.of(front("Page.jsx", page)), new String[]{"의존성을 넣습니다.\n" + js("useEffect(() => {\n  search();\n}, [search]);"), "Page.jsx", effect + "\n" + search, search + "\n" + effect.replace("[]", "[search]")});
+
+    String columns = "export const columns = [\n  { title: '이름', dataIndex: 'name' },\n  { title: '수량', dataIndex: 'qty' }\n];\n", item = "  { title: '수량', dataIndex: 'qty' }";
+    exactly(List.of(front("columns.js", columns)), new String[]{"단가를 추가합니다.\n" + js(item + ",\n  { title: '단가', dataIndex: 'price' }"), "columns.js", item, item + ",\n  { title: '단가', dataIndex: 'price' }"});
+
+    String button = "<button id=\"btnSearch\">조회</button>\n", ready = "  $('#btnSearch').on('click', function () {\n    fnSearch(1);\n  });\n", jsp = "<script>\n$(document).ready(function () {\n" + ready + "});\n\nfunction fnSearch(page) {\n  $.post('/order/list.do', { page: page }, fnDraw);\n}\n\nfunction fnDraw(res) {\n  $('#list').html(res.html);\n}\n</script>\n" + button;
+    String excel = "$('#btnExcel').on('click', function () {\n  location.href = '/order/excel.do';\n});", util = "var CommonUtil = {\n  isEmpty: function (v) {\n    return !v;\n  }\n};\n", date = "date: function (v) {\n  return CommonUtil.isEmpty(v) ? '' : v.substring(0, 10);\n}";
+    for (String[] c : new String[][]{
+      // 이벤트는 하나뿐인 ready 에 더한다. 이미 건 이벤트이거나 다른 함수를 말했으면 묻는다.
+      {"`orderList.jsp` 에 엑셀 이벤트를 추가합니다.\n" + js(excel), "orderList.jsp", ready, ready + "\n" + excel.indent(2)},
+      {"```html\n" + button + button.replace("btnSearch", "btnExcel").replace("조회", "엑셀") + "```\n\n이벤트를 추가합니다.\n" + js(excel), "orderList.jsp", button, button + button.replace("btnSearch", "btnExcel").replace("조회", "엑셀"), "orderList.jsp", ready, ready + "\n" + excel.indent(2)},
+      {"이벤트를 추가합니다.\n" + js(excel.replace("btnExcel", "btnSearch"))},
+      {"`fnDraw` 에서 목록을 그린 뒤 겁니다.\n" + js(excel)},
+      // 「A 의 X 에 추가」 는 X 를 부른다는 말이 아니다.
+      {"`common.js` 의 `CommonUtil` 에 추가합니다.\n" + js(date), "common.js", "    return !v;\n  }\n", "    return !v;\n  },\n" + date.indent(2)},
+      // 괄호의 짝이 맞지 않는 객체는 넣지 않는다.
+      {js("var CommonUtil = {\n  isEmpty: function (v) {\n    return v == null;\n  // 이하 생략\n};")},
+    }) exactly(List.of(front("orderList.jsp", jsp), front("common.js", util)), c);
+
+    String name = "  const name = user.nickname || user.name\n", save = "export function save(data) {\n  // user.js 의 공통 검사\n  check(data)\n  return http.post('/save', data)\n}\n";
+    for (String[] c : new String[][]{
+      // 짚은 파일을 두고 그 이름을 쓰기만 하는 화면에 넣지 않는다.
+      {"`user.js` 를 고칩니다.\n" + js("const name = user.nickname ? user.nickname + user.name : user.name")},
+      // 함수와 파일을 같이 말했으면 그 안에서 같은 이름을 만드는 하나뿐인 줄을 바꾼다.
+      {"`user.js` 의 `displayName` 을 고칩니다.\n" + js("const name = user.nickname ? user.nickname + user.name : user.name"), "user.js", name, "  const name = user.nickname ? user.nickname + user.name : user.name\n"},
+      {"`user.js` 의 `displayName` 에 나이를 추가합니다.\n" + js("const age = user.birth ? year(user.birth) : ''")},
+      // 원본에 있는 주석은 파일 이름을 적었어도 둔다. 이름만 적은 주석은 뺀다.
+      {js("// user.js\n" + save.replace("'/save'", "'/user/save'")), "user.js", "'/save'", "'/user/save'"},
+    }) exactly(List.of(front("user.js", "export function displayName(user) {\n" + name + "  return name + '님'\n}\n\n" + save), front("UserPage.jsx", "import { displayName } from './user'\n\nexport default function UserPage({ user }) {\n  const close = () => window.close()\n\n  return <h3 onClick={close}>{displayName(user)}</h3>\n}\n")), c);
+  }
+
   private static void placed(List<AnswerWhole.Source> sources, String[] want) {
     AnswerWhole.Result r = AnswerWhole.of(want[0], sources, "");
     if (want.length == 1) {
@@ -1167,6 +1301,28 @@ public final class AnswerWholeCheck {
       {"id=\"selectContractHist\"", "id=\"selectContractLog\"", null},
       {"<update id=\"updateContract\">", "<update id=\"changeContract\">", "SET SITE = #{site}\n         , AMT = 0\n", "SET AMT = 0\n", "updateContract 이(가) 없어졌다"},
     }) lost("a.xml", mapper, c);
+    // 정렬 항목 하나만 빠진 것. 새 항목으로 바꾼 것은 고친 것이다.
+    for (String[] c : new String[][]{
+      {"C.REG_DT DESC, C.CONT_NO", "C.CONT_NO", "빠진 ORDER BY: C.REG_DT DESC"},
+      {"C.CONT_NO DESC\n", "C.CONT_NO\n", null},
+      {"C.REG_DT DESC", "C.UPD_DT DESC", null},
+      {"C.REG_DT DESC", "C.SITE, REG_DT DESC", null},
+      {"     ORDER BY C.REG_DT DESC, C.CONT_NO DESC\n", "", "SELECT C.CONT_NO\n", "SELECT ROW_NUMBER() OVER (ORDER BY C.REG_DT DESC, C.CONT_NO DESC) AS RN\n         , C.CONT_NO\n", null},
+    }) lost("a.xml", mapper.replace("ORDER BY C.CONT_NO DESC", "ORDER BY C.REG_DT DESC, C.CONT_NO DESC"), c);
+    // choose 를 if 로 풀어 쓴 것과 otherwise 의 조건만 잃은 것
+    String choose = "<choose>\n<when test=\"yn != null\">\nAND C.YN = #{yn}\n</when>\n<otherwise>\nAND C.YN = 'Y'\n</otherwise>\n</choose>";
+    String unfold = "<if test=\"yn != null\">\nAND C.YN = #{yn}\n</if>\n<if test=\"yn == null\">\nAND C.YN = 'Y'\n</if>";
+    String chosen = mapper.replace(site, site + choose + "\n");
+    lost("a.xml", chosen, new String[]{choose, unfold, null});
+    lost("a.xml", chosen, new String[]{choose, unfold.substring(0, unfold.indexOf("<if test=\"yn == null")), "빠진 조건: C.YN = 'Y'"});
+    lost("a.xml", chosen, new String[]{"<otherwise>\nAND C.YN = 'Y'\n</otherwise>\n", "", "<otherwise>"});
+    // 말한 대로 바꾼 별칭 · 결과 타입 · 정렬 · 주석
+    String named = mapper.replace("NVL(C.CONT_AMT, 0) AS CONT_AMT", "NVL(C.CONT_AMT, 0) AS totalAmt");
+    has(AnswerLoss.of("a.xml", mapper, named).toString(), "빠진 칼럼 · 테이블: CONT");
+    eq(AnswerLoss.of("a.xml", mapper, named, "금액 별칭을 TOTAL_AMT 로 바꿔줘", Set.of()), List.of());
+    String map = mapper.replace("resultType=\"ContractDto\">\n    SELECT C", "resultType=\"egovMap\">\n    SELECT C");
+    eq(AnswerLoss.of("a.xml", mapper, map, "결과를 egovMap 으로 바꿔줘", Set.of()), List.of());
+    eq(AnswerLoss.of("a.xml", mapper, map, "목록이 느려", Set.of()).size(), 1);
     lost("a.xml", mapper.replace(from, ansi), new String[]{"LEFT JOIN", "JOIN", "빠진 외부 조인: TB_VEND"});
     // 두 쿼리가 쓰던 조각으로 조건을 옮긴 것과 조각에서 뺀 것
     String shared = mapper.replace("       AND C.SITE = #{site}\n", "       AND C.SITE = #{site}\n        <include refid=\"alive\"/>\n").replace("       AND C.DEL_YN = 'N'\n       AND C.SITE", "       AND C.SITE");
@@ -1201,6 +1357,49 @@ public final class AnswerWholeCheck {
       {list, "public List<ShipDto> getShipList(", "    shipMapper.updateRead(dto);\n", "", "없어진 메서드: selectShipList"},
     }) lost("ShipService.java", SHIP, c);
 
+    // 날짜 타입으로 바꾼다고 했으면 != '' 를 뺀 조건, 여러 값을 받게 고친 조건은 바꾼 것이다.
+    String day = "<select id=\"a\">SELECT 1 FROM TB_A A WHERE 1 = 1 <if test=\"fromDt != null and fromDt != ''\">AND A.DT = #{fromDt}</if></select>";
+    String noBlank = day.replace(" and fromDt != ''", "");
+    eq(AnswerLoss.of("a", day, noBlank, day, noBlank, "날짜 LocalDate 로"), List.of());
+    has(AnswerLoss.of("a", day, noBlank, day, noBlank, "속도 개선").toString(), "빠지거나 바뀐 태그");
+    String days = day.replace("fromDt != null and fromDt != ''", "fromDts != null and fromDts.size() > 0").replace("= #{fromDt}", "IN <foreach collection=\"fromDts\" item=\"d\" open=\"(\" separator=\",\" close=\")\">#{d}</foreach>");
+    eq(AnswerLoss.of("a", day, days, day, days, ""), List.of());
+    has(AnswerLoss.of("a", day, days.replace("fromDts", "toDts"), day, days.replace("fromDts", "toDts"), "").toString(), "빠지거나 바뀐 태그");
+
+    // 되풀이한 코드를 메서드로 묶은 것. 묶으면서 한 곳을 빠뜨린 것은 빠진 것이다.
+    String save = "    int n = shipMapper.insertShipLog(dto);\n    if (n == 0) throw new BizException(\"실패\");\n";
+    String call = "    saveLog(dto);\n";
+    String twice = "class A {\n  void a(ShipDto dto) {\n" + save + "  }\n\n  void b(ShipDto dto) {\n    check();\n" + save + "  }\n}\n";
+    String helper = twice.replace(save, call).replaceFirst("}\n$", "\n  private void saveLog(ShipDto dto) {\n" + save.replace("$", "") + "  }\n}\n");
+    eq(AnswerLoss.of("A.java", twice, helper), List.of());
+    has(AnswerLoss.of("A.java", twice, helper.replace("check();\n" + call, "check();\n")).toString(), "빠진 예외 처리: new BizException", "빠진 호출: shipMapper.insertShipLog");
+    // 어노테이션을 같은 일을 하는 것으로 바꾼 것, 빈을 바꾼 것, 숫자나 이름만 고친 주석
+    String bean = "package a.api;\n\nimport io.swagger.annotations.Api;\n\n@Api(tags = \"출하\")\n@RequiredArgsConstructor\npublic class ShipApi {\n  private final HolidayService holidayService;\n\n  /** 한 번에 500건씩 */\n  @ApiOperation(\"목록\")\n  public int list(@RequestParam(required = false) String keyword) {\n    return holidayService.count(keyword);\n  }\n}\n";
+    for (String[] c : new String[][]{
+      {"import io.swagger.annotations.Api;", "import io.swagger.v3.oas.annotations.tags.Tag;", "@Api(tags", "@Tag(name", "@ApiOperation(", "@Operation(summary = ", null},
+      {"@Api(tags = \"출하\")\n", "", "빠진 어노테이션: @Api"},
+      {"@RequiredArgsConstructor\n", "", "private final", "@Autowired\n  private", null},
+      {"@RequiredArgsConstructor\n", "", "빠진 어노테이션: @RequiredArgsConstructor"},
+      {"HolidayService holidayService", "WorkCalendarService workCalendarService", "holidayService.count", "workCalendarService.count", null},
+      {"HolidayService holidayService", "WorkCalendarService workCalendarService", "빠진 필드: holidayService"},
+      {"500", "1000", null},
+      {"한 번에 500건씩", "목록을 읽는다", "빠진 주석: 한 번에 500건씩"},
+      {"@RequestParam(required = false) ", "@RequestParam ", "빠진 어노테이션 옵션: @RequestParam(required) keyword"},
+      {"required = false", "defaultValue = \"\"", null},
+      {"@RequestParam(required = false) String keyword", "ShipSearch search", "count(keyword)", "count(search)", null},
+    }) lost("ShipApi.java", bean, c);
+    eq(AnswerLoss.of("ShipApi.java", bean, bean.replace("(required = false)", ""), "검색어는 필수로 해줘", Set.of()), List.of());
+    lost("A.java", "// 사용자 이름을 바꾼다\nclass A {}\n", new String[]{"사용자 이름을 바꾼다", "사용자의 이름과 부서를 바꾼다", "빠진 주석"});
+    eq(AnswerLoss.of("A.java", "// 사용자 이름을 바꾼다\nclass A {}\n", "// 사용자의 이름과 부서를 바꾼다\nclass A {}\n", "주석 고쳐줘", Set.of()), List.of());
+
+    // 롬복이 똑같이 만들어 주는 getter · setter · 생성자는 빠진 것이 아니다. 하는 일이 다르거나 final 이 아닌 필드의 생성자는 빠진 것이다.
+    String vo = "class ShipVO {\n  private String no;\n  private final ShipMapper shipMapper;\n\n  ShipVO(ShipMapper shipMapper) {\n    this.shipMapper = shipMapper;\n  }\n\n  /** 번호를 준다. */\n  public String getNo() {\n    return no;\n  }\n\n  public void setNo(String no) {\n    this.no = no;\n  }\n}\n";
+    String plain = "@Getter\n@Setter\n@RequiredArgsConstructor\nclass ShipVO {\n  private String no;\n  private final ShipMapper shipMapper;\n}\n";
+    eq(AnswerLoss.of("ShipVO.java", vo, plain), List.of());
+    eq(AnswerLoss.of("ShipVO.java", vo, plain.replace("@Setter\n", "")), List.of("없어진 메서드: setNo"));
+    eq(AnswerLoss.of("ShipVO.java", vo.replace("return no;", "return no.trim();"), plain), List.of("없어진 메서드: getNo", "빠진 주석: 번호를 준다."));
+    eq(AnswerLoss.of("ShipVO.java", vo.replace("final ", ""), plain.replace("final ", "")), List.of("없어진 메서드: ShipVO"));
+
     // 새 파일로 옮긴 것은 빠진 것이 아니다.
     String moved = SHIP.replace("    shipMapper.insertShipLog(dto);\n", "");
     eq(AnswerLoss.of("ShipService.java", SHIP, moved, "", Set.of("class ShipLog {\n  void add(ShipDto dto) { shipMapper.insertShipLog(dto); }\n}")), List.of());
@@ -1209,8 +1408,17 @@ public final class AnswerWholeCheck {
     for (String[] c : new String[][]{
       {"  int insertShips(List<ShipDto> list) throws Exception;\n\n", "", "없어진 메서드: insertShips"},
       {"insertShips(", "insertShipList(", null},
+      {"int deleteShip(String no)", "int removeShip(String shipNo)", null},
+      {"int deleteShip(String no)", "int removeShip(ShipDto dto)", "없어진 메서드: deleteShip"},
       {"insertShips(List<ShipDto> list) throws Exception;", "insertShips(List<ShipDto> list);\n\n  int selectShipCount(ShipDto dto);", null},
     }) lost("ShipMapper.java", port, c);
+    String keyed = "public interface ShipMapper {\n  int updateStatus(@Param(\"shipNo\") String shipNo, @Param(\"status\") String status);\n}\n";
+    for (String[] c : new String[][]{
+      {"@Param(\"shipNo\") String shipNo, @Param(\"status\") String", "String shipNo, String", "빠진 어노테이션 옵션: @Param shipNo, @Param status"},
+      {"@Param(\"shipNo\") String shipNo, @Param(\"status\") String status", "ShipDto dto", null},
+      {"@Param(\"status\") String status", "@Param(\"status\") String status, @Param(\"userId\") String userId", null},
+      {"@Param(\"shipNo\")", "@Param(value = \"shipNo\")", null},
+    }) lost("ShipMapper.java", keyed, c);
     String dto = "@Data\npublic class ShipDto {\n  @NotNull private String shipNo;\n  private String custNm;\n  private Long shipAmt;\n}\n";
     for (String[] c : new String[][]{
       {"  private Long shipAmt;\n", "  private String dlvDt;\n", "빠진 필드: shipAmt"},
@@ -1221,6 +1429,8 @@ public final class AnswerWholeCheck {
       {"Long shipAmt;", "BigDecimal shipAmt;\n  private String dlvDt;", null},
       {"@Data\n", "@Getter\n@Setter\n", null},
     }) lost("ShipDto.java", dto, c);
+    lost("ShipDto.java", dto.replace("@Data", "@Getter\n@Setter"), new String[]{"@Getter\n@Setter", "@Data", null});
+    lost("ShipDto.java", dto.replace("@Data", "@Getter\n@Setter"), new String[]{"@Getter\n@Setter", "@Getter", "빠진 어노테이션: @Setter"});
   }
 
   /** change 는 {앞 글, 뒤 글}(여러 짝)과 끝에 나올 말. null 이면 아무 말도 없어야 한다. */
@@ -1361,6 +1571,20 @@ public final class AnswerWholeCheck {
     // 「다음과 같이」 는 다른 곳에도 넣으라는 말이 아니다. 적은 쿼리에 그 줄이 없으면 다시 묻는다.
     put("`selectShopList` 에 더합니다.\n" + cond + "\n다음과 같이 고쳤습니다.\n" + cond, shop, SHOP.replace(list, listOpen));
     eq(AnswerWhole.of("`selectShopList` 에 더합니다.\n" + cond + "\n`closeShop` 에도 더합니다.\n" + cond, List.of(shop), "").failed().size(), 1);
+    // 「총 건수」 만 적은 제목, 목록에 넣은 것을 건수 쿼리에도 넣으라는 말. 들여쓰기가 달라도 목록에 두 번 넣지 않는다.
+    String deep = change(list.stripTrailing(), listOpen.stripTrailing());
+    for (String say : List.of("**총 건수**", "2. 건수 조회", "`selectShopList` 에 넣은 조건을 건수 쿼리에도 더합니다.", "`ShopMapper.xml`: `selectShopList` 와 맞게 건수 조회에도 더합니다.")) for (String c : List.of(cond, deep)) put("`selectShopList`\n" + deep + "\n" + say + "\n" + c, shop, both);
+    // 어디인지 모르는 새 설명이면 버리지 않고 다시 묻는다.
+    eq(AnswerWhole.of("`selectShopList`\n" + cond + "\n엑셀에 쓰는 조회\n" + cond, List.of(shop), "").failed().size(), 1);
+    // 콜론 앞에 적은 이름이 고칠 곳이다.
+    put("`ShopMapper.xml` 의 `selectShopList`: 건수(`selectShopCnt`)와 다릅니다.\n" + cond, shop, SHOP.replace(list, listOpen));
+    put("`selectShopList` 만 고칩니다(`selectShopCnt` 는 그대로).\n" + cond, shop, SHOP.replace(list, listOpen));
+    // 앞 묶음이 더한 줄에 걸친 묶음. 앞 묶음이 바꾼 줄을 다르게 바꾸면 넣지 않는다.
+    String no = "\t\t   SET CLOSE_YN = 'Y',  MEMO = '폐점  처리'";
+    String where = "\n\t\t WHERE SHOP_NO = #{shopNo}";
+    String mod = "\n\t\t     , MOD_DT = SYSDATE";
+    put("`closeShop`: 수정일\n" + change(no, no + mod) + "\n`closeShop`: 조건\n" + change(no + where, no + where + "\n\t\t   AND DEL_YN = 'N'"), shop, SHOP.replace(no + where, no + mod + where + "\n\t\t   AND DEL_YN = 'N'"));
+    eq(AnswerWhole.of("`closeShop`: 수정일\n" + change(no, no.replace("'Y'", "'N'")) + "\n`closeShop`: 조건\n" + change(no + where, no.replace("'Y'", "'X'") + where), List.of(shop), "").failed().size(), 1);
     // 질문에 「shopMapper.selectShopCnt」 로 적은 쿼리.
     put(change("WHERE DEL_YN = 'N'", "WHERE DEL_YN = 'Y'"), shop, SHOP.replace(cnt, cnt.replace("'N'", "'Y'")), "shopMapper.selectShopCnt 에서 삭제된 것만 세어줘");
     // 자바: 이름을 적은 메서드에, 질문에만 적었으면 그 메서드에.
@@ -1368,6 +1592,9 @@ public final class AnswerWholeCheck {
     String closed = SHOPS.replace("      log.info(\"start\");\n      return", "      log.info(\"start\");\n      check();\n      return");
     put("`ShopServiceImpl.close`\n" + log, impl, closed);
     put(log, impl, closed, "close 할 때 확인을 넣어줘");
+    // 그대로 둔다고 적은 메서드는 고칠 곳이 아니다.
+    for (String say : List.of("`close` 는 고치지 않습니다. 저장만 고칩니다.\n\n`ShopServiceImpl.java`", "폐점(`close`)과 조회는 이미 남기므로 저장 쪽만 고칩니다.", "`close` 말고 저장만 고칩니다.")) eq(AnswerWhole.of(say + "\n" + log, List.of(impl), "").failed().size(), 1);
+    eq(AnswerWhole.of("확인을 더합니다.\n" + log, List.of(impl), "close 는 그대로 두고 저장할 때만").failed().size(), 1);
     AnswerWhole.Source built = file("ShopServiceImpl.java", SHOPS.replace("  /** 저장. */", "  public ShopServiceImpl(ShopMapper shopMapper) {\n    this.shopMapper = shopMapper;\n  }\n\n  /** 저장. */"));
     put("ShopServiceImpl 의 close 를 고칩니다.\n" + log, built, built.text().replace("      log.info(\"start\");\n      return", "      log.info(\"start\");\n      check();\n      return"));
     // 다른 묶음의 코드에 나온 메서드 이름은 고칠 곳을 말한 것이 아니다.
@@ -1423,6 +1650,23 @@ public final class AnswerWholeCheck {
     has(layer.after().get(1), "openShop");
     hasNot(layer.after().get(0), "openShop");
     has(AnswerWhole.of("`ShopMapper.java`\n" + change("public interface ShopMapper {", "@Mapper\npublic interface ShopMapper {") + "\n메서드를 더합니다.\n" + method, layers, "").after().get(0), "openShop");
+    // 같은 묶음을 다른 계층에 또 쓴 것.
+    for (String say : List.of("### 2. Service", "서비스 인터페이스도 같습니다.", "컨트롤러에서 호출할 서비스 인터페이스에 더합니다.")) {
+      AnswerWhole.Result again = AnswerWhole.of("### 1. Mapper\n" + method + "\n" + say + "\n" + method, layers, "");
+      eq(again.failed(), List.of());
+      for (int k = 0; k < 2; k++) has(again.after().get(k), "openShop");
+    }
+    eq(AnswerWhole.of("### 1. Mapper\n" + method + "\n호출하는 쪽\n" + method, layers, "").failed().size(), 1);
+    eq(AnswerWhole.of("### 1. Mapper\n" + method + "\n정리하면 다음과 같습니다.\n" + method, layers, "").failed(), List.of());
+    // 말한 계층의 파일에 그 줄이 없으면 다시 묻고, 같은 계층을 다시 말한 것은 되풀이다.
+    eq(AnswerWhole.of("### 1. Mapper\n" + method + "\n컨트롤러에도 더합니다.\n" + method, layers, "").failed().size(), 1);
+    String rename = method.replace("=\n  int deleteShop(Long shopNo);\n", "=\n");
+    eq(AnswerWhole.of("### 1. Mapper\n" + rename + "\n### Mapper\n" + rename, layers, "").failed(), List.of());
+    // 어노테이션 매퍼의 쿼리는 그 메서드의 것이다.
+    String query = "  @Select(\"\"\"\n      SELECT NO\n           , QTY\n        FROM TB_A\n      \"\"\")\n  List<Shop> findBy";
+    AnswerWhole.Source noted = file("ShopMapper.java", "package a;\n\npublic interface ShopMapper {\n\n  // 이름\n" + query + "Name(String nm);\n\n  /** 지역 */\n" + query + "Area(@Param(\"cd\") String cd);\n}\n");
+    int second = noted.text().lastIndexOf("           , QTY\n");
+    put("`ShopMapper.java` 의 `findByArea`: 칼럼을 더합니다.\n" + change("           , QTY", "           , QTY\n           , SAFE_QTY"), noted, noted.text().substring(0, second) + "           , QTY\n           , SAFE_QTY\n" + noted.text().substring(second + "           , QTY\n".length()));
     // 다른 계층을 부르는 코드를 더한다는 말이나 변수 이름은 고칠 파일이 아니다.
     for (String say : List.of("매퍼 호출을 더합니다.", "shopMapper 로 조회합니다.")) has(AnswerWhole.of("`ShopService.java`\n" + change("public interface ShopService {", "@Deprecated\npublic interface ShopService {") + "\n" + say + "\n" + method, layers, "").after().get(1), "openShop");
     // 다시 묻는 글은 SEARCH 의 줄이 있는 파일에서 비슷한 줄을 보인다.
@@ -1430,6 +1674,27 @@ public final class AnswerWholeCheck {
     AnswerWhole.Result failed = new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(change("    log.info(\"start\");\n    int cnt = 0;", "")));
     has(AnswerWhole.again(failed, List.of(file("Other.java", "package a;\nclass Other { void a() { log.info(\"start\", 1); } }\n"), impl)), "ShopServiceImpl.java 에서 비슷한 줄이다");
     has(AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(missing)), layers), "ShopMapper.java 에서 비슷한 줄이다");
+    // 통째로 쓴 쿼리들과 새 조각은 코드 블록이 나뉘어 있어도 함께 견준다. 묶음으로 고친 쿼리도 같다.
+    String cols = "```xml\n<sql id=\"shopCols\">SHOP_NO, SHOP_NM</sql>\n```\n";
+    String lists = "<select id=\"selectShopList\" resultType=\"ShopDto\">\n  SELECT <include refid=\"shopCols\"/>\n    FROM ( SELECT * FROM TB_SHOP WHERE DEL_YN = 'N' )\n</select>";
+    String counts = "<select id=\"selectShopCnt\" resultType=\"int\">\n  SELECT COUNT(*) FROM TB_SHOP WHERE DEL_YN = 'N'\n</select>";
+    eq(AnswerWhole.of(cols + "```xml\n" + lists + "\n```\n```xml\n" + counts + "\n```", List.of(shop), "").lost(), List.of());
+    eq(AnswerWhole.of(cols + change("\t\tSELECT SHOP_NO\n\n\t\t     , SHOP_NM", "\t\tSELECT <include refid=\"shopCols\"/>"), List.of(shop), "").lost(), List.of());
+    eq(AnswerWhole.of("```xml\n" + lists.replace("<include refid=\"shopCols\"/>", "SHOP_NO, SHOP_NM").replace(" WHERE DEL_YN = 'N'", "") + "\n" + counts + "\n```", List.of(shop), "").lost(), List.of("selectShopList 빠진 조건: DEL_YN = 'N'"));
+    // 조각은 묶음으로 넣고 쿼리는 통째로 썼다.
+    eq(AnswerWhole.of(change("\t<!-- 상점 목록 -->", "\t<sql id=\"shopCols\">SHOP_NO, SHOP_NM</sql>\n\t<!-- 상점 목록 -->") + "```xml\n" + lists + "\n```", List.of(shop), "").lost(), List.of());
+    // 다른 매퍼의 쿼리에 있는 같은 조건은 이 매퍼의 것이 아니다.
+    AnswerWhole.Source other = file("AreaMapper.xml", "<mapper namespace=\"a.AreaMapper\">\n  <select id=\"selectArea\">SELECT 1 FROM TB_AREA</select>\n</mapper>\n");
+    eq(AnswerWhole.of("```xml\n" + counts.replace(" WHERE DEL_YN = 'N'", "") + "\n```\n```xml\n<select id=\"selectArea\">SELECT 1 FROM TB_AREA WHERE DEL_YN = 'N'</select>\n```", List.of(shop, other), "").lost(), List.of("selectShopCnt 빠진 조건: DEL_YN = 'N'"));
+    // 「변경 전」 으로 줄여 보인 쿼리는 견주지 않는다.
+    eq(AnswerWhole.of("변경 전\n```xml\n<select id=\"selectShopCnt\" resultType=\"int\">\n  SELECT ...\n</select>\n```\n변경 후\n```xml\n" + counts + "\n```", List.of(shop), "").lost(), List.of());
+    // 화면의 onclick 에 적은 이름은 그 함수가 아니다.
+    String page = "<table>\n<c:forEach items=\"${list}\" var=\"n\">\n  <td>${n.cnt}</td>\n</c:forEach>\n</table><b>📄</b>\n<script>\n  function fnRemove(id) {\n    go(id);\n  }\n</script>\n";
+    AnswerWhole.Result button = AnswerWhole.of(change("  <td>${n.cnt}</td>", "  <td>${n.cnt}</td>\n  <td onclick=\"fnRemove(${n.no})\">삭제</td>"), List.of(file("list.jsp", page)), "");
+    eq(button.pieces().size(), 1);
+    has(button.pieces().get(0).was(), "<td>${n.cnt}</td>", "</table>");
+    hasNot(button.pieces().get(0).code(), "go(id)");
+    eq(AnswerWhole.of(change("    go(id);", "    go(id, 1);"), List.of(file("list.jsp", page)), "").pieces().get(0).code(), "function fnRemove(id) {\n  go(id, 1);\n}");
     // 이름을 적은 하나에만 넣는다.
     has(AnswerWhole.inside(SHOP, cond, "`selectShopList` 에"), listOpen);
     eq(AnswerWhole.inside(SHOP, cond, "조건을 더합니다."), null);

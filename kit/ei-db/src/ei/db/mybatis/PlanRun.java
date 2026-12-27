@@ -50,6 +50,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BinaryOperator;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
@@ -527,7 +528,7 @@ public final class PlanRun {
         AiEdits.Result joined = both.equals(second) ? better : result(text, whole, false, both, w, about);
         boolean all = joined.applied() > 0 && joined.failed().isEmpty();
         if (!all && !better.failed().isEmpty()) {
-          AiEdits.Result top = applied(name(w.path), e.text(), false, second, about);
+          AiEdits.Result top = result(e.text(), false, false, second, w, about);
           joined = new AiEdits.Result(top.text(), e.applied() + top.applied(), top.failed());
           all = top.applied() > 0 && top.failed().isEmpty();
           both = answer + "\n" + second;
@@ -745,7 +746,7 @@ public final class PlanRun {
     List<int[]> blocks = BACK.matcher(name).matches() ? AiEdits.blocks(answer) : List.of();
     if (blocks.isEmpty()) {
       AiEdits.Result r = Plan.apply(text, whole, answer);
-      String put = r.applied() > 0 || r.failed().isEmpty() || !BACK.matcher(name).matches() || AiEdits.marked(answer) ? null : units(name, text, answer);
+      String put = r.applied() > 0 || r.failed().isEmpty() || !BACK.matcher(name).matches() || AiEdits.marked(answer) ? null : units(name, text, answer, PlanRun::methods);
       return put == null ? r : new AiEdits.Result(put, 1, List.of());
     }
     String now = text;
@@ -805,8 +806,8 @@ public final class PlanRun {
     return !b.find() || a.find() && a.group(1).equals(b.group(1));
   }
 
-  /** 코드 블록마다 통째로 쓴 쿼리 · 메서드를 넣은 글. 하나라도 넣을 자리를 모르거나 줄여 적었으면 null. */
-  private static @Nullable String units(String name, String text, String answer) {
+  /** 코드 블록마다 통째로 쓴 쿼리 · 메서드를 넣은 글. java 는 글에 자바 코드를 넣는 것. 하나라도 넣을 자리를 모르거나 줄여 적었으면 null. */
+  static @Nullable String units(String name, String text, String answer, BinaryOperator<String> java) {
     String now = text;
     String file = name;
     for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
@@ -815,13 +816,13 @@ public final class PlanRun {
         for (Matcher m = BACK_FILE.matcher(b.text()); m.find(); ) file = m.group();
         continue;
       }
-      if (!b.closed() || !file.equals(name) || !AnswerMerge.applicable(name.endsWith(".xml") ? "xml" : "java", b.text())) return null;
+      if (!b.closed() || !file.equals(name) || !AnswerMerge.applicable(name.endsWith(".xml") ? "xml" : "java", b.text()) && !(name.endsWith(".java") && AnswerMerge.fields(b.text()))) return null;
       if (name.endsWith(".xml")) {
         AnswerMerge.Result r = AnswerMerge.merge(now, b.text());
         if (!r.failed().isEmpty() || !same(now, b.text())) return null;
         now = r.text();
       }
-      else now = methods(now, b.text());
+      else now = java.apply(now, b.text());
       if (now == null) return null;
     }
     return now.equals(text) || AiEdits.omitted(text, now) ? null : now;
@@ -911,7 +912,13 @@ public final class PlanRun {
   }
 
   private AiEdits.Result result(String text, boolean whole, boolean fresh, String answer, Work w, String about) {
-    if (!fresh) return applied(name(w.path), text, whole, answer, about);
+    if (!fresh) {
+      AiEdits.Result r = applied(name(w.path), text, whole, answer, about);
+      if (r.applied() > 0 || r.failed().isEmpty() || !w.path.endsWith(".java") || AiEdits.marked(answer)) return r;
+      // 필드 · import · 본문 없는 메서드가 섞인 코드.
+      String put = units(name(w.path), text, answer, (now, code) -> ReadAction.nonBlocking(() -> AnswerApply.put(project, now, code)).inSmartMode(project).expireWhen(project::isDisposed).executeSynchronously());
+      return put == null ? r : new AiEdits.Result(put, 1, List.of());
+    }
     String code = Plan.fresh(answer, name(w.path));
     if (code == null) return new AiEdits.Result("", 0, List.of(answer.strip()));
     String pack = w.path.endsWith(".java") ? packageOf(w.path) : null;
@@ -1109,11 +1116,13 @@ public final class PlanRun {
 
   /** before 에서 after 로 고치며 빠지거나 틀린 것들. 한 줄에 한 가지. */
   private List<String> lost(Job job, In in, Work w, String before, String after, Map<String, Work> now) {
-    List<String> lost = new ArrayList<>(watched(job, () -> AnswerLinks.unsupplied(project, changed(now), w.path, AnswerLoss.of(name(w.path), before, after))));
+    // 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.
+    String told = w.path.endsWith(".xml") ? job.request : job.request + "\n" + in.task;
+    List<String> lost = new ArrayList<>(watched(job, () -> AnswerLinks.unsupplied(project, changed(now), w.path, AnswerLoss.of(name(w.path), before, after, told, Set.of()))));
     if (before.isEmpty()) return lost;
     if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
-    // 지우라고 한 것은 빠진 것이 아니다. 쿼리는 「칼럼에 씌운 함수를 뺀다」 는 단계가 흔해, 사용자가 쓴 말만 본다.
-    if (Plan.removes(w.path.endsWith(".xml") ? job.request : job.request + "\n" + in.task)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    // 지우라고 한 것은 빠진 것이 아니다.
+    if (Plan.removes(told)) lost.removeIf(l -> !AnswerLoss.broken(l));
     return lost;
   }
 
@@ -1359,7 +1368,7 @@ public final class PlanRun {
       if (there == null && f.size() == 1) there = work(f.get(0));
       return there != null && !there.path.equals(w.path) && fix(job, there, errors, List.of(), now, found, chat, stop, false);
     }
-    AiEdits.Result e = applied(name(w.path), w.after, shown.equals(w.after), mine(job, w, now, answer, new ArrayList<>()), around(w.after, where));
+    AiEdits.Result e = result(w.after, shown.equals(w.after), false, mine(job, w, now, answer, new ArrayList<>()), w, around(w.after, where));
     if (e.applied() == 0 || line(w, e.text()) > 0) return false;
     boolean planned = now.containsKey(w.path);
     Work next = w.with(e.text());

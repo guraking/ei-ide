@@ -86,7 +86,7 @@ public final class AiNames {
   private static final Pattern STATEMENT = Pattern.compile("(?s)<(select|insert|update|delete|sql)\\b[^>]*?\\bid\\s*=\\s*\"([^\"]+)\".*?</\\1>");
   private static final Pattern TAG = Pattern.compile("</?[A-Za-z][^>]*>|[#$]\\{[^}]*}|<!--[\\s\\S]*?-->|/\\*[\\s\\S]*?\\*/|'[^'\\n]*'");
   /** 별칭.칼럼 · AS 별칭 · DUE_DATE. */
-  private static final Pattern USED = Pattern.compile("(?<![\\w$])\\w+\\.(\\w+)|(?i:\\bAS)\\s+\"?(\\w+)|" + CAPITALS.pattern());
+  private static final Pattern USED = Pattern.compile("(?<![\\w$])\\w+\\.((?!\\d)\\w+)|(?i:\\bAS)\\s+\"?(\\w+)|" + CAPITALS.pattern());
 
   /** 매퍼의 쿼리들이 쓰다가 고친 뒤 안 쓰는 칼럼 · 별칭(「쿼리id: 이름」)과, 없어진 쿼리의 id. 다른 조각으로 옮긴 것은 뺀다. */
   public static List<String> dropped(String before, String after) {

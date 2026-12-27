@@ -18,6 +18,8 @@ public final class MapperLinksCheck {
     outputs("WITH T AS (SELECT A.ITEM_NO FROM TB_ITEM A) SELECT T.ITEM_NO AS NO FROM T", "NO");
     outputs("SELECT A.ITEM_NO FROM TB_ITEM A UNION ALL SELECT B.OLD_NO FROM TB_OLD B", "ITEM_NO");
     outputs("");
+    // FROM 이 include 조각에 있으면 정렬의 낱말을 칼럼으로 보지 않는다.
+    outputs("SELECT A.ITEM_NO, A.ITEM_NM ORDER BY A.ITEM_NO DESC");
 
     String column = MapperLinks.NO_RESULT + "DLV_DT [selectItemList] (ItemDto)";
     eq(MapperLinks.said("private String dlvDt;", column), true);

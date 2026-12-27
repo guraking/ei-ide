@@ -2012,7 +2012,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
     Map<String, AnswerApply.Made> news = created(k, answer, from);
-    AnswerWhole.Result r = AnswerWhole.of(answer, from.sources(), talk, news.keySet());
+    AnswerWhole.Result r = fields(answer, AnswerWhole.of(answer, from.sources(), talk, news.keySet()), from);
     Map<String, String> mine = new LinkedHashMap<>();
     for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) mine.put(from.sources().get(n).path(), r.after().get(n));
     for (AnswerApply.Made m : news.values()) mine.put(m.path(), m.code());
@@ -2049,6 +2049,30 @@ public final class AiChatWindow extends JPanel implements Disposable {
     // 지우라고 한 것은 빠진 것이 아니다.
     if (Plan.removes(question)) lost.removeIf(l -> !AnswerLoss.broken(l));
     return new AnswerWhole.Result(r.text(), r.pieces(), r.after(), lost, r.failed());
+  }
+
+  /** 필드 · 상수만 적은 코드 블록을 보낸 자바 파일에 넣은 결과. 어느 파일인지 모르거나 그 파일을 다른 조각이 이미 고쳤으면 그대로 둔다. */
+  private AnswerWhole.Result fields(String answer, AnswerWhole.Result r, Originals from) throws IOException, InterruptedException {
+    List<AnswerWhole.Piece> pieces = new ArrayList<>(r.pieces());
+    List<String> after = new ArrayList<>(r.after());
+    List<String> lost = new ArrayList<>(r.lost());
+    List<String> failed = new ArrayList<>(r.failed());
+    List<VirtualFile> near = new ArrayList<>();
+    for (VirtualFile f : from.files()) if (f != null) near.add(f);
+    String head = "";
+    for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
+      if (!b.code()) head = b.text().stripTrailing().substring(b.text().stripTrailing().lastIndexOf('\n') + 1);
+      if (!b.code() || !b.lang().equalsIgnoreCase("java") || AiEdits.marked(b.text())) continue;
+      String said = head;
+      AnswerApply.Fields put = whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.fields(project, b.text(), said, near)).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously());
+      int n = put == null ? -1 : from.files().indexOf(put.file());
+      if (n < 0 || after.get(n) != null || !put.before().equals(from.now().get(put.file())) || !put.before().equals(from.sources().get(n).text())) continue;
+      pieces.add(new AnswerWhole.Piece(b.text(), "", n));
+      after.set(n, put.after());
+      lost.addAll(AnswerLoss.of(put.file().getName(), put.before(), put.after()));
+      failed.remove(b.text());
+    }
+    return new AnswerWhole.Result(r.text(), pieces, after, lost, failed);
   }
 
   /** files 는 sources 와 같은 차례(파일이 아니면 null), now 는 그 파일들의 지금 글. */

@@ -39,6 +39,14 @@ public final class AnswerMergeCheck {
     for (String yes : List.of("private <T extends Comparable<T>> T max(List<T> list) {\n  return null;\n}", "<T> T one(Class<T> type);", "@Override public int a() {\n}", "public @ResponseBody Map<String, Object> list(@RequestParam(value = \"page\", required = false) String page) {\n}",
                               "String a(@Pattern(regexp = \"^(a|b)$\") String b);", "@Data public class A {}", "public @interface Log {\n}")) eq(AnswerMerge.applicable("java", yes), true);
     for (String no : List.of("log.info(\"<T> T one(a);\");", "// class 를 고칩니다.\na.b(c);", "boolean a = b < c && d(e);", "@Data", "return a.get(1);", "String a = b.c(1);", "a.b(c);", "if (a(1)) {\n}", "new Foo(1);")) eq(AnswerMerge.applicable("java", no), false);
+    // 필드 · 상수만 적은 코드는 들어갈 파일을 적었을 때만.
+    eq(AnswerMerge.applicable("java", "// OrderDto.java\n@NotBlank\nprivate String cancelReason;"), true);
+    eq(AnswerMerge.applicable("java", "private String cancelReason;"), false);
+    eq(AnswerMerge.applicable("java", "// OrderDto.java\nString a = b;"), false);
+    for (String yes : List.of("private static final int MAX = 10;", "@Autowired\nprivate OrderMapper orderMapper;", "/** 사유 */\nprivate List<String> reasons = new ArrayList<>();")) eq(AnswerMerge.fields(yes), true);
+    for (String no : List.of("String a = b.c(1);", "private int a;\n\npublic int getA() {\n  return a;\n}", "public class A {\n  private int a;\n}")) eq(AnswerMerge.fields(no), false);
+    for (String yes : List.of("// OrderDto.java", "// com/a/b/OrderDto.java 에 추가", "/* OrderDto.java */", "// OrderDto 클래스에 추가", "// OrderDto 에 추가합니다", "// OrderDto 클래스", "// 파일: OrderDto.java", "// 1. OrderDto.java")) eq(AnswerMerge.named(yes + "\nprivate int a;"), "OrderDto");
+    for (String no : List.of("// OrderDto.java 에서 쓴다", "// OrderDto 클래스에서 쓴다", "/** OrderDto */", "// OrderDto", "// 주문 OrderDto 를 넣는다", "private OrderDto dto;")) eq(AnswerMerge.named(no + "\nprivate int a;") == null, true);
     eq(AnswerMerge.typed("@Mapper\npublic interface OrderMapper {\n  int deleteOrder(OrderVO vo);\n}"), true);
     eq(AnswerMerge.typed("int deleteOrder(OrderVO vo);"), false);
     eq(AnswerMerge.applicable("xml", "<sql id=\"a\">A</sql>"), true);
