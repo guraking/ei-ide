@@ -31,6 +31,12 @@ public final class AiKeep {
   /** 「경로\\0글」 이나 「경로 (1~20줄)」 의 경로. */
   private static String file(String key) { return key.replaceFirst("(?s)\0.*|\\s\\(\\d[^)]*줄\\)$", ""); }
 
+  /** 보낸 소스를 모두 지우고 새로 시작했다. */
+  public void clear() {
+    blocks.clear();
+    last = -1;
+  }
+
   /** want 글자가 넘게 비울 때까지 빼고 already 에서도 지운다. 마지막으로 보낸 글은 아직 읽는 중이라 남긴다. 뺀 글자 수를 돌려준다. */
   public int free(List<AiChat.Message> msgs, Set<String> already, int want) {
     int freed = 0;

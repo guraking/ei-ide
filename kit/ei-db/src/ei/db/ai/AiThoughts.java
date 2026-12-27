@@ -20,6 +20,13 @@ public final class AiThoughts {
     if (!answer.isBlank() && !thought.toString().isBlank()) byAnswer.put(answer, thought.toString());
   }
 
+  /** 대화에 붙는 생각 글의 길이(글자). */
+  public int length(List<AiChat.Message> messages) {
+    int out = 0;
+    for (AiChat.Message m : with(messages)) out += m.thought().length();
+    return out;
+  }
+
   /** 답마다 생각한 글을 붙인 대화. 자리가 모자라면 오래된 것부터 뺀다. */
   public List<AiChat.Message> with(List<AiChat.Message> messages) {
     List<AiChat.Message> out = new ArrayList<>(messages);

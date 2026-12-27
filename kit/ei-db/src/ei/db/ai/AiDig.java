@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,19 +18,27 @@ public final class AiDig {
   /** 처음에 붙이는 소스와, 한 번에 더 보내는 소스의 길이(글자). 나머지 자리는 AI 가 찾아 읽는다. */
   public static final int FIRST = 60_000;
   public static final int READ = 45_000;
+  /** 작은 엔진에서는 처음에 채우는 길이와 한 번에 보내는 길이를 자리의 이만큼으로 줄인다. */
+  private static final int FIRST_SHARE = 3;
+  private static final int READ_SHARE = 6;
+  /** 이만큼 차면 읽은 소스를 비우고 메모만 다시 읽는다. */
+  private static final double FULL = 0.4;
   /** 검색 · 읽기를 되풀이하는 수. */
-  public static final int ROUNDS = 24;
+  public static final int ROUNDS = 18;
   /** 새로 보낸 것이 없는 검색 · 읽기가 이만큼 이어지면 그만 찾게 한다. */
   public static final int IDLE = 3;
+  /** 답을 쓸 때 고칠 곳의 소스를 붙이는 길이(글자). */
+  public static final int PLACES = 90_000;
   /** 고른 것 말고 이름만 알리는 후보 수. */
-  private static final int OTHERS = 25;
+  private static final int OTHERS = 40;
 
   /** 질문 뒤에 붙이는, 원인을 찾는 법. */
   public static final String FIND = """
 
       [지금 할 일] 아직 답이나 코드를 쓰지 않는다. 먼저 소스를 찾아 읽으며 원인을 확인한다.
       위의 소스는 이름과 설명만 보고 고른 후보라 상관없는 것도 있고, 진짜 원인이 있는 파일이 빠졌을 수도 있다.
-      한 번에 한 걸음씩 한다. 읽은 것에서 알게 된 사실을 「메모: 파일 이름과 줄이나 메서드, 사실」 로 한 줄씩 적고, 이어서 볼 것을 아래처럼 달라고 한다.
+      읽은 것에서 알게 된 사실을 「메모: 파일 이름과 줄이나 메서드, 사실」 로 한 줄씩 적는다. 메모는 남고, 소스는 자리가 차면 지워진다. 조건식 · 칼럼 이름은 소스에 적힌 그대로 적는다.
+      이어서 볼 것은 여러 곳을 한꺼번에 아래처럼 달라고 한다. 줄 범위는 200줄 넘게 넉넉히 적는다.
       필요: 클래스이름.메서드이름 (또는 쿼리 id · 파일 · 테이블 이름, 여러 개면 쉼표로)
       필요: 파일이름.확장자 120~260 (긴 파일에서 볼 줄 범위)
       검색: 찾을 글자 (소스에 적힌 그대로. 칼럼 · 함수 · 이벤트 이름 · 화면 글자. 그 글자가 있는 파일과 줄을 모두 알려 준다)
@@ -37,7 +46,7 @@ public final class AiDig {
       - 사용자가 하는 일을 차례대로 따라간다: 화면의 버튼 · 이벤트 함수 → 그 안에서 부르는 함수와 API → 컨트롤러 → 서비스 → 쿼리 → 저장한 값을 다시 읽는 화면과 쿼리. 부르는 함수는 이름으로 짐작하지 않고 읽는다.
       - 함수 안에서는 실제로 실행되는 차례를 본다. 비동기 호출이 끝나기 전 · 실패했을 때 · 빈 값이 왔을 때 무엇이 이미 바뀌었고 무엇이 안 바뀌는가.
       - 값이 이상하면 그 칼럼 · 변수를 검색해 저장하는 곳과 읽는 곳을 모두 본다. 저장하는 모양과 찾는 조건이 맞는가, 상태가 바뀌어도 그대로 남는 값은 없는가.
-      - 에러 번호가 있으면 그 에러를 낼 수 있는 식을 찾아, 어떤 데이터일 때 나는지 말할 수 있어야 한다.
+      - 에러 번호가 있으면 그 에러를 낼 수 있는 식을 찾아, 어떤 데이터일 때 나는지 말할 수 있어야 한다. 화면에 들어갈 때 나는 에러면 그 화면이 부르는 조회를 모두 본다. 에러의 뜻은 위에 적힌 설명을 따르고 지어내지 않는다.
       원인을 읽은 줄로 설명할 수 있을 때만 「필요:」 · 「검색:」 없이 아래처럼 쓴다. 코드는 쓰지 않는다.
       원인: 파일의 어느 줄이 왜 그 증상을 만드는지
       고칠 곳: 파일의 메서드 · 쿼리 id 마다 무엇을 어떻게
@@ -60,30 +69,63 @@ public final class AiDig {
   /** 이미 결과를 준 검색만 되풀이했을 때 보내는 글. */
   public static final String AGAIN = "이미 찾아 준 검색이다. 위의 [검색: …] 결과에서 볼 곳을 골라 「필요: 파일이름.확장자 120~260」 으로 읽는다. 더 볼 것이 없으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n";
 
-  private static final Pattern NOTE = Pattern.compile("(?m)^[\\s>*#-]*(메모|원인)[*\\s]*[::][*\\s]*(\\S.*)$");
+  /** 처음에 붙일 소스의 길이. total 은 처음 질문에 쓸 수 있는 자리(글자). */
+  public static int first(int total) { return Math.min(FIRST, total / FIRST_SHARE); }
 
-  /** 찾는 동안 적은 「메모:」 · 「원인:」 을 화면에 보일 줄들로. */
-  public static List<String> notes(String said) {
-    List<String> out = new ArrayList<>();
-    for (Matcher m = NOTE.matcher(said.replaceAll("(?s)<think>.*?</think>", "")); m.find(); ) out.add((m.group(1).equals("원인") ? "원인: " : "· ") + m.group(2).replaceAll("\\*\\*|`", "").strip());
-    return out;
+  /** 한 번에 더 보낼 소스의 길이. more 는 주고받는 글 모두가 쓸 수 있는 자리(글자). */
+  public static int read(int more) { return Math.min(READ, more / READ_SHARE); }
+
+  /** used 글자를 썼으면 비울 때인가. base 는 마지막으로 비운 뒤(처음이면 처음 질문)의 길이. */
+  public static boolean full(int used, int base, int more) { return used > Math.max(more * FULL, base + read(more)); }
+
+  /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
+  public static String tidy(AiNote note) {
+    return "자리가 차서 지금까지 읽은 소스를 모두 지운다. 다음에는 [질문] 과 아래 메모만 보고 이어 간다. 메모를 고쳐 처음부터 다시 쓴다.\n" +
+           "- 「## 확인한 사실」: 답에 쓸 사실만. 파일 이름 · 줄 번호 · 메서드나 쿼리 id 와 함께 적고, 조건식 · 칼럼은 소스에 적힌 그대로 옮긴다. 틀린 메모는 지운다.\n" +
+           "- 「## 상관없는 것」: 읽어 보니 상관없던 파일과 까닭을 한 줄씩.\n" +
+           "- 「## 다음에 볼 곳」: 원인을 확정하려면 무엇을 더 봐야 하는지.\n" +
+           "읽지 않은 것을 사실로 적지 않는다. 고칠 코드는 쓰지 않는다. 읽은 파일 · 검색한 글자 · 안 본 후보 목록은 따로 남으니 적지 않는다.\n\n[지금 메모]\n" + note.text();
   }
 
-  /** 원인을 확인한 뒤 답을 쓰게 하는 글. change 면 코드로 고친다. */
-  public static String write(String question, boolean change) {
-    return "이제 확인한 원인으로 [질문] 에 답한다.\n[질문]\n" + question + "\n" +
-           (change ? "확인한 「고칠 곳」 만 코드로 고친다. 원인을 두세 문장으로 먼저 쓰고, 고칠 곳을 하나도 빠뜨리지 않는다. 고치는 파일의 그 자리를 읽지 않았으면 먼저 달라고 한다.\n" : "");
+  /** 비운 뒤 이어 가게 하는 글. base 는 소스를 뺀 처음 질문. */
+  public static String resume(String base, AiNote note) {
+    return base + "\n\n[메모] 지금까지 찾은 것이다. 읽은 소스는 자리를 비우려고 지웠다. 읽은 파일을 처음부터 다시 읽지 말고 이어서 찾는다.\n" + note.text() + FIND;
   }
 
-  /** 고르지 않은 후보들. 처음 고른 것이 틀렸을 때 볼 것이다. */
-  public static String others(AiSource source, AiPick.Result pick) {
+  /** 이미 읽은 자리를 또 달라고 했다. */
+  public static String known(List<String> again) { return "[알림] " + String.join(", ", again) + ": 이미 읽었다. 위의 소스나 메모를 쓴다.\n"; }
+
+  /** Moa 가 이어 보내는 안 본 후보의 머리글. */
+  public static final String NEXT = "\n[안 본 후보] 아직 읽지 않은 후보에서 질문에 맞는 메서드 · 쿼리만 이어 보낸다. 상관있는 것만 「메모:」 로 적는다. 여기에 원인이 있는지 본다.\n";
+
+  /** 원인을 확인한 뒤 새로 시작해 답을 쓰게 하는 글. places 는 고칠 곳의 지금 소스. */
+  public static String write(String base, AiNote note, String places, boolean change) {
+    return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다.\n" +
+           (change ? "「고칠 곳」 만 코드로 고친다. 원인을 두세 문장으로 먼저 쓰고, 고칠 곳을 하나도 빠뜨리지 않는다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
+  }
+
+  private static final Pattern PLACE = Pattern.compile("(?<![\\w$./-])[A-Za-z_$][\\w$/-]*(?:\\.[A-Za-z_$][\\w$]*)*");
+
+  /** 「고칠 곳:」 에 적힌 파일 · 클래스.메서드 이름들. 그 말이 없으면 원인 전체에서. */
+  public static List<String> places(String cause) {
+    int at = cause.lastIndexOf("고칠 곳");
+    Set<String> out = new LinkedHashSet<>();
+    for (Matcher m = PLACE.matcher(at < 0 ? cause : cause.substring(at)); m.find(); ) {
+      String name = m.group();
+      if (name.contains(".") || name.matches("[A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+")) out.add(name);
+    }
+    return List.copyOf(out);
+  }
+
+  /** 고르지 않은 후보들을 메모에 적는다. 처음 고른 것이 틀렸을 때 볼 것이다. */
+  public static void others(AiSource source, AiPick.Result pick, AiNote note) {
     Set<Path> has = new HashSet<>();
     for (AiPick.File f : pick.files()) has.add(f.path());
-    List<AiPick.File> left = AiPick.files(source, pick.found(), has, OTHERS);
-    if (left.isEmpty()) return "";
-    StringBuilder b = new StringBuilder("\n[보내지 않은 다른 후보]\n");
-    for (AiPick.File f : left) AiPick.line(b.append("- "), f);
-    return b.toString();
+    for (AiPick.File f : AiPick.files(source, pick.found(), has, OTHERS)) {
+      Set<String> names = new LinkedHashSet<>();
+      for (AiWork.Found m : f.members()) names.add(m.member());
+      note.candidate(f.relative(), f.label().replaceAll("\\s+", " ").strip(), names);
+    }
   }
 
   /** 찾는 동안 읽은 파일 가운데 답에 이름이 나온 것(없으면 읽은 것 모두)과 picked 가운데 답에 나온 것. 이어지는 질문에 쓴다. */

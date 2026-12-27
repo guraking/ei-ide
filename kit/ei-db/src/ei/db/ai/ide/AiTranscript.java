@@ -366,6 +366,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private @Nullable UnaryOperator<String> linker;
     private Consumer<String> go = to -> {};
     private @Nullable PlanCard card;
+    private @Nullable JBTextArea memo;
+    private ActionLink memoLink;
     /** 답의 코드 → 고치기 전 글과 넣는 일. */
     private Map<String, Shown> shown = Map.of();
 
@@ -378,6 +380,35 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (question != null) add(question);
       add(body);
       add(wait);
+    }
+
+    /** 찾은 내용을 적은 메모. 답을 기다리는 동안 펼쳐 두고 글만 바꾼다. */
+    void memo(String title, String text) {
+      if (memo == null) {
+        JBTextArea area = plain(text);
+        memo = area;
+        area.setForeground(NamedColorUtil.getInactiveTextColor());
+        area.setBorder(JBUI.Borders.emptyLeft(20));
+        memoLink = new ActionLink(title);
+        memoLink.setIcon(AllIcons.General.ArrowDown);
+        memoLink.addActionListener(e -> memoOpen(!area.isVisible()));
+        JPanel p = new NonOpaquePanel(new Stack(4));
+        JPanel head = new AiChip.Row(0);
+        head.add(memoLink);
+        p.add(head);
+        p.add(area);
+        following(() -> add(p, getComponentZOrder(body)));
+      }
+      else following(() -> {
+        memo.setText(text);
+        AiTranscript.this.revalidate();
+      });
+    }
+
+    private void memoOpen(boolean open) {
+      memo.setVisible(open);
+      memoLink.setIcon(open ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
+      AiTranscript.this.revalidate();
     }
 
     /** 답이 나오기 전까지 보이는 한 줄. */
@@ -503,6 +534,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       waited();
       render();
       for (View v : views) v.done();
+      if (memo != null) memoOpen(false);
     }
 
     /** 답을 다 받았다: 글과 코드가 섞인 답 전체를 복사하는 아이콘을 단다. */

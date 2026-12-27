@@ -108,12 +108,42 @@ public final class AiWorkCheck {
     check(s.lines("없는 글자", 8_000, List.of()).isEmpty() && s.lines("", 8_000, List.of()).isEmpty(), "없는 글자의 줄 검색");
     check(s.lines("deleteOrder", 10, List.of()).contains("개 더 있다"), "자리가 모자라면 남은 파일 수를 알린다");
     check(ei.db.front.AiEdits.signed("- a\n+ b\n") && !ei.db.front.AiEdits.signed("- a\n- b\n") && !ei.db.front.AiEdits.signed("a\n+ b"), "바꿀 줄만 보인 코드");
-    check(AiDig.notes("- **메모:** `A.java` 10줄, 상태만 바꾼다\n필요: B\n원인: 값이 남는다").equals(List.of("· A.java 10줄, 상태만 바꾼다", "원인: 값이 남는다")), "찾은 사실: " + AiDig.notes("- **메모:** `A.java` 10줄, 상태만 바꾼다"));
+    note();
     AiPick.File a = new AiPick.File(Path.of("/w/OrderMapper.xml"), "w/OrderMapper.xml", "", List.of(), 1);
     AiPick.File b = new AiPick.File(Path.of("/w/Order.java"), "w/Order.java", "", List.of(), 1);
     check(AiDig.kept(List.of(a), List.of(b, a), "원인: `OrderMapper.selectList` 의 조건").equals(List.of(a)), "답에 나온 파일만 남긴다");
     check(AiDig.kept(List.of(a), List.of(b), "모르겠다").equals(List.of(a, b)), "나온 것이 없으면 모두 남긴다");
     check(s.grep("없는 글자", 10_000, List.of(), Set.of()).isEmpty() && s.grep("deleteOrder", 10_000, List.of(root.resolve("a/web")), Set.of()).size() == 1, "없으면 없다고, 폴더 안에서만");
+  }
+
+  /** 찾는 동안 고쳐 쓰는 메모. */
+  private static void note() {
+    AiNote n = new AiNote("주문 삭제하면\nORA-01427");
+    n.whole("api/A.java");
+    n.candidate("w/api/A.java", "이미 읽은 것", Set.of());
+    n.candidate("w/api/OrderMapper.xml", "주문", Set.of("selectOrderList"));
+    n.candidate("w/api/B.java", "", Set.of());
+    eq(n.unseen().stream().map(AiNote.Candidate::path).toList(), List.of("w/api/OrderMapper.xml", "w/api/B.java"), "읽은 파일은 후보가 아니다");
+    check(n.text().contains("- w/api/OrderMapper.xml : 주문 selectOrderList\n- w/api/B.java\n"), "후보: " + n.text());
+    n.sent("[보낸 소스]\n── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~128줄. 왼쪽 숫자는 줄 번호다)\n71\ta\n\n── api/Big.java ──\nx\n[api/Big.java 전체 900줄] 못 받은 곳은\n");
+    eq(n.unseen().stream().map(AiNote.Candidate::path).toList(), List.of("w/api/B.java"), "보낸 것은 후보에서 빠진다");
+    check(n.known("OrderMapper.xml:71~130") && !n.known("OrderMapper.xml:120~260") && !n.known("OrderMapper.xml") && !n.known("Big.java") && !n.known("Order.list"), "이미 읽은 줄");
+    n.cleared();
+    check(!n.known("OrderMapper.xml:71~130"), "비운 뒤에는 한 번 더 볼 수 있다");
+    n.sent("── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~130줄. 왼쪽 숫자는 줄 번호다)\n");
+    n.cleared();
+    check(n.known("OrderMapper.xml:71~128"), "두 번 읽은 자리는 다시 보내지 않는다");
+    n.said("<think>메모: 생각</think>- **메모:** OrderMapper.xml 80줄 서브쿼리에 상태 조건이 없다\n필요: B");
+    n.searched("ORDER_NO");
+    check(n.text().contains("- OrderMapper.xml 80줄") && !n.text().contains("생각") && n.text().contains("(71~130줄)") && n.text().contains("# 주문 삭제하면 ORA-01427\n") && n.text().contains("- ORDER_NO"), n.text());
+    n.rewrite("```md\n## 확인한 사실\n- 정리함\n```");
+    check(n.text().contains("- 정리함") && !n.text().contains("80줄") && !n.text().contains("```"), "고쳐 쓴 메모: " + n.text());
+    n.said("원인: 지운 행까지 읽는다\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save");
+    check(n.text().contains("## 찾은 원인\n원인: 지운 행까지"), n.text());
+    n.rewrite("  ");
+    check(n.text().contains("- 정리함"), "빈 글로는 바꾸지 않는다");
+    eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
+    check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(60_000, 45_000, 130_000), "비울 때");
   }
 
   /** 주석이 하나도 없는 프로젝트: 화면 제목만 업무 말이고, 나머지는 주소와 이름이 이어 준다. */
