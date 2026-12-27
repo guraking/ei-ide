@@ -177,6 +177,21 @@ public final class FixFileCheck {
     String wrong = change("  int x();", port + "\n  int d();");
     eq(AiEdits.together(mapper + "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + wrong, "서비스에\n" + change(port, port + "\n  int c();") + "구현체에\n" + change("  int y();", "  int y();\n  int d();"), List.of("  int x();\n")).contains(mapper), true);
 
+    // 묶음 없이 쓴 코드도 다시 쓰지 않았으면 있던 차례대로 남고, 다시 썼거나 못 넣은 것은 옮기지 않는다.
+    String code = "`B.java` 의 `close`\n```java\nvoid close() {\n  end();\n}\n```\n";
+    for (String all : List.of(add + code + bad, code + bad, add + bad + code)) {
+      String kept = AiEdits.together(all, good, List.of(bad));
+      eq(kept.contains(code) && kept.contains(good) && !kept.contains(bad) && kept.contains(add) == all.contains(add), true);
+    }
+    eq(AiEdits.together(code + bad, good + code.replace("end();", "end(1);"), List.of(bad)).contains("  end();"), false);
+    eq(AiEdits.together(code + bad, good, List.of(bad, "void close() {\n  end();\n}")), good);
+    // 줄바꿈 없는 빈칸만 있는 줄도 빈 줄이다.
+    String gap = "package a;\nclass A {\n  int a() {\n    int n = 0;\n\n    n = b();\n\n    return n;\n  }\n}\n";
+    String body = "    int n = 0;\n\n    n = b();\n\n    return n;";
+    String to = gap.replace("b()", "c()");
+    eq(AiEdits.apply(gap, change(body.replace("\n\n", "\n\u00a0\n"), body.replace("b()", "c()"))).text(), to);
+    eq(AiEdits.apply(gap.replace("0;\n\n", "0;\n\u00a0\n"), change(body, body.replace("b()", "c()"))).text().replace("\u00a0", ""), to);
+
     // 첫 줄이 더 깊은 조각도 뒤의 줄이 밀리지 않는다. 자바 · 매퍼가 아니면 앞의 규칙 그대로다.
     String java = "package a;\n\n/**\n * A\n */\n@X(\"a\")\nclass A {\n  int a;\n}\n";
     eq(AiEdits.put(java, " * A\n */\n@X(\"a\")\nclass A {", " * A\n */\n@X(\"b\")\nclass A {"), java.replace("\"a\"", "\"b\""));

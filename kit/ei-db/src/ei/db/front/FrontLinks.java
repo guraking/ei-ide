@@ -25,15 +25,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 고친 화면 파일이 다른 파일과 어긋난 곳을 찾는다: 없는 파일 · 내보내지 않는 이름의 import, 자식이 받지 않는 props 와 알리지 않는 이벤트, 못 찾는 컴포넌트,
+ * 고친 화면 파일이 다른 파일과 어긋난 곳을 찾는다: 없는 파일 · export 하지 않은 이름의 import, 자식이 받지 않는 props 와 emit 하지 않는 이벤트, 못 찾는 컴포넌트,
  * JSP 의 없는 함수, 소스에 없는 다국어 키와 class. 고치기 전에도 그랬던 것과 확실하지 않은 것은 내지 않는다. IntelliJ 클래스를 쓰지 않는다.
  */
 public final class FrontLinks {
   private static final String NO_FILE = "없는 파일의 import: ";
-  private static final String NO_EXPORT = "그 파일이 내보내지 않는 이름: ";
+  private static final String NO_EXPORT = "그 파일에서 export 하지 않은 이름: ";
   private static final String NO_COMPONENT = "import 하지 않았거나 없는 컴포넌트: ";
   private static final String NO_PROP = "자식 컴포넌트가 받지 않는 props: ";
-  private static final String NO_EMIT = "자식 컴포넌트가 알리지 않는 이벤트: ";
+  private static final String NO_EMIT = "자식 컴포넌트가 emit 하지 않는 이벤트: ";
   private static final String NO_FUNCTION = "프로젝트에 없는 함수: ";
   private static final String NO_KEY = "소스에 없는 다국어 키(지어내지 말고 있는 키나 빈 문자열로): ";
   private static final String NO_CLASS = "CSS 와 다른 화면 어디에도 없는 class: ";
@@ -234,9 +234,12 @@ public final class FrontLinks {
   /** 모듈마다 주는 이름과 컴포넌트가 달라 다 알 수 없는 Nuxt 프로젝트의 폴더들. */
   private static List<String> nuxt(FrontFlow.Files files) { return files.all().stream().filter(p -> NUXT.matcher(p).matches()).map(p -> p.substring(0, p.lastIndexOf('/') + 1)).toList(); }
 
+  /** 스크립트에서 부르는 Element 의 함수. 태그로 등록한다고 쓸 수 있는 것이 아니다. */
+  private static final Pattern SERVICE = Pattern.compile("El(?:Message|Notification|Loading)|(?:El)?MessageBox");
+
   /** import 를 없앤 컴포넌트를 프로젝트가 저절로 등록하는가. path 는 모르면 빈 글이다. */
   private boolean supplied(String path, String name) {
-    if (!path.isEmpty() && !path.endsWith(".vue") || !Character.isUpperCase(name.charAt(0))) return false;
+    if (!path.isEmpty() && !path.endsWith(".vue") || !Character.isUpperCase(name.charAt(0)) || SERVICE.matcher(name).matches()) return false;
     FrontDoc d = flow.doc(path);
     return !lost(d == null ? FrontDoc.of(path, "") : d, name, true);
   }

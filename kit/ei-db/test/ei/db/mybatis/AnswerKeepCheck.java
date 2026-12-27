@@ -1,9 +1,11 @@
 package ei.db.mybatis;
 
 import ei.db.ai.AiLinks;
+import ei.db.ai.AiMarkdown;
 import ei.db.front.AiEdits;
 
 import java.util.List;
+import java.util.Set;
 
 /** 기존 코드를 주석으로 남긴 글이 깨지지 않는지. */
 public final class AnswerKeepCheck {
@@ -162,7 +164,21 @@ public final class AnswerKeepCheck {
     eq(AnswerKeep.of("A.java", "class A {\n  String a = \"저장 됨\";\n}\n", "class A {\n    String a = \"저장 됨\";\n}\n"), "class A {\n    String a = \"저장 됨\";\n}\n");
     // 들여쓰기만 다른 줄은 남기지 않는다.
     eq(AnswerKeep.of("a.ts", "const a = 1\n", "  const a = 1\n"), "  const a = 1\n");
+    told();
     System.out.println("AnswerKeepCheck 통과");
+  }
+
+  /** 코드 위의 말이 적은 넣을 곳. */
+  private static void told() {
+    Set<String> names = Set.of("OrderController", "OrderDto", "StockService");
+    record One(String said, String type, Set<String> to) {}
+    for (One o : List.of(new One("컨트롤러에 `StockService` 를 주입합니다.", "StockService", Set.of()), new One("OrderController 에 `StockService` 를 주입합니다.", "StockService", Set.of("OrderController")),
+                         new One("`OrderController` 에서 받을 필드를 추가합니다.", "LocalDate", Set.of()), new One("`OrderController` 에서 받을 필드를 `OrderDto` 에 추가합니다.", "LocalDate", Set.of("OrderDto")), new One("**OrderDto.java** (`OrderController` 연동)", "LocalDate", Set.of("OrderDto")),
+                         new One("### OrderController.java\n\n`StockService` 를 주입합니다.", "StockService", Set.of("OrderController")), new One("**1. src/main/OrderController.java**\n\n필드를 추가합니다.", "StockService", Set.of("OrderController")),
+                         new One("OrderController 는 그대로 둡니다.\n\n필드를 추가합니다.", "LocalDate", Set.of()), new One("### OrderController.java\n\n그대로 둡니다.\n\n### DTO\n\n필드를 추가합니다.", "LocalDate", Set.of()),
+                         new One("OrderDto 에 하위 목록을 추가합니다.", "OrderDto", Set.of("OrderDto")), new One("OrderDto 와 OrderController 를 고칩니다.", "LocalDate", Set.of("OrderDto", "OrderController")))) {
+      eq(AnswerApply.told(AiMarkdown.parse(o.said).get(0).text(), names, Set.of(o.type)), o.to);
+    }
   }
 
   private static void eq(Object now, Object want) {

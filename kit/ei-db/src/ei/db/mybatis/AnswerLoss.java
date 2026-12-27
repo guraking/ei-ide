@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * AI 가 고친 글을 원본과 견줘 빠지거나 달라진 것을 찾는다. 한 줄에 한 가지. before 가 비었으면 새 파일이다. IntelliJ 클래스를 쓰지 않는다.
@@ -70,7 +71,7 @@ public final class AnswerLoss {
   /** name 은 파일 이름. */
   public static List<String> of(String name, String before, String after) { return of(name, before, after, "", Set.of()); }
 
-  /** told 는 질문과 답, fresh 는 답이 새로 만든 파일의 코드들. 지운다고 말했거나 새 파일로 옮긴 문장은 빠진 것이 아니다. */
+  /** told 는 질문과 답, fresh 는 답이 새로 만든 파일의 코드들과, 옮기라고 했으면 같이 고친 파일의 새 줄들. 지운다고 말했거나 거기로 옮긴 것은 빠진 것이 아니다. */
   static List<String> of(String name, String before, String after, String told, Set<String> fresh) {
     if (before.equals(after)) return List.of();
     if (before.isBlank()) return fresh(name, after);
@@ -78,6 +79,10 @@ public final class AnswerLoss {
     if (name.endsWith(".xml")) return MapperDoc.isMapperText(before) ? queries(before, after, said) : List.of();
     List<String> out = new ArrayList<>();
     if (AiEdits.omitted(before, after)) out.add(ELIDED);
+    Set<String> to = MOVES.matcher(said).find() ? fresh : Set.of();
+    boolean same = Set.copyOf(AiLinks.methods(before)).equals(Set.copyOf(AiLinks.methods(after)));
+    // script setup 이나 함수 컴포넌트로 바꾸면 옵션 · 생명 주기 함수의 이름은 없어지는 것이 맞다.
+    boolean turned = SETUP.matcher(after).find() && !SETUP.matcher(before).find() || CLASS_COMPONENT.matcher(before).find() && !CLASS_COMPONENT.matcher(after).find();
     List<String> methods = gone(AiLinks.methods(STYLE.matcher(before).replaceAll("")), AiLinks.methods(STYLE.matcher(after).replaceAll("")));
     if (!methods.isEmpty() && FrontCheck.reads(name) && (paired(after) || !paired(before))) methods.removeAll(kept(name, before, after, methods));
     // 다른 파일로 옮기고 가져와 쓰는 것은 없어진 것이 아니다.
@@ -85,18 +90,35 @@ public final class AnswerLoss {
       Set<String> brought = imported(after);
       String rest = IMPORT.matcher(STRINGS.matcher(after).replaceAll(" ")).replaceAll(" ");
       methods.removeIf(n -> brought.contains(n) && count(rest, n) > 0);
+      if (!to.isEmpty()) methods.removeAll(to.stream().flatMap(f -> AiLinks.methods(f).stream()).toList());
+      if (turned) methods.removeAll(LIFE);
     }
     if (name.endsWith(".java")) java(out, before, after, methods, said, fresh);
     else add(out, "없어진 메서드: ", methods);
     if (PAGE.matcher(name).find()) {
-      add(out, "빠진 태그 속성: ", dropped(name, before, after));
-      add(out, "빠진 style: ", gone(styles(name, before), styles(name, after)));
+      add(out, "빠진 태그 속성: ", dropped(name, before, after, to));
+      List<String> rules = gone(styles(name, before), styles(name, after));
+      // 화면에서 쓰던 class 의 이름을 바꿨거나 그 태그가 없어졌으면 그 스타일은 없는 것이 맞다.
+      String was = STYLE.matcher(before).replaceAll(" ");
+      String is = STYLE.matcher(after).replaceAll(" ");
+      if (!name.endsWith("css")) rules.removeIf(r -> CLASS_NAME.matcher(r).results().anyMatch(c -> classed(was, c.group(1)) && !classed(is, c.group(1))));
+      add(out, "빠진 style: ", rules);
     }
     if (FrontCheck.reads(name)) {
-      out.addAll(FrontCheck.problems(name, before, after));
-      add(out, "빠진 칼럼 · 항목: ", gone(all(ENTRY, before), all(ENTRY, after)));
+      for (String l : FrontCheck.problems(name, before, after)) {
+        // JSP 에서 붙이는 .js 로 옮긴 함수는 그대로 쓸 수 있다.
+        if (!l.startsWith(FrontCheck.GONE) || to.isEmpty() || !PLAIN_PAGE.matcher(name).find()) out.add(l);
+        else add(out, FrontCheck.GONE, Stream.of(l.substring(FrontCheck.GONE.length()).split(", ")).filter(n -> to.stream().noneMatch(f -> AiLinks.methods(f).contains(n))).toList());
+      }
+      // 함수가 그대로이고 요청도 그대로 기다리는데 catch 만 줄었다. 에러 처리를 말했거나 onError · isError 로 바꿨으면 아니다.
+      if (same && WAITS.matcher(after).find() && !HANDLED.matcher(after).find() && !ERRORS_TOLD.matcher(said).find() && !turned && all(FRONT_CATCH, bare(after + "\n" + String.join("\n", to))).size() < all(FRONT_CATCH, bare(before)).size()) add(out, "빠진 예외 처리: ", List.of("catch"));
+      List<String> entries = gone(all(ENTRY, before), all(ENTRY, after));
+      List<String> added = entries.isEmpty() ? List.of() : gone(all(ENTRY, after), all(ENTRY, before));
+      // 「custName 을 customerName 으로」 처럼 말한 대로 이름을 바꾼 것이다.
+      entries.removeIf(e -> added.stream().anyMatch(n -> Pattern.compile("(?<![\\w$])" + Pattern.quote(e) + "(?![\\w$])[^\\n]{0,10}(?<![\\w$])" + Pattern.quote(n) + "[`'\"\\s]{0,3}으?로").matcher(said).find()));
+      add(out, "빠진 칼럼 · 항목: ", entries);
       List<String> runs = gone(all(RUNS, ready(before)), all(RUNS, ready(after)));
-      runs.removeIf(r -> AnswerFront.drops(told, r) || fresh.stream().anyMatch(f -> moved(r, ready(before), ready(f))));
+      runs.removeIf(r -> AnswerFront.drops(told, r) || fresh.stream().anyMatch(f -> moved(r, ready(before), ready(f))) || turned && !r.startsWith("on") || INSTEAD.containsKey(r) && count(after, INSTEAD.get(r)) > count(before, INSTEAD.get(r)));
       add(out, "빠진 문장 · 옵션: ", runs);
     }
     else {
@@ -112,9 +134,25 @@ public final class AnswerLoss {
       add(out, "쓰는데 빠진 import: ", List.copyOf(used));
     }
     List<String> notes = comments(CODE_COMMENT, name.endsWith(".java") ? written(before, after) : before);
-    add(out, "빠진 주석: ", reworded(gone(notes, comments(CODE_COMMENT, after)), notes, comments(CODE_COMMENT, after), after, said));
+    add(out, "빠진 주석: ", reworded(gone(notes, comments(CODE_COMMENT, after + "\n" + String.join("\n", fresh))), notes, comments(CODE_COMMENT, after), after, said));
     return out;
   }
+
+  /** 있던 코드를 다른 파일로 옮긴다는 말. */
+  static final Pattern MOVES = Pattern.compile("옮|분리|추출|떼어|나[누눠눴]|별도|로 ?빼|(?i:extract)");
+  private static final Pattern PLAIN_PAGE = Pattern.compile("(?i)\\.(?:jspf?|html?|tag)$");
+  private static final Pattern SETUP = Pattern.compile("<script\\b[^>]*\\bsetup\\b");
+  private static final Pattern CLASS_COMPONENT = Pattern.compile("\\bclass\\s+\\w+\\s+extends\\s+(?:React\\.)?(?:Pure)?Component\\b");
+  private static final Set<String> LIFE = Set.of("data", "setup", "beforeCreate", "created", "beforeMount", "mounted", "beforeUpdate", "updated", "beforeDestroy", "destroyed", "beforeUnmount", "unmounted", "get", "set", "handler", "constructor", "render", "componentDidMount", "componentDidUpdate", "componentWillUnmount");
+  /** 같은 일을 하는 다른 것. */
+  private static final Map<String, String> INSTEAD = Map.of("watch", "watchEffect", "useEffect", "useQuery");
+  private static final Pattern FRONT_CATCH = Pattern.compile("(?<![\\w$])(catch)\\s*+[({]");
+  private static final Pattern WAITS = Pattern.compile("\\bawait\\b|\\.then\\(");
+  private static final Pattern HANDLED = Pattern.compile("\\b(?:isError|onError)\\b");
+  private static final Pattern ERRORS_TOLD = Pattern.compile("(?i)예외|에러|오류|catch|error");
+  private static final Pattern CLASS_NAME = Pattern.compile("\\.([A-Za-z_][\\w-]*+)");
+
+  private static boolean classed(String text, String name) { return text.contains(name) && Pattern.compile("(?<![\\w-])" + Pattern.quote(name) + "(?![\\w-])").matcher(text).find(); }
 
   /** before 에서, after 의 롬복이 대신 만들어 주는 메서드를 위의 주석까지 뺀 글. */
   private static String written(String before, String after) {
@@ -198,7 +236,7 @@ public final class AnswerLoss {
     if (!said.contains("필수")) options.addAll(required(was, is));
     options.addAll(unnamed(was, is));
     add(out, "빠진 어노테이션 옵션: ", options);
-    String full = shared(was, is);
+    String full = shared(was, is) + (MOVES.matcher(said).find() ? "\n" + String.join("\n", fresh) : "");
     for (Pattern p : List.of(CATCH, THROW)) if (all(p, full).size() < all(p, was).size()) add(out, "빠진 예외 처리: ", gone(all(p, was), all(p, full)));
     List<String> calls = calls(all(BEAN_CALL, was), all(BEAN_CALL, full), was, full);
     calls.removeIf(c -> moved.test(last(c)));
@@ -591,13 +629,14 @@ public final class AnswerLoss {
   private static final int TAG_CELLS = 4_000_000;
   private static final Pattern LOOP = Pattern.compile("\\bv-for\\b|\\.map\\(|<c:forEach\\b|\\.each\\(|\\{#each\\b");
 
-  /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」 가운데 빠진 것. 다른 태그나 반복으로 바꾼 태그, 같은 태그의 다른 이벤트로 옮긴 함수는 빠진 것이 아니다. */
-  private static List<String> dropped(String name, String before, String after) {
+  /** 「&lt;태그 속성&gt;」 과 「&lt;태그&gt;」 가운데 빠진 것. 다른 태그나 반복으로 바꾼 태그, 같은 태그의 다른 이벤트로 옮긴 함수, to 로 옮긴 태그는 빠진 것이 아니다. */
+  private static List<String> dropped(String name, String before, String after, Set<String> to) {
     List<Tag> was = tags(name, before);
     List<Tag> is = tags(name, after);
     Map<String, Integer> left = new LinkedHashMap<>();
     for (Tag t : was) for (String s : names(t)) left.merge(s, 1, Integer::sum);
     for (Tag t : is) for (String s : names(t)) left.merge(s, -1, Integer::sum);
+    for (String f : to) for (Tag t : tags(name, f)) for (String s : names(t)) left.merge(s, -1, Integer::sum);
     boolean loop = LOOP.matcher(after).results().count() > LOOP.matcher(before).results().count();
     int head = 0;
     while (head < Math.min(was.size(), is.size()) && was.get(head).equals(is.get(head))) head++;
@@ -1308,7 +1347,7 @@ public final class AnswerLoss {
     if (gone.isEmpty()) return gone;
     List<String> fresh = new ArrayList<>(is);
     fresh.removeAll(Set.copyOf(was));
-    if (fresh.size() >= gone.size() && NOTES_TOLD.matcher(said).find()) return List.of();
+    if (fresh.size() >= gone.size() && NOTES_TOLD.matcher(said).find()) return new ArrayList<>();
     gone.removeIf(s -> fresh.stream().anyMatch(n -> n.contains(s)));
     if (gone.isEmpty() || gone.size() > MANY) return gone;
     List<List<String>> words = new ArrayList<>();

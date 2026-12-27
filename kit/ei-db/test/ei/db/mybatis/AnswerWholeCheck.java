@@ -87,6 +87,7 @@ public final class AnswerWholeCheck {
 
   public static void main(String[] args) {
     losses();
+    freeze();
     nearest();
     AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);
 
@@ -1457,6 +1458,71 @@ public final class AnswerWholeCheck {
     AnswerWhole.Result r = AnswerWhole.of("```js\n" + code + "\n```", List.of(front(name, text)), "");
     eq(r.after().get(0), want);
     eq(r.failed(), List.of());
+  }
+
+  private static void freeze() {
+    // 새 스타일 파일과 화면의 묶음을 같이 쓴 답.
+    String css = ".box {\n  color: red;\n}";
+    AnswerWhole.Source page = front("A.vue", "<template>\n  <div>\n    <p>a</p>\n  </div>\n</template>\n");
+    AnswerWhole.Result made = AnswerWhole.of("새 파일: src/a.css\n```css\n" + css + "\n```\n`A.vue`\n```vue\n" + change("    <p>a</p>", "    <p class=\"box\">a</p>") + "```\n", List.of(page), "", Set.of(css));
+    eq(made.failed(), List.of());
+    has(made.after().get(0), "<p class=\"box\">a</p>");
+    // 별칭을 바꾸고 주석을 고쳐 쓴 쿼리.
+    String select = "<select id=\"list\">\n  /* 주문 목록 */\n  SELECT A.NO\n    FROM TB_ORDER A\n   WHERE A.USE_YN = 'Y'\n</select>";
+    AnswerWhole.Source orders = file("OrderMapper.xml", "<mapper namespace=\"a.OrderMapper\">\n" + select + "\n</mapper>\n");
+    eq(AnswerWhole.of("```xml\n" + select.replace("A.", "O.").replace("ORDER A", "ORDER O").replace("주문 목록", "주문 내역 조회") + "\n```", List.of(orders), "주석 수정하고 별칭은 O 로 해줘").lost(), List.of());
+    // 파일 이름 뒤에 이어 쓴 같은 import 묶음은 그 파일의 것이고, 모아 다시 보인 것은 되풀이다.
+    String java = "package a;\n\nimport java.util.List;\n\npublic class %s {\n  List<String> %s() { return null; }\n}\n";
+    List<AnswerWhole.Source> two = List.of(file("AService.java", java.formatted("AService", "find")), file("BController.java", java.formatted("BController", "show")));
+    String map = change("import java.util.List;", "import java.util.List;\nimport java.util.Map;");
+    String first = "`AService.java`\n```java\n" + change("  List<String> find() { return null; }", "  Map<String, Object> find() { return null; }") + "```\n```java\n" + map + "```\n";
+    String next = "`BController.java`\n```java\n" + change("  List<String> show() { return null; }", "  Map<String, Object> show() { return null; }");
+    for (String gap : List.of("```\n```java\n", "\n")) {
+      AnswerWhole.Result r = AnswerWhole.of(first + next + gap + map + "```\n", two, "");
+      eq(r.failed(), List.of());
+      for (String after : r.after()) has(after, "import java.util.Map;");
+    }
+    AnswerWhole.Result recap = AnswerWhole.of(first + next + "```\n정리하면\n```java\n" + map + "```\n", two, "");
+    hasNot(recap.after().get(1), "import java.util.Map;");
+    // 앞의 코드 안에 적은 파일 이름은 다음 묶음을 말한 것이 아니다.
+    AnswerWhole.Result label = AnswerWhole.of("```java\n// BController.java\nprivate String nm;\n```\n화면\n" + change("  List<String> find() { return null; }", "  List<String> find() { return List.of(); }"), two, "");
+    has(label.after().get(0), "List.of()");
+    // 새로 넣는 제목이 목록의 머리글과 같다.
+    String jsp = "<table>\n<tr>\n<th>제목</th>\n<td><input name=\"title\"/></td>\n</tr>\n</table>\n<p>a</p>\n<p>b</p>\n<p>c</p>\n<p>d</p>\n<table>\n<tr>\n<th>번호</th>\n<th>작성자</th>\n</tr>\n</table>\n";
+    String cell = "<th>작성자</th>\n<td><input name=\"regNm\"/></td>\n";
+    eq(AnswerWhole.of("```jsp\n<tr>\n<th>제목</th>\n<td><input name=\"title\"/></td>\n" + cell + "</tr>\n```", List.of(front("a.jsp", jsp)), "").after().get(0), jsp.replace("\"title\"/></td>\n", "\"title\"/></td>\n" + cell));
+    // 고친 태그만 template 으로 감쌌다. 새 태그뿐이면 자리를 모른다.
+    String vue = "<template>\n  <div class=\"page\">\n    <div class=\"search\">\n      <input v-model=\"nm\" />\n      <button @click=\"load\">조회</button>\n    </div>\n    <table>\n      <tr v-for=\"r in rows\" :key=\"r.id\">\n        <td>{{ r.id }}</td>\n        <td>{{ r.nm }}</td>\n        <td><button @click=\"edit(r)\">수정</button></td>\n        <td><button @click=\"remove(r)\">삭제</button></td>\n      </tr>\n    </table>\n  </div>\n</template>\n\n<script setup>\nconst load = () => {}\n</script>\n";
+    String more = "      <button @click=\"excel\">엑셀</button>\n";
+    AnswerWhole.Result part = AnswerWhole.of("```vue\n<template>\n    <div class=\"search\">\n      <input v-model=\"nm\" />\n      <button @click=\"load\">조회</button>\n" + more + "    </div>\n</template>\n```", List.of(front("A.vue", vue)), "");
+    eq(part.after().get(0), vue.replace("조회</button>\n", "조회</button>\n" + more));
+    eq(AnswerWhole.of("```vue\n<template>\n" + more + "</template>\n```", List.of(front("A.vue", vue)), "").failed().size(), 1);
+    // 속성 없는 칸은 안의 버튼으로 고른다.
+    String hide = "<td><button v-if=\"r.ok\" @click=\"remove(r)\">삭제</button></td>";
+    eq(AnswerWhole.of("```vue\n" + hide + "\n```", List.of(front("A.vue", vue)), "").after().get(0), vue.replace("<td><button @click=\"remove(r)\">삭제</button></td>", hide));
+    eq(AnswerWhole.of("```vue\n" + hide.replace("remove(r)", "drop(r)") + "\n```", List.of(front("A.vue", vue)), "").after().get(0), null);
+    // 안 고친 문장 위의 주석은 두 번 넣지 않는다.
+    String setup = "function stop(e) {\n  return false;\n}\n\n/** 공통 설정 */\n$.ajaxSetup({\n  complete: function (xhr) {\n    alert('a');\n  }\n});\n";
+    merged("common.js", setup, setup.replace("return false;", "return true;").stripTrailing(), setup.replace("return false;", "return true;"));
+    // 닫지 않은 템플릿 글.
+    String styled = "const box = css`\n  width: 100%;\n  color: red;\n`;\n";
+    asked("styles.ts", styled, "const box = css`\n  width: 50%;\n  color: red;");
+    merged("styles.ts", styled, "const box = css`\n  width: 50%;\n  color: red;\n`;", styled.replace("100%", "50%"));
+
+    // 분리하라고 해서 새 파일로 옮긴 함수 · 태그는 빠진 것이 아니다. 옮기라는 말이 없거나 새 파일에 없으면 빠진 것이다.
+    String list = "<script src=\"a.js\"></script>\n<button onclick=\"fnGo()\">a</button>\n<script>\nfunction fnGo() {\n  a();\n}\n</script>\n";
+    String left = "<script src=\"a.js\"></script>\n<button onclick=\"fnGo()\">a</button>\n";
+    eq(AnswerLoss.of("a.jsp", list, left, "스크립트를 a.js 로 분리해줘", Set.of("function fnGo() {\n  a();\n}\n")).stream().filter(l -> l.contains("fnGo")).toList(), List.of());
+    for (String[] c : new String[][]{{"조회해줘", "function fnGo() {\n  a();\n}\n"}, {"a.js 로 분리해줘", "function fnOther() {}\n"}}) eq(AnswerLoss.of("a.jsp", list, left, c[0], Set.of(c[1])).stream().anyMatch(l -> l.contains("fnGo")), true);
+    // 요청의 catch 만 빠뜨렸다. 에러 처리를 바꾸라고 했으면 아니다.
+    String load = "export async function load() {\n  try {\n    await get();\n  } catch (e) {\n    fail();\n  }\n}\n";
+    eq(AnswerLoss.of("a.js", load, "export async function load() {\n  await get();\n}\n", "정리해줘", Set.of()), List.of("빠진 예외 처리: catch"));
+    eq(AnswerLoss.of("a.js", load, "export async function load() {\n  await get();\n}\n", "에러 처리는 공통으로 해줘", Set.of()), List.of());
+    // script setup 으로 바꾼 것과 이름을 바꾼 항목.
+    eq(AnswerLoss.of("A.vue", "<script>\nexport default {\n  props: { a: String },\n  data() {\n    return { b: 1 }\n  },\n}\n</script>\n", "<script setup>\nconst props = defineProps({ a: String })\nconst b = ref(1)\n</script>\n", "script setup 으로 바꿔줘", Set.of()).stream().filter(l -> l.contains("data") || l.contains("props")).toList(), List.of());
+    String grid = "const cols = [{ field: 'custNm' }]\n";
+    eq(AnswerLoss.of("a.js", grid, grid.replace("custNm", "userNm"), "custNm 을 userNm 으로 바꿔줘", Set.of()), List.of());
+    eq(AnswerLoss.of("a.js", grid, grid.replace("custNm", "userNm"), "custNm 옆에 userNm 을 추가해줘", Set.of()), List.of("빠진 칼럼 · 항목: custNm"));
   }
 
   private static void asked(String name, String text, String code) {

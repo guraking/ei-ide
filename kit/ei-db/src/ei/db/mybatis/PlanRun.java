@@ -523,18 +523,18 @@ public final class PlanRun {
       Problems q = problems(job, in, w, better, tables, now);
       if (!fresh && e.applied() > 0) {
         // 넣지 못한 것만 다시 쓴 답이면 앞 답에서 넣은 것도 같이 넣는다. 안 되면 앞 답을 넣은 글에 넣어 본다.
-        boolean back = BACK.matcher(w.path).matches();
-        String both = back ? AiEdits.together(answer, second, e.failed()) : second;
+        String both = AiEdits.together(answer, second, e.failed());
         AiEdits.Result joined = both.equals(second) ? better : result(text, whole, false, both, w, about);
         boolean all = joined.applied() > 0 && joined.failed().isEmpty();
-        if (!all && !better.failed().isEmpty()) {
+        boolean over = !all && !better.failed().isEmpty();
+        if (over) {
           AiEdits.Result top = result(e.text(), false, false, second, w, about);
           joined = new AiEdits.Result(top.text(), e.applied() + top.applied(), top.failed());
           all = top.applied() > 0 && top.failed().isEmpty();
           both = answer + "\n" + second;
         }
         Problems j = all && !joined.text().equals(better.text()) ? problems(job, in, w, joined, tables, now) : q;
-        if (all && (!back || better.applied() == 0 || j.count() <= q.count())) {
+        if (all && (over && !BACK.matcher(w.path).matches() || better.applied() == 0 || j.count() <= q.count())) {
           better = joined;
           q = j;
           second = both;

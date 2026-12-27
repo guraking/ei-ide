@@ -122,6 +122,11 @@ public final class FrontCheckCheck {
 
   private static void react() {
     String r = "import { useState } from 'react';\nimport { list } from './api';\nexport default function A({ id }) {\n  const [rows, setRows] = useState([]);\n  async function search() { setRows(await list(id)); }\n  return (\n    <div>\n      <button onClick={search}>조회</button>\n      {rows.map(r => <p key={r.id}>{r.nm}</p>)}\n    </div>\n  );\n}\n";
+    // 이름.함수( 로 부르는 라이브러리. 지금까지도 import 없이 쓰던 파일이면 저절로 들어오는 것이다.
+    String ask = "import { ElMessage } from 'element-plus'\nexport const a = () => ElMessage.success('a')\n";
+    eq(FrontCheck.problems("a.js", ask, ask + "export const b = () => ElMessageBox.confirm('b')\n"), List.of("선언하지 않고 쓰는 이름: ElMessageBox"));
+    ask = ask.substring(ask.indexOf("export"));
+    eq(FrontCheck.problems("a.js", ask, ask + "export const b = () => ElMessageBox.confirm('b')\n"), List.of());
     eq(FrontCheck.problems("A.jsx", r, r.replace("{search}", "{save}")), List.of("선언하지 않고 쓰는 이름: save"));
     eq(FrontCheck.problems("A.jsx", r, r.replace("</button>", "")).toString().contains("태그 짝이 맞지 않는다"), true);
     eq(FrontCheck.problems("A.jsx", r, r.replace("async function", "useEffect(() => {}, []);\n  async function")).toString().contains("useEffect"), true);

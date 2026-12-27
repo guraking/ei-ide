@@ -145,7 +145,7 @@ final class AnswerFront {
       Set<String> had = Set.copyOf(given);
       if (LANGS.contains(lang)) given.addAll(fresh(own, isNew ? answer.substring(Math.max(from, made), m.start()) : "", sources));
       if (isNew) made = m.end();
-      boolean style = STYLES.contains(lang) && sources.stream().anyMatch(s -> s.path() != null && PAGE.matcher(s.name()).find()) && !STYLE_FILE.matcher(answer.substring(Math.max(from, made), m.start())).find();
+      boolean style = !isNew && STYLES.contains(lang) && sources.stream().anyMatch(s -> s.path() != null && PAGE.matcher(s.name()).find()) && !STYLE_FILE.matcher(answer.substring(Math.max(from, made), m.start())).find();
       String replaced = oldCode;
       oldCode = null;
       if (isNew || !LANGS.contains(lang) && !STYLES.contains(lang) || AiEdits.marked(own)) continue;
@@ -220,6 +220,11 @@ final class AnswerFront {
       }
       // 「비어 있으면 안 됩니다」 는 틀린 코드를 보인 것이 아니라 고친 까닭이다. 같은 것을 또 썼으면 어느 것이 맞는지 모른다.
       boolean wrong = said.wrong && (!MUST_NOT.matcher(said.near).find() || again(code, rest));
+      // 여는 ` 뒤로 닫지 않은 것은 쓰다 끊긴 코드다.
+      if (code.chars().filter(c -> c == '`').count() % 2 == 1 && UNCLOSED.matcher(code).find()) {
+        left.put(code, where != null ? where : "");
+        continue;
+      }
       Fit fit = cut != null ? cut : wrong || (sample || brought) && overwrites(code, now) ? null : changes(code, lang.isEmpty(), said, now, homes, wholes, mixed, talk, rest);
       if (fit == null && !wrong && !said.shows && !old) fit = placed(code, replaced, said, now, talk);
       if (fit == null && !wrong && !said.shows && !old && replaced == null) fit = inside(code, said, now);
@@ -567,6 +572,32 @@ final class AnswerFront {
 
   /** 원본의 이어진 줄들에 새 줄만 더한 조각. 원본의 줄이 하나라도 빠졌거나, 더한 줄이 원본의 다른 태그를 고친 것이면 null. */
   private static @Nullable Change inserted(String text, String code) {
+    Change c = inserted(text, code, 0, Integer.MAX_VALUE);
+    if (c != null) return c;
+    // 새 줄이 멀리 있는 원본의 줄과 우연히 같을 수 있다. 조각보다 가까운 줄들끼리 따로 보아 하나만 맞으면 그 자리다.
+    List<String> had = text.lines().map(String::strip).toList();
+    Set<String> is = code.lines().map(String::strip).filter(l -> l.length() >= OWN_LINE && !BARE.matcher(l).matches()).collect(Collectors.toSet());
+    long size = code.lines().count();
+    List<int[]> near = new ArrayList<>();
+    for (int k = 0; k < had.size(); k++) {
+      if (!is.contains(had.get(k))) continue;
+      if (near.isEmpty() || k - near.get(near.size() - 1)[1] > size) near.add(new int[]{k, k});
+      else near.get(near.size() - 1)[1] = k;
+    }
+    if (near.size() < 2 || near.size() > MOST_SPOTS) return null;
+    for (int[] n : near) {
+      Change one = inserted(text, code, n[0], n[1]);
+      if (one != null && c != null) return null;
+      if (one != null) c = one;
+    }
+    return c;
+  }
+
+  /** 조각을 대 볼 자리의 수. */
+  private static final int MOST_SPOTS = 20;
+
+  /** low 부터 high 줄까지에 있는 줄만 자리를 찾는 데 쓴다. */
+  private static @Nullable Change inserted(String text, String code, int low, int high) {
     List<String> had = text.lines().toList();
     // 배열에 항목을 더하면 앞의 마지막 항목 뒤에 쉼표가 생긴다.
     boolean object = ITEM.matcher(code).lookingAt();
@@ -576,7 +607,7 @@ final class AnswerFront {
     for (int k = 0; k < lines.size(); k++) at.merge(lines.get(k).strip(), k, (a, b) -> -1);
     // 원본에 하나뿐인 줄. 태그 이름뿐인 줄은 그것밖에 없을 때만 본다.
     List<Integer> anchors = new ArrayList<>();
-    for (boolean bare : new boolean[]{false, true}) if (anchors.isEmpty()) for (int k = 0; k < is.size(); k++) if ((bare ? is.get(k).startsWith("<") : is.get(k).length() >= OWN_LINE && !BARE.matcher(is.get(k)).matches()) && at.getOrDefault(is.get(k), -1) >= 0) anchors.add(k);
+    for (boolean bare : new boolean[]{false, true}) if (anchors.isEmpty()) for (int k = 0; k < is.size(); k++) if ((bare ? is.get(k).startsWith("<") : is.get(k).length() >= OWN_LINE && !BARE.matcher(is.get(k)).matches()) && at.getOrDefault(is.get(k), -1) >= low && at.get(is.get(k)) <= high) anchors.add(k);
     if (anchors.isEmpty()) return null;
     int first = anchors.get(0);
     int last = anchors.get(anchors.size() - 1);
@@ -644,6 +675,8 @@ final class AnswerFront {
   /** 여러 태그가 같이 쓰는 속성. */
   private static final Pattern COMMON = Pattern.compile("(?::?(?:class|className|style|type|size|align|width|value|key|border|disabled|variant|color)|v-(?:if|else|for|else-if))(?:=.*)?", Pattern.DOTALL);
 
+  private static Set<String> keyed(Tag t) { return t.attributes.stream().filter(a -> KEY.matcher(a).lookingAt()).collect(Collectors.toSet()); }
+
   /** 태그 하나를 고친 조각의 새 줄은 이보다 적다. */
   private static final int FRESH_LINES = 300;
 
@@ -668,6 +701,14 @@ final class AnswerFront {
       two = same == most;
       most = same;
       at = k;
+    }
+    // <td> 처럼 속성이 없는 태그가 여럿이면 첫 자식을 다른 것과 가르는 속성으로 고른다.
+    Set<String> child = !two || open || !root.attributes.isEmpty() || now.size() < 2 ? Set.of() : keyed(now.get(1));
+    if (!child.isEmpty()) {
+      List<Integer> same = new ArrayList<>();
+      for (int k = 0; k + 1 < old.size(); k++) if (old.get(k).name.equals(root.name) && old.get(k).attributes.isEmpty() && old.get(k + 1).from < end(text, old, k) && old.get(k + 1).name.equals(now.get(1).name) && keyed(old.get(k + 1)).equals(child)) same.add(k);
+      two = same.size() != 1;
+      if (!two) at = same.get(0);
     }
     int end = at < 0 || two ? -1 : open ? old.get(at).to : end(text, old, at);
     if (end < 0) return null;
@@ -1589,7 +1630,15 @@ final class AnswerFront {
         if (to == null) return null;
         out.add(new Change(had.get(at), tag(had.get(at)) + to + had.get(at).substring(tag(had.get(at)).length() + was.length())));
       }
-      else if (elided || !script && !tagged(was, inner)) return null;
+      else if (elided || !script && !tagged(was, inner)) {
+        if (elided || whole || !now.group(1).equalsIgnoreCase("template")) return null;
+        // template 으로 감싸 고친 태그만 적은 것은 감싸지 않은 조각과 같다.
+        String part = inner.replaceAll("\\A\\s*\\n|\\s+\\z", "");
+        Change c = inserted(had.get(at), part);
+        if (c == null) c = element(had.get(at), part, talk);
+        if (c == null || text.indexOf(c.was) != text.lastIndexOf(c.was)) return null;
+        out.add(c);
+      }
       else {
         // 스타일만 적은 조각은 원본의 여는 태그를 쓴다.
         String tag = tag(now.group()).equals(STYLE) || !whole && now.group(1).equalsIgnoreCase("style") && !SECTION.matcher(told).find() && tag(now.group()).matches("<style lang=\"\\w+\">") ? tag(had.get(at)) : tag(now.group());
@@ -2169,14 +2218,14 @@ final class AnswerFront {
       String more = same.isEmpty() && room && !AiEdits.elided(text, now.text) ? more(name, text, now, last, told) : null;
       if (more != null) {
         out.add(new Change(more, now.kind.equals(READY) ? more + "\n\n" + indented(now, more) : indented(now, more) + "\n\n" + more));
-        rest = rest.replace(now.text, "");
+        rest = drop(rest, now.text, text);
       }
       if (same.size() != 1 || AiEdits.omitted(same.get(0).text, now.text)) continue;
       Call was = same.get(0);
       if (!used.add(was)) return code;
       String indent = AiEdits.indentAt(was.text, 0);
       String to = indented(now, was.text).replaceFirst(";\\z", "") + (was.text.endsWith(";") ? ";" : "");
-      rest = rest.replace(now.text, "");
+      rest = drop(rest, now.text, text);
       // 이름으로 넘기거나 의존성 배열에 적은 새 함수는 이 문장보다 먼저 만들어야 한다.
       for (FrontCheck.Unit u : units(piece(name), rest)) {
         if (u.block() >= 0 || shape(rest, u) != Shape.DECLARED || HOISTED.matcher(body(rest, u)).matches() || word(text, u.name()) || !Pattern.compile((RUNS.matcher(body(rest, u)).find() ? "[(,\\[]" : "[(,]") + "\\s*" + Pattern.quote(u.name()) + "\\s*[,)\\]]").matcher(now.text).find()) continue;
@@ -2248,9 +2297,28 @@ final class AnswerFront {
       if (left.size() * 2 < had.size() || !kept(was, now) || AiEdits.omitted(was, now) || ELLIPSIS.matcher(now).find() || DOTS.matcher(now).find()) continue;
       String tail = text.substring(stop, text.indexOf('\n', stop) < 0 ? text.length() : text.indexOf('\n', stop));
       out.add(new Change(was + tail, indent + AiEdits.indented(now.strip(), level, indent) + tail));
-      rest = rest.replace(now, "");
+      rest = drop(rest, code.substring(m.start(), code.indexOf('\n', end) < 0 ? code.length() : code.indexOf('\n', end)), text);
     }
     return rest;
+  }
+
+  /** code 에서 넣은 문장 done 을 뺀 글. 바로 위의 주석이 원본(text)에 있는 것이면 같이 뺀다. */
+  private static String drop(String code, String done, String text) {
+    int at = code.indexOf(done);
+    if (at < 0) return code;
+    int from = code.lastIndexOf('\n', at) + 1;
+    for (int end = from; end > 0; end = from) {
+      int above = code.lastIndexOf('\n', end - 2) + 1;
+      String line = code.substring(above, end).strip();
+      if (line.endsWith("*/")) above = code.lastIndexOf('\n', code.lastIndexOf("/*", end)) + 1;
+      if (!line.startsWith("//") && !(line.endsWith("*/") && code.startsWith("/*", above + AiEdits.indentAt(code, above).length()))) break;
+      from = above;
+    }
+    String note = code.substring(from, code.lastIndexOf('\n', at) + 1);
+    if (!note.isBlank() && !lines(text).containsAll(lines(note))) return code.replace(done, "");
+    // 문장이 있던 자리의 빈 줄이 앞뒤로 겹치지 않게 한다.
+    String left = code.substring(at).replace(done, "").replaceFirst("\\A(?:[ \\t]*+\\n)++", "");
+    return left.isBlank() ? code.substring(0, from).stripTrailing() + "\n" : code.substring(0, from) + left;
   }
 
   /** 고른 것(1)에 이벤트(2 나 4)를 거는 문장의 시작. 3 은 안에서 다시 고르는 것. */
@@ -2275,7 +2343,7 @@ final class AnswerFront {
       int line = code.indexOf('\n', end) < 0 ? code.length() : code.indexOf('\n', end);
       String one = code.substring(m.start(), line);
       if (!code.substring(end - 1, line).strip().matches("\\);?") || AiEdits.elided(text, one) || ELLIPSIS.matcher(one).find() || DOTS.matcher(one).find()) return code;
-      rest = rest.replace(one, "");
+      rest = drop(rest, one, text);
       if (has(text, one)) continue;
       if (!bound.add(bound(m.toMatchResult()))) return code;
       more.append('\n').append(indent).append(AiEdits.indented(one.strip(), level, indent)).append('\n');
@@ -2297,6 +2365,9 @@ final class AnswerFront {
     }
     return -1;
   }
+
+  /** css` · styled.div` · = ` 로 열고 그 줄을 끝냈는데 뒤에 닫는 ` 가 없는 글. */
+  private static final Pattern UNCLOSED = Pattern.compile("(?:[=(]|\\b(?:css|keyframes|createGlobalStyle|styled[\\w.$]*+(?:\\([^()`]*+\\))?+)(?:<[^<>`]*+>)?+)[ \\t]*+`[ \\t]*+\\n[^`]*+\\z");
 
   /** 컴포넌트를 여는 한 줄. 이름은 1 이나 2. */
   private static final Pattern OPENING = Pattern.compile("(?m)^(?:export\\s+(?:default\\s+)?)?(?:const\\s+([A-Z][\\w$]*+)\\b[^\\n]*=>|function\\s+([A-Z][\\w$]*+)\\b[^\\n]*\\))\\s*\\{[ \\t]*$");

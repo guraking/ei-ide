@@ -166,8 +166,8 @@ public final class PlanRunCheck {
     String line = "B.vue 자식 컴포넌트가 받지 않는 props: list (Grid.vue)";
     Set<String> changed = new java.util.LinkedHashSet<>(List.of("/p/src/Grid.vue", "/p/src/api/index.js", "/p/src/router/index.js", "/p/src/ko.json"));
     eq(PlanRun.cause(line, changed, Map.of()), "/p/src/Grid.vue");
-    eq(PlanRun.cause("B.vue 그 파일이 내보내지 않는 이름: save (@/api)", changed, Map.of()), "/p/src/api/index.js");
-    eq(PlanRun.cause("B.vue 그 파일이 내보내지 않는 이름: save (../api/index.js)", Set.of("/p/src/api/index.js"), Map.of()), "/p/src/api/index.js");
+    eq(PlanRun.cause("B.vue 그 파일에서 export 하지 않은 이름: save (@/api)", changed, Map.of()), "/p/src/api/index.js");
+    eq(PlanRun.cause("B.vue 그 파일에서 export 하지 않은 이름: save (../api/index.js)", Set.of("/p/src/api/index.js"), Map.of()), "/p/src/api/index.js");
     // 앞에서 그 줄이 적힌 파일이 먼저다.
     eq(PlanRun.cause(line, changed, Map.of("/p/src/router/index.js", List.of(line))), "/p/src/router/index.js");
     // 까닭을 모르면 마지막으로 고친 화면, 화면이 없으면 마지막으로 고친 것.

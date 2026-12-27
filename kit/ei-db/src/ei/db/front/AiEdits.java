@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -62,8 +63,8 @@ public final class AiEdits {
     return out;
   }
 
-  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, files · names 는 바로 위 줄에 적은 파일과 메서드 · 쿼리들, less · more 는 뺀 줄과 더한 줄. */
-  private record Edit(String head, String block, String search, String to, Set<String> files, Set<String> names, Set<String> less, Set<String> more) {
+  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, full 은 그 사이의 묶음 없는 코드 블록까지 둔 글, files · names 는 바로 위 줄에 적은 파일과 메서드 · 쿼리들, less · more 는 뺀 줄과 더한 줄. */
+  private record Edit(String head, String full, String block, String search, String to, Set<String> files, Set<String> names, Set<String> less, Set<String> more) {
     /** 바로 위에 서로 다른 곳을 적었다. */
     boolean apart(Edit o) { return !files.containsAll(o.files) && !o.files.containsAll(files) || !names.containsAll(o.names) && !o.names.containsAll(names); }
 
@@ -79,13 +80,21 @@ public final class AiEdits {
 
   /**
    * 다시 물은 답(second)의 앞에, first 에서 자리를 찾은 묶음 가운데 second 가 다시 쓰지 않은 것을 위의 설명과 함께 더한 답.
-   * failed 는 first 에서 자리를 찾지 못한 묶음이나 그 SEARCH. second 가 묶음을 모두 다시 썼으면 second 그대로다. 묶음 없는 코드 블록은 옮기지 않는다.
+   * 묶음 없이 쓴 코드 블록도 second 가 다시 쓰지 않았으면 더한다. failed 는 first 에서 자리를 찾지 못한 묶음이나 그 SEARCH 나 코드. second 가 모두 다시 썼으면 second 그대로다.
    */
   public static String together(String first, String second, List<String> failed) {
-    List<Edit> was = edits(first);
-    List<Edit> now = edits(second);
-    if (now.isEmpty() || now.size() >= was.size()) return second;
     List<String> left = new ArrayList<>(failed.stream().map(String::strip).toList());
+    Set<String> wrote = lines(second);
+    List<String> plain = new ArrayList<>();
+    StringBuilder tail = new StringBuilder();
+    List<Edit> was = edits(first, code -> {
+      Set<String> own = lines(code);
+      if (left.contains(code.strip()) || own.stream().filter(wrote::contains).count() * 2 >= own.size()) return false;
+      return plain.add(code);
+    }, tail);
+    List<Edit> now = edits(second, code -> false, new StringBuilder());
+    int codes = now.isEmpty() ? (int)FENCE.matcher(second).results().count() : now.size();
+    if (codes == 0 || now.size() >= was.size() && plain.isEmpty()) return second;
     List<Edit> missed = new ArrayList<>();
     // 같은 SEARCH 가 여럿이면 앞의 것은 들어갔고 뒤의 것이 들어가지 못했다.
     for (int k = was.size() - 1; k >= 0; k--) if (left.remove(was.get(k).search.strip()) || left.remove(was.get(k).block.strip())) missed.add(was.get(k));
@@ -98,7 +107,9 @@ public final class AiEdits {
     Set<Edit> again = Collections.newSetFromMap(new IdentityHashMap<>());
     again.addAll(fixed.values());
     // 앞의 어느 묶음과도 짝이 없는 묶음은 못 들어간 것을 다르게 고쳐 쓴 것이다. 그보다 많이 남은 것은 버리지 않고 둔다.
-    int free = 0;
+    int free = now.isEmpty() ? codes : 0;
+    if (now.isEmpty()) for (Edit w : was) if (!w.more.isEmpty() && wrote.containsAll(w.more)) again.add(w);
+    if (now.size() >= was.size()) again.addAll(was);
     for (Edit n : now) {
       Edit m = fixed.get(n);
       // 여러 곳에 같은 것을 고친 묶음들은 하나만 다시 쓴 것이다. 같은 곳을 적은 것이 먼저다.
@@ -112,10 +123,10 @@ public final class AiEdits {
     StringBuilder out = new StringBuilder();
     for (Edit w : was) {
       // 뺀 묶음의 바로 위 줄은 다음 묶음의 자리를 말한 것이 아니다.
-      if (again.contains(w) || missed.contains(w) && free-- > 0) out.append(w.head, 0, w.head.stripTrailing().lastIndexOf('\n') + 1);
-      else out.append(w.head).append(w.block).append('\n');
+      if (again.contains(w) || missed.contains(w) && free-- > 0) out.append(w.full, 0, w.full.stripTrailing().endsWith("```") ? w.full.length() : w.full.stripTrailing().lastIndexOf('\n') + 1);
+      else out.append(w.full).append(w.block).append('\n');
     }
-    return out + "\n" + second;
+    return out.append(tail) + "\n" + second;
   }
 
   /** 설명에 적은 파일(확장자는 뺀다)이나 클래스, 메서드 · 쿼리. 「Mapper」 나 백틱 없이 적은 소문자 낱말은 이름이 아니다. */
@@ -132,28 +143,45 @@ public final class AiEdits {
     }
   }
 
-  private static List<Edit> edits(String answer) {
+  /** 답의 묶음들. 묶음 없는 코드 블록은 keep 이 고른 것만 full 에, 마지막 묶음의 뒤에 있으면 tail 에 둔다. */
+  private static List<Edit> edits(String answer, Predicate<String> keep, StringBuilder tail) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     List<Edit> out = new ArrayList<>();
-    int from = 0;
     boolean code = false;
-    for (Matcher m = BLOCK.matcher(a); m.find(); from = m.end()) {
+    Matcher m = BLOCK.matcher(a);
+    for (int from = 0; ; from = m.end()) {
+      boolean last = !m.find();
       List<String> said = new ArrayList<>();
-      for (String l : a.substring(from, m.start()).split("\n")) {
-        if (l.strip().startsWith("```")) code = !code;
-        else if (!code) said.add(l);
+      StringBuilder full = new StringBuilder("\n");
+      // 이 사이에서 연 코드 블록.
+      List<String> open = null;
+      int kept = 0;
+      for (String l : a.substring(from, last ? a.length() : m.start()).split("\n")) {
+        boolean fence = l.strip().startsWith("```");
+        if (fence) code = !code;
+        if (fence && code) open = new ArrayList<>(List.of(l));
+        else if (!fence && code && open != null) open.add(l);
+        else if (!fence && !code) {
+          said.add(l);
+          full.append(l).append('\n');
+        }
+        else if (fence && open != null && keep.test(String.join("\n", open.subList(1, open.size())))) kept = full.append(String.join("\n", open)).append("\n```\n").length();
+      }
+      if (last) {
+        tail.append(full, 0, kept);
+        return out;
       }
       String head = String.join("\n", said).strip();
       Set<String> files = new HashSet<>();
       Set<String> names = new HashSet<>();
       told(head.substring(head.lastIndexOf('\n') + 1), files, names);
       Set<String> less = lines(m.group(1));
-      Set<String> more = lines(m.group(2));
-      more.removeAll(less);
+      Set<String> added = lines(m.group(2));
+      added.removeAll(less);
       less.removeAll(lines(m.group(2)));
-      out.add(new Edit(head.isEmpty() ? "" : "\n" + head + "\n", m.group(), m.group(1), m.group(2), files, names, less, more));
+      head = head.isEmpty() ? "" : "\n" + head + "\n";
+      out.add(new Edit(head, kept == 0 ? head : full.toString(), m.group(), m.group(1), m.group(2), files, names, less, added));
     }
-    return out;
   }
 
   /** 이름이 있는 줄들. */
@@ -548,7 +576,7 @@ public final class AiEdits {
     if (found == NONE) found = only(text, lines, want, how = LIKE);
     if (found == NONE && spaced) {
       lines.removeIf(l -> blank(text, l[0], l[1]));
-      want = solid(search).lines().filter(l -> !l.isBlank()).toArray(String[]::new);
+      want = solid(search).lines().filter(l -> !blank(l, 0, l.length())).toArray(String[]::new);
       found = only(text, lines, want, how = SPACED);
       if (found >= 0 && quoted(text, lines.get(found)[0], lines.get(found + want.length - 1)[1])) found = NONE;
     }
@@ -556,7 +584,7 @@ public final class AiEdits {
   }
 
   private static boolean blank(String text, int from, int to) {
-    while (from < to && Character.isWhitespace(text.charAt(from))) from++;
+    while (from < to && Character.isWhitespace(usual(text.charAt(from)))) from++;
     return from == to;
   }
 
@@ -611,7 +639,7 @@ public final class AiEdits {
     List<String> gaps = new ArrayList<>();
     StringBuilder gap = new StringBuilder();
     for (String l : text.split("\n")) {
-      if (l.isBlank()) gap.append(l).append('\n');
+      if (blank(l, 0, l.length())) gap.append(l).append('\n');
       else {
         out.add(l);
         gaps.add(gap.toString());

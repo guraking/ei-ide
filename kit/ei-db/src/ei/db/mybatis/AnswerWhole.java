@@ -97,12 +97,18 @@ public final class AnswerWhole {
     StringBuilder left = new StringBuilder();
     int from = 0;
     int last = -1;
+    // 앞의 묶음이 코드 블록 안에서 끝났는가.
+    boolean inside = false;
     for (int[] b : AiEdits.blocks(said)) {
       String block = said.substring(b[0], b[1]);
       left.append(said, from, b[0]);
       int before = from;
       from = b[1];
       String told = said.substring(before, b[0]);
+      // 앞의 코드 블록 안에 적은 파일 이름은 그 코드를 말한 것이다.
+      boolean odd = fenced(told);
+      told = FENCED.matcher(inside ? told.replaceFirst("(?m)^[ \\t]*+```.*+", "") : told).replaceAll("");
+      inside ^= odd;
       Set<String> only = new LinkedHashSet<>();
       if (files.containsKey(b[0])) only.add(files.get(b[0]));
       // 같은 묶음을 또 썼으면 다른 파일을 말한 때만 넣는다.
@@ -112,6 +118,9 @@ public final class AnswerWhole {
         List<Integer> layer = rest.isEmpty() ? null : role(lastLine(told), sources, rest);
         if (layer == null) layer = role(told, sources, rest);
         if (layer != null && layer.size() == 1) only.add(sources.get(layer.get(0)).path());
+        // 앞의 묶음을 넣은 파일에 아직 안 넣었으면, 모아 다시 보인다는 말이 없는 한 그 파일의 것이다.
+        String near = last < 0 ? null : sources.get(last).path();
+        if (only.isEmpty() && layer == null && near != null && !seen.get(block).contains(near) && !AGAIN.matcher(lastLine(told)).find() && AiEdits.find(now.get(last), block)[0] >= 0) only.add(near);
         boolean known = !only.isEmpty();
         only.removeAll(seen.get(block));
         if (only.isEmpty()) {
@@ -171,7 +180,7 @@ public final class AnswerWhole {
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), x -> merged(x.text(), p.code() + "\n" + written, sources, true), sources, null, wholes, talk, answer, fresh));
       else if (s.path() == null) lost.addAll(raw(s.text(), full, said(talk, answer)));
-      else lost.addAll(AnswerLoss.of(s.name(), base.text(), full, talk + "\n" + answer, fresh));
+      else lost.addAll(AnswerLoss.of(s.name(), base.text(), full, talk + "\n" + answer, moved(k, sources, now, fresh, prose + "\n" + talk)));
     }
     String text = left.toString().strip();
     if (left.indexOf(HOLE) >= 0) {
@@ -197,6 +206,19 @@ public final class AnswerWhole {
     List<String> loose = pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty() ? AnswerFront.loose(said, sources) : List.of();
     failed.addAll(loose.isEmpty() ? unplaced : loose);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
+  }
+
+  /** 옮기라고 했으면 fresh 에, k 말고 다른 파일에 새로 넣은 줄들을 더한 것. */
+  private static Set<String> moved(int k, List<Source> sources, List<String> now, Set<String> fresh, String said) {
+    if (!AnswerLoss.MOVES.matcher(said).find()) return fresh;
+    Set<String> out = new LinkedHashSet<>(fresh);
+    for (int n = 0; n < now.size(); n++) {
+      Source s = sources.get(n);
+      if (n == k || s.path() == null || s.path().equals(sources.get(k).path()) || now.get(n).equals(s.text())) continue;
+      Set<String> had = s.text().lines().map(String::strip).collect(Collectors.toSet());
+      out.add(now.get(n).lines().filter(l -> !had.contains(l.strip())).collect(Collectors.joining("\n")));
+    }
+    return out;
   }
 
   /** 앞 답(was)에서 더 고친 글(now)을 완성된 코드로 보인다. 바뀐 줄은 원본(originals)과 견준다. 셋은 같은 차례다. */

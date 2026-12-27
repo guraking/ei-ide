@@ -45,6 +45,7 @@ import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
+import ei.db.front.AiEdits;
 import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerMerge;
@@ -741,8 +742,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 이 코드에 보일 버튼들. 원본이 없는 조각만 커서 자리에 넣는다. */
     static List<Put> of(String lang, String code, @Nullable Shown s) {
-      // 자리를 찾지 못해 바꿀 줄만 보인 것은 넣을 수 있는 코드가 아니다.
-      if (lang.equals("diff")) return List.of();
+      // 자리를 찾지 못해 바꿀 줄만 보인 것 · 원본에 끼우지 않은 SEARCH/REPLACE 는 넣을 수 있는 코드가 아니다.
+      if (lang.equals("diff") || AiEdits.marked(code)) return List.of();
       if (s != null && s.created != null) return List.of(CREATE);
       if (s != null && s.was.isBlank() && s.apply != null) return List.of(ADD);
       if (s != null ? s.was.isBlank() : !AnswerMerge.applicable(lang, code)) return List.of(CARET);

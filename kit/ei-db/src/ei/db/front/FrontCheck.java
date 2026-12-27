@@ -32,7 +32,7 @@ public final class FrontCheck {
   private static final String TAG = "태그 짝이 맞지 않는다: ";
   private static final String TWICE = "두 번 선언한 이름: ";
   static final String LOST_IMPORT = "쓰는데 빠진 import: ";
-  static final String GONE = "없앴는데 아직 쓰는 이름: ";
+  public static final String GONE = "없앴는데 아직 쓰는 이름: ";
   static final String NO_IMPORT = "import 가 없는 이름: ";
   static final String UNKNOWN = "script 에 없는데 화면에서 쓰는 이름: ";
   static final String UNDECLARED = "선언하지 않고 쓰는 이름: ";
@@ -110,7 +110,9 @@ public final class FrontCheck {
     Set<String> calls = plain || auto ? new LinkedHashSet<>() : undeclared(now);
     calls.removeAll(vue);
     calls.removeAll(gone);
-    calls.removeIf(n -> word(before, n));
+    // 지금까지도 import 없이 ElMessage.success( 를 쓰던 파일이면 ElMessageBox 도 그렇게 쓴다.
+    boolean given = undeclared(was).stream().anyMatch(n -> IMPORTED.matcher(n).matches());
+    calls.removeIf(n -> word(before, n) || given && IMPORTED.matcher(n).matches());
     // 저절로 import 되는 프로젝트면 import 없이 쓰는 것이 맞고, 새 이름도 다른 파일의 것일 수 있다.
     if (blank || vue.isEmpty() && calls.isEmpty() || undeclared(was).stream().noneMatch(n -> COMPOSABLE.matcher(n).matches())) {
       add(out, NO_IMPORT, vue);
@@ -398,6 +400,9 @@ public final class FrontCheck {
   /** 선언하는 말 바로 뒤의 이름. const enum A 는 A 도 본다. */
   private static final Pattern MADE = Pattern.compile("\\b(?:enum|type|interface|class|function|const|let|var|namespace)\\s++(?=([\\p{L}\\p{N}_$]++))");
 
+  /** 이름.함수( 로 부르는, import 해야 쓸 수 있는 것들. */
+  private static final Pattern IMPORTED = Pattern.compile("El[A-Z]\\w+|axios|moment|dayjs|Swal|Cookies|_|qs");
+
   /** 부르는데 선언도 import 도 없는 함수와, 선언 없이 쓰는 대문자 상수. */
   static Set<String> undeclared(FrontDoc d) {
     Set<String> out = new LinkedHashSet<>();
@@ -413,6 +418,7 @@ public final class FrontCheck {
       Tok t = d.tok(k);
       if (!t.name() || params.contains(t.text()) || d.tok(k - 1).is(".") || d.tok(k - 1).is("?.") || d.tok(k - 1).is("#") || KNOWN.contains(t.text()) || GLOBAL.contains(t.text()) || FrontDoc.KEYWORDS.contains(t.text()) || t.text().startsWith("$")) continue;
       boolean call = d.tok(k + 1).is("(") && d.pair[k + 1] > 0 && !d.tok(d.pair[k + 1] + 1).is("{") && !d.tok(d.pair[k + 1] + 1).is(":") && !d.tok(k - 1).name("function") && !d.tok(k - 1).name("new");
+      call |= d.tok(k + 1).is(".") && d.tok(k + 2).name() && d.tok(k + 3).is("(") && IMPORTED.matcher(t.text()).matches();
       // <Grid · onClick={save}
       boolean tag = !d.page && d.tok(k - 1).is("<") && Character.isUpperCase(t.text().charAt(0)) && d.deep.stream().anyMatch(x -> x.from() == d.tok(k - 1).from());
       boolean given = d.tok(k - 1).is("{") && d.tok(k - 2).is("=") && d.tok(k + 1).is("}") && !LITERAL_NAMES.contains(t.text());

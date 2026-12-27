@@ -92,11 +92,11 @@ public class FrontLinksCheck {
     eq(Map.of(), FrontLinks.problems(project(), Map.of(LIST, VUE), ""));
     eq(List.of(), vue("label=\"조회\"", "label=\"조회\" size=\"s\" class=\"order-foot\" data-id=\"1\""));
     eq(List.of("자식 컴포넌트가 받지 않는 props: list (OrderGrid.vue)"), vue(":rows=\"rows\"", ":list=\"rows\""));
-    eq(List.of("자식 컴포넌트가 알리지 않는 이벤트: @row-pick (OrderGrid.vue)"), vue("@select", "@row-pick"));
+    eq(List.of("자식 컴포넌트가 emit 하지 않는 이벤트: @row-pick (OrderGrid.vue)"), vue("@select", "@row-pick"));
     // 이름으로 등록한, 다른 폴더의 공통 컴포넌트.
     eq(List.of("자식 컴포넌트가 받지 않는 props: color (Btn.vue)"), vue("label=\"조회\"", "label=\"조회\" color=\"red\""));
-    eq(List.of("그 파일이 내보내지 않는 이름: saveOrders (@/api/order)"), vue("{ getOrders }", "{ getOrders, saveOrders }"));
-    eq(List.of("그 파일이 내보내지 않는 이름: toMonth (@group/common)"), vue("{ toDate }", "{ toDate, toMonth }"));
+    eq(List.of("그 파일에서 export 하지 않은 이름: saveOrders (@/api/order)"), vue("{ getOrders }", "{ getOrders, saveOrders }"));
+    eq(List.of("그 파일에서 export 하지 않은 이름: toMonth (@group/common)"), vue("{ toDate }", "{ toDate, toMonth }"));
     eq(List.of("없는 파일의 import: ./OrderPopup.vue"), vue("import OrderGrid", "import OrderPopup from './OrderPopup.vue'\nimport OrderGrid"));
     eq(List.of("없는 파일의 import: @/api/stock"), vue("import OrderGrid", "import { a } from '@/api/stock'\nimport OrderGrid"));
     eq(List.of(), vue("import OrderGrid", "import dayjs from 'dayjs'\nimport logo from './logo.png'\nimport './a.css'\nimport { h } from '@vendor/ui'\nimport OrderGrid"));
@@ -231,10 +231,10 @@ public class FrontLinksCheck {
     eq(Map.of(), FrontLinks.problems(w, after, Set.of(other), ""));
     // 뒤 단계에서 고칠 파일에 있어야 하는 것
     String later = "src/api/order.js 저장 API 저장하는 함수를 더한다\nsrc/views/OrderGrid.vue 표 건수를 받아 표 아래에 보인다\n";
-    eq(null, FrontLinks.without("그 파일이 내보내지 않는 이름: saveOrder (@/api/order)", later));
+    eq(null, FrontLinks.without("그 파일에서 export 하지 않은 이름: saveOrder (@/api/order)", later));
     eq(null, FrontLinks.without("자식 컴포넌트가 받지 않는 props: total (OrderGrid.vue)", later));
     eq("자식 컴포넌트가 받지 않는 props: total (Btn.vue)", FrontLinks.without("자식 컴포넌트가 받지 않는 props: total (Btn.vue), page (OrderGrid.vue)", later));
-    eq("그 파일이 내보내지 않는 이름: a (./list)", FrontLinks.without("그 파일이 내보내지 않는 이름: a (./list)", "order list 화면"));
+    eq("그 파일에서 export 하지 않은 이름: a (./list)", FrontLinks.without("그 파일에서 export 하지 않은 이름: a (./list)", "order list 화면"));
   }
 
   /** import 경로와 내보낸 이름. */
@@ -264,18 +264,18 @@ public class FrontLinksCheck {
     w = new Work().file("/r/api/stock.ts", "export const stockApi = { list() {} }\n");
     String index = "export * from './stock'\n";
     eq(List.of(), changed(w, "/r/api/index.ts", index, index + "export { stockApi as api } from './stock'\n"));
-    eq(List.of("없는 파일의 import: ./code, ./order", "그 파일이 내보내지 않는 이름: orderApi (./stock)"), changed(w, "/r/api/index.ts", index, index + "export * from './order'\nexport { a } from './code'\nexport { orderApi } from './stock'\n"));
+    eq(List.of("없는 파일의 import: ./code, ./order", "그 파일에서 export 하지 않은 이름: orderApi (./stock)"), changed(w, "/r/api/index.ts", index, index + "export * from './order'\nexport { a } from './code'\nexport { orderApi } from './stock'\n"));
     // export default 뿐인 파일을 { } 로 받기
     w = new Work().file("/r/Dialog.jsx", "export default function Dialog(props) { return <p>{props.open}</p>; }\n").file("/r/Card.jsx", "function Card() { return <p />; }\nexport { Card };\nexport default Card;\n");
     String a = "export const A = () => <p />;\n";
-    eq(List.of("그 파일이 내보내지 않는 이름: Dialog (./Dialog)"), changed(w, "/r/A.jsx", a, "import { Dialog } from './Dialog';\nimport { Card } from './Card';\nimport { default as D } from './Dialog';\n" + a));
+    eq(List.of("그 파일에서 export 하지 않은 이름: Dialog (./Dialog)"), changed(w, "/r/A.jsx", a, "import { Dialog } from './Dialog';\nimport { Card } from './Card';\nimport { default as D } from './Dialog';\n" + a));
     // API 객체에 없는 함수
     String api = "export const stockApi = {\n  list(s: S): Promise<Stock[]> { return get<Stock[]>('/a', { ...s }) },\n  detail: (id: number) => http.delete(`/a/${id}`),\n  async save(s: S) {},\n  keys: ['a']\n}\nstockApi.open = () => 1\n";
     String use = "import { stockApi } from './stock'\nexport const load = () => stockApi.list()\n";
     w = new Work().file("/r/stock.ts", api);
     eq(List.of(), changed(w, "/r/b.ts", use, use.replace("stockApi.list()", "[stockApi.detail(1), stockApi.save(), stockApi.open()]")));
-    eq(List.of("그 파일이 내보내지 않는 이름: stockApi.remove (./stock), stockApi.delete (./stock)"), changed(w, "/r/b.ts", use, use.replace("stockApi.list()", "[stockApi.remove(1), stockApi.delete(1)]")));
-    eq(Map.of("/r/b.ts", List.of("그 파일이 내보내지 않는 이름: stockApi.list (./stock)")), FrontLinks.problems(w.file("/r/b.ts", use), Map.of("/r/stock.ts", api.replace("  list(", "  search(")), ""));
+    eq(List.of("그 파일에서 export 하지 않은 이름: stockApi.remove (./stock), stockApi.delete (./stock)"), changed(w, "/r/b.ts", use, use.replace("stockApi.list()", "[stockApi.remove(1), stockApi.delete(1)]")));
+    eq(Map.of("/r/b.ts", List.of("그 파일에서 export 하지 않은 이름: stockApi.list (./stock)")), FrontLinks.problems(w.file("/r/b.ts", use), Map.of("/r/stock.ts", api.replace("  list(", "  search(")), ""));
     for (String more : List.of("stockApi[name] = 1", "Object.assign(stockApi, extra)", "register(stockApi)")) eq(List.of(), changed(new Work().file("/r/stock.ts", api + more + "\n"), "/r/b.ts", use, use.replace("list()", "remove()")));
     for (String more : List.of("[NAME]: 1,", "async [NAME]() {},", "...base,")) eq(List.of(), changed(new Work().file("/r/stock.ts", api.replace("  async save", "  " + more + "\n  async save")), "/r/b.ts", use, use.replace("list()", "remove()")));
     // 돌려주는 타입이 Promise 인 함수
@@ -306,7 +306,7 @@ public class FrontLinksCheck {
     has = "<template><div><ProductCard :product=\"p\" @buy=\"b\" /></div></template>\n<script setup>\nconst p = 1\nconst b = 2\n</script>\n";
     w.file("/n/pages/b.vue", has);
     eq(List.of(), changed(w, "/n/pages/a.vue", has, has.replace("<div>", "<div><LazyProductCard :product=\"p\" />")));
-    eq(List.of("자식 컴포넌트가 받지 않는 props: item (Card.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @purchase (Card.vue)"), changed(w, "/n/pages/a.vue", has, has.replace(":product", ":item").replace("@buy", "@purchase")));
+    eq(List.of("자식 컴포넌트가 받지 않는 props: item (Card.vue)", "자식 컴포넌트가 emit 하지 않는 이벤트: @purchase (Card.vue)"), changed(w, "/n/pages/a.vue", has, has.replace(":product", ":item").replace("@buy", "@purchase")));
     eq(List.of("import 하지 않았거나 없는 컴포넌트: <ProductFilter>"), changed(w, "/n/pages/a.vue", has, has.replace("<div>", "<div><ProductFilter />")));
     // 폴더 이름과 앞이 같은 라이브러리 태그
     w = new Work().file("/n/components/el/Table.vue", "<template><div /></template>\n<script setup>\ndefineProps({ list: Array })\n</script>\n").file("/n/pages/b.vue", "<template><div><el-table /><el-input /></div></template>");
@@ -402,7 +402,7 @@ public class FrontLinksCheck {
         .file("/r/src/OrderTable.tsx", "type Props = { rows: Order[]; onPick: (r: Order) => void };\nexport function OrderTable({ rows, onPick }: Props) {\n  return <table>{rows.map(r => <tr key={r.id} onClick={() => onPick(r)} />)}</table>;\n}\n")
         .file("/r/src/api.ts", "export const list = () => fetch('/api/orders').then(r => r.json());\n");
     eq(List.of("자식 컴포넌트가 받지 않는 props: onSelect (OrderTable.tsx)"), lines(w, list, text.replace("onPick=", "onSelect=")));
-    eq(List.of("그 파일이 내보내지 않는 이름: api.save (./api)"), lines(w, list, text.replace("api.list()", "api.save()")));
+    eq(List.of("그 파일에서 export 하지 않은 이름: api.save (./api)"), lines(w, list, text.replace("api.list()", "api.save()")));
     eq(List.of(), lines(w, list, text.replace("<OrderTable", "<OrderTable key=\"a\"")));
   }
 
@@ -465,7 +465,7 @@ public class FrontLinksCheck {
     String popup = "<template><div>{{ title }}<slot /></div></template>\n<script>\nexport default { props: { visible: Boolean, title: String }, emits: ['close'] }\n</script>\n";
     String all = "<Kid :member=\"f\" visible title=\"a\" @saved=\"f\" @close=\"f\" @click=\"f\" />";
     record One(String root, List<String> wrong) {}
-    List<String> both = List.of("자식 컴포넌트가 받지 않는 props: data (Kid.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)");
+    List<String> both = List.of("자식 컴포넌트가 받지 않는 props: data (Kid.vue)", "자식 컴포넌트가 emit 하지 않는 이벤트: @save (Kid.vue)");
     for (One o : List.of(new One("<base-popup :visible=\"true\" title=\"a\"><p /></base-popup>", both), new One("<BasePopup v-if=\"member\" /><a v-else>b</a>", both), new One("<div v-if=\"member\" /><el-dialog v-else />", List.of()), new One("<template v-if=\"member\"><div /></template><template v-else><el-dialog /></template>", List.of()), new One("<BasePopup /><el-dialog />", both), new One("<el-dialog />", List.of()), new One("<BasePopup v-bind=\"$attrs\" />", List.of()), new One("<transition><p /></transition>", List.of()))) {
       Work w = project().file("/w/app/src/views/BasePopup.vue", popup).file("/w/app/src/views/Kid.vue", kid.formatted(o.root));
       if (o.wrong == both) eq(List.of(), changed(w, page, has, has.replace("<Kid />", all)));
@@ -476,7 +476,7 @@ public class FrontLinksCheck {
     eq(Map.of(page, List.of("자식 컴포넌트가 받지 않는 props: member (Kid.vue)")), FrontLinks.problems(w, Map.of("/w/app/src/views/Kid.vue", kid.formatted("<base-popup />").replace("member: Object", "user: Object")), ""));
     // Vue 2 는 이벤트를 안쪽 컴포넌트로 넘기지 않는다.
     w = new Work().file("/v/main.js", "import Vue from 'vue'\nnew Vue({ el: '#app' })\n").file("/v/Kid.vue", kid.formatted("<el-dialog />"));
-    eq(List.of("자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)"), changed(w, "/v/A.vue", has, has.replace("<Kid />", "<Kid :data=\"f\" @save=\"f\" @saved=\"f\" />")));
+    eq(List.of("자식 컴포넌트가 emit 하지 않는 이벤트: @save (Kid.vue)"), changed(w, "/v/A.vue", has, has.replace("<Kid />", "<Kid :data=\"f\" @save=\"f\" @saved=\"f\" />")));
     // 맨 바깥 요소가 받는 속성
     for (One o : List.of(new One("<button form=\"a\" formnovalidate download=\"b\">c</button>", List.of("download")), new One("<svg fill=\"a\" stroke-width=\"1\" />", List.of()), new One("<img loading=\"lazy\" rows=\"1\">", List.of("rows")), new One("<a download loading=\"b\">c</a>", List.of("loading")), new One("<table border=\"1\" cellspacing=\"0\" data=\"a\" />", List.of("data")), new One("<form action=\"/x\" method=\"post\" novalidate size=\"1\" />", List.of("size")))) {
       w = project().file("/w/app/src/views/Kid.vue", kid.formatted(o.root));
@@ -489,7 +489,7 @@ public class FrontLinksCheck {
       eq(List.of(), changed(w, page, has, has.replace("<Kid />", "<Kid id=\"1\" @saved=\"f\" />")));
     }
     w = project().file("/w/app/src/views/Kid.vue", "<template><div /></template>\n<script>\nexport default { setup(props, ctx) { ctx.emit('saved', ctx.slots) } }\n</script>\n");
-    eq(List.of("자식 컴포넌트가 알리지 않는 이벤트: @save (Kid.vue)"), changed(w, page, has, has.replace("<Kid />", "<Kid @save=\"f\" />")));
+    eq(List.of("자식 컴포넌트가 emit 하지 않는 이벤트: @save (Kid.vue)"), changed(w, page, has, has.replace("<Kid />", "<Kid @save=\"f\" />")));
     // 부모가 먼저 쓰고 있던 새 자식
     w = project().file(page, has.replace("<Kid />", "<Kid :open=\"f\" :rows=\"f\" />"));
     String made = "<template><div /></template>\n<script setup>\ndefineProps({ open: Boolean })\n</script>\n";
@@ -612,6 +612,9 @@ public class FrontLinksCheck {
       eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, page, List.of(o.line)));
       if (o.path.endsWith("main.js")) eq(o.left == null ? List.of() : List.of(o.left), FrontLinks.unsupplied(w, "", List.of(o.line)));
     }
+    // el-* 태그를 전역 등록해도 스크립트에서 부르는 ElMessage 는 import 해야 한다.
+    Work el = new Work().file("/w/src/main.js", "import * as Icons from '@element-plus/icons-vue'\nimport all from './components'\nall.forEach(c => app.component(c.name, c))\n").file("/w/src/C.vue", "<template><el-table /><el-input /></template>\n").file(page, has);
+    eq(List.of(lost + "ElMessage, MessageBox"), FrontLinks.unsupplied(el, page, List.of(lost + "ElMessage, ElInput, MessageBox")));
     // 빠진 이름이 여럿이어도 프로젝트의 파일은 한 번만 읽어 센다.
     int[] read = {0};
     Work many = new Work() {
@@ -647,7 +650,7 @@ public class FrontLinksCheck {
     eq(List.of("자식 컴포넌트가 받지 않는 props: list (OrderTable.vue)"), changed(w, "/n/pages/a.vue", bare, bare.replace("<p />", "<OrderTable :list=\"1\" />")));
     // 제네릭 메서드 get<T>( 는 getter 가 아니다.
     w = new Work().file("/r/api.ts", "export const api = {\n  get<T>(url: string): Promise<T> { return call(url) },\n  async post<T>(url: string): Promise<T> { return call(url) },\n  get base() { return '/' },\n}\n");
-    eq(List.of("그 파일이 내보내지 않는 이름: api.put (./api)"), changed(w, "/r/a.ts", "import { api } from './api'\n", "import { api } from './api'\napi.get('/a')\napi.post('/a')\napi.put('/a')\n"));
+    eq(List.of("그 파일에서 export 하지 않은 이름: api.put (./api)"), changed(w, "/r/a.ts", "import { api } from './api'\n", "import { api } from './api'\napi.get('/a')\napi.post('/a')\napi.put('/a')\n"));
     // Emotion 의 css
     String use = "import Pic from './Pic'\nexport const A = () => <Pic src=\"a\" />\n";
     for (String[] kid : new String[][]{{"src, className", "[]"}, {"src", "[자식 컴포넌트가 받지 않는 props: css (Pic.tsx)]"}})
@@ -661,7 +664,7 @@ public class FrontLinksCheck {
     String popup = "<template>\n  <BaseModal v-model=\"open\" title=\"공지\">{{ notice }}</BaseModal>\n</template>\n<script setup>\nimport BaseModal from './BaseModal.vue'\nconst open = defineModel()\ndefineProps({ notice: Object })\ndefineEmits(['removed'])\n</script>\n";
     String has = "<template><div><BaseModal title=\"a\" /><NoticePopup :notice=\"1\" @removed=\"f\" /></div></template>\n<script setup>\nimport BaseModal from './BaseModal.vue'\nimport NoticePopup from './NoticePopup.vue'\nconst f = 1\n</script>\n";
     Work w = project().file("/w/app/src/views/BaseModal.vue", modal).file("/w/app/src/views/NoticePopup.vue", popup);
-    eq(List.of("자식 컴포넌트가 받지 않는 props: tilte (BaseModal.vue), row (NoticePopup.vue)", "자식 컴포넌트가 알리지 않는 이벤트: @deleted (NoticePopup.vue)"), changed(w, page, has, has.replace("title", "tilte").replace(":notice", ":row").replace("@removed", "@deleted")));
+    eq(List.of("자식 컴포넌트가 받지 않는 props: tilte (BaseModal.vue), row (NoticePopup.vue)", "자식 컴포넌트가 emit 하지 않는 이벤트: @deleted (NoticePopup.vue)"), changed(w, page, has, has.replace("title", "tilte").replace(":notice", ":row").replace("@removed", "@deleted")));
     eq(List.of(), changed(w, page, has, has.replace("title=\"a\"", "title=\"b\" class=\"modal\" v-model=\"f\" @click=\"f\"").replace(":notice", "title=\"b\" @update:model-value=\"f\" :notice")));
     // 속성을 손으로 넘기는 것, 같은 이름의 라이브러리 컴포넌트
     for (String other : List.of(modal.replace("class=", "v-bind=\"$attrs\" class="), modal.replace("<script setup>\n", "<script setup>\nimport { Teleport } from '@ui/portal'\n"))) eq(List.of(), changed(project().file("/w/app/src/views/BaseModal.vue", other).file("/w/app/src/views/NoticePopup.vue", popup), page, has, has.replace("title", "tilte")));
