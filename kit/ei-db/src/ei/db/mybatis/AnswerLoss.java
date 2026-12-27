@@ -1431,12 +1431,16 @@ public final class AnswerLoss {
     return out;
   }
 
+  private static final Pattern COMPARED = Pattern.compile("(?i)(?:[=<>]|\\b(?:IN|EXISTS|ANY|(?<!UNION\\s{1,99})ALL|SOME|AND|OR|ON|NOT|LIKE|BETWEEN))\\s*$");
+
   /** 결과로 나가는 SELECT 인가. 칼럼 · 조건 자리의 서브쿼리는 아니다. */
   private static boolean shows(String masked, int[] depth, List<int[]> words, int at) {
     int[] w = words.get(at);
     if (w[2] == 0) return true;
     int open = w[0];
     while (open > 0 && !(masked.charAt(open) == '(' && depth[open] == w[2] - 1)) open--;
+    // JOIN 의 ON 조건에 쓴 서브쿼리.
+    if (COMPARED.matcher(masked.substring(Math.max(0, open - LONG), open)).find()) return false;
     if (VIEW.matcher(masked.substring(Math.max(0, open - LONG), open)).find()) return true;
     for (int j = at - 1; j >= 0; j--) if (words.get(j)[2] == w[2] - 1 && words.get(j)[0] < open) return Character.toUpperCase(masked.charAt(words.get(j)[0])) == 'F';
     return false;

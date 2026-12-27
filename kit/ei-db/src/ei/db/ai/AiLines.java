@@ -1,6 +1,7 @@
 package ei.db.ai;
 
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,6 +19,8 @@ public final class AiLines {
     @Override public String toString() { return lines == null ? name : name + ":" + lines; }
   }
 
+  /** 함수들을 감싼 것(화면의 useOrder)이 이보다 길면(글자) 안의 함수들을 적는다. */
+  private static final int WRAPPER = 6_000;
   /** 「120~260」 · 「L120-L260」 · 「120줄~260줄」 · 「120」. */
   private static final String RANGE = "(?:L|줄\\s*)?(\\d{1,6})\\s*줄?(?:\\s*[~∼～–-]\\s*L?(\\d{1,6})\\s*줄?)?";
   private static final Pattern AFTER_NAME = Pattern.compile("^\\s*:?\\s*" + RANGE + "\\s*$");
@@ -70,7 +73,7 @@ public final class AiLines {
     int[] at = {0, 1};
     StringBuilder b = new StringBuilder("[" + name + " 전체 " + line(text, at, text.length()) + "줄] 못 받은 곳은 「필요: " + name + " 120~260」 처럼 줄 범위로 달라고 한다.");
     at = new int[]{0, 1};
-    List<AiMethods.Method> all = AiMethods.all(text);
+    List<AiMethods.Method> all = AiMethods.split(text, Set.of(), WRAPPER);
     String open = " 메서드 · 쿼리의 줄: ";
     for (AiMethods.Method m : all) {
       String one = open + m.name() + " " + new Range(line(text, at, m.from()), line(text, at, m.to() - 1));

@@ -153,6 +153,28 @@ public final class AiEdits {
     return out.append(tail) + "\n" + second;
   }
 
+  /**
+   * first 의 묶음 가운데 second 가 다시 쓴 파일의 것을 빼고 second 를 이은 답. second 가 그 파일의 묶음을 덜 썼으면 같은 곳을 고친 것만 바꾼다.
+   * second 에 묶음이 없으면 코드 블록은 together 와 같고, 글뿐이면 뒤에 잇는다.
+   */
+  public static String replaced(String first, String second) {
+    Set<String> known = Stream.of(first, second).flatMap(a -> TOLD.matcher(a).results()).filter(m -> m.group(1) != null).map(MatchResult::group).collect(Collectors.toSet());
+    List<Edit> now = edits(second, known, (code, at) -> false, new StringBuilder());
+    if (now.isEmpty()) return FENCE.matcher(second).find() ? together(first, second, List.of()) : first + "\n\n" + second;
+    StringBuilder tail = new StringBuilder();
+    List<Edit> was = edits(first, known, (code, at) -> true, tail);
+    if (was.isEmpty()) return together(first, second, List.of());
+    StringBuilder out = new StringBuilder();
+    for (Edit w : was) {
+      long before = was.stream().filter(o -> !elsewhere(o.at, w.at)).count();
+      long after = now.stream().filter(n -> !elsewhere(n.at, w.at)).count();
+      if (after > 0 && after < before) return together(first, second, List.of());
+      if (after == 0) out.append(w.full).append(w.block).append('\n');
+      else out.append(w.full, 0, w.full.stripTrailing().endsWith("```") ? w.full.length() : w.full.stripTrailing().lastIndexOf('\n') + 1);
+    }
+    return out.append(tail) + "\n" + second;
+  }
+
   /** 설명에 적은 파일(확장자는 뺀다)이나 클래스, 메서드 · 쿼리. 「Mapper」 나 백틱 없이 적은 소문자 낱말은 이름이 아니다. */
   private static final Pattern TOLD = Pattern.compile("(?<![\\w$])(?:([A-Za-z_$][\\w$-]*+)\\.(?:java|xml|vue|[jt]sx?|jsp|html?|s?css)\\b|(?!MyBatis|JavaScript|TypeScript)([A-Z][a-z\\d]++[A-Z][\\w$]*+)|(?<=`)([a-z_$][\\w$]*+)|([a-z][a-z\\d]*+[A-Z][\\w$]*+))");
 

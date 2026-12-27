@@ -56,6 +56,12 @@ public final class SourceFinder {
   /** 찾은 소스 하나. file 은 프로젝트 파일이 아니면(라이브러리) null, name 은 AI 가 달라고 한 이름, text 는 파일 전체, asked 는 물어본 메서드 · 쿼리(소문자, 파일을 물었으면 빈 것), lines 는 물어본 줄(전체면 null). */
   public record Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked, @Nullable AiLines.Range lines) {
     public Source(String name, String label, @Nullable VirtualFile file, String text, Set<String> asked) { this(name, label, file, text, asked, null); }
+    /** 물어본 메서드를 더한 것. 이름은 소문자로 견준다. */
+    Source with(Set<String> more) {
+      Set<String> all = new LinkedHashSet<>(asked);
+      for (String m : more) all.add(m.toLowerCase(Locale.ROOT));
+      return new Source(name, label, file, text, all, lines);
+    }
   }
 
   /** 찾은 것들과, 못 찾았거나 여럿인 이름을 AI 에게 알리는 글. */

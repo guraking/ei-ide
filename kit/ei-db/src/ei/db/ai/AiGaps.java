@@ -38,6 +38,72 @@ public final class AiGaps {
     return List.copyOf(out);
   }
 
+  private static final Pattern EDIT = Pattern.compile("(?ms)^[ \\t]*<{5,}[ \\t]*SEARCH[^\\n]*\\n(.*?)^[ \\t]*={5,9}[ \\t]*\\n(.*?)^[ \\t]*>{5,}[^\\n]*$");
+  private static final Pattern CODE = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n(.*?)(?:^[ \\t]*```[ \\t]*$|\\z)");
+  /** 부르는 자리. 이름은 두 낱말을 이은 것만: get · find 는 어디에나 있다. */
+  private static final Pattern CALL = Pattern.compile("(?<![\\w$])(?:([A-Za-z_$][\\w$]*)(?:\\(\\))?\\s*\\??\\.\\s*)?([a-z_$][a-z0-9_$]*[A-Z][\\w$]*)\\s*\\(");
+  private static final Pattern CAMEL = Pattern.compile("(?<![\\w$.])(?:([A-Za-z_$][\\w$]*)\\.)?([a-z][a-z0-9]*[A-Z][\\w$]*)(?![\\w$])");
+  private static final Pattern NOTE = Pattern.compile("^\\s*(?://|/?\\*|<!--|--).*");
+
+  /** 부르는 함수 하나. owner 는 앞에 적은 것(없으면 빈 글). */
+  public record Call(String owner, String name) {}
+
+  /**
+   * 답이 새로 쓰거나 바꾼 줄에서 부르는 함수 가운데, 답이 만들지도 받은 소스(seen)에 정의되지도 않은 것. 프로젝트에 있는 함수인지는 모른다.
+   * plan 이면 코드가 없는 계획이라 적힌 이름을 모두 본다.
+   */
+  public static List<Call> called(String answer, String seen, boolean plan) {
+    String said = answer.replace("\r", "");
+    StringBuilder fresh = new StringBuilder();
+    if (plan) fresh.append(said);
+    else {
+      Matcher m = EDIT.matcher(said);
+      StringBuilder rest = new StringBuilder(said);
+      while (m.find()) {
+        added(m.group(2), lines(m.group(1)), fresh);
+        for (int k = m.start(); k < m.end(); k++) if (rest.charAt(k) != '\n') rest.setCharAt(k, ' ');
+      }
+      Set<String> known = lines(seen);
+      Matcher c = CODE.matcher(rest);
+      while (c.find()) added(c.group(1), known, fresh);
+    }
+    String own = seen.replaceAll("(?m)^\\d+\\t", "");
+    Set<Call> out = new LinkedHashSet<>();
+    Set<String> names = new LinkedHashSet<>();
+    Matcher m = (plan ? CAMEL : CALL).matcher(fresh);
+    while (m.find()) {
+      String name = m.group(2);
+      if (!names.add(name) || AiSource.defines("java", own, name) || AiSource.defines("js", own, name) || AiSource.defines("xml", own, name)) continue;
+      if (AiSource.defines("java", fresh.toString(), name) || AiSource.defines("js", fresh.toString(), name)) continue;
+      out.add(new Call(m.group(1) == null ? "" : m.group(1), name));
+    }
+    return List.copyOf(out);
+  }
+
+  private static Set<String> lines(String text) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String l : text.split("\n")) out.add(l.replaceFirst("^\\d+\\t", "").strip());
+    return out;
+  }
+
+  private static void added(String code, Set<String> known, StringBuilder out) {
+    for (String l : code.split("\n")) if (!known.contains(l.strip()) && !NOTE.matcher(l).matches()) out.append(l).append('\n');
+  }
+
+  /** 답이 부르는 함수의 소스를 보낸 뒤에 묻는 글. */
+  public static String check(List<String> names, boolean plan) {
+    return "앞 답이 쓰는 함수 가운데 소스를 읽지 않은 것이 위에 있다: " + String.join(", ", names)
+           + "\n넘기는 값의 모양 · 빈 목록이나 null 을 넘겼을 때 돌려주는 값 · 실패했을 때 예외를 던지는지 스스로 처리하는지 · 끝나기를 기다려야 하는지를 앞 답과 하나씩 맞춰 본다."
+           + "\n모두 맞으면 「그대로 맞다」 한 줄만 쓴다. "
+           + (plan ? "틀린 것이 있으면 계획을 처음부터 끝까지 다시 쓴다."
+                   : "틀린 것이 있으면 무엇이 왜 틀렸는지 한 줄을 적고, 그 파일에서 바꿀 묶음을 빠짐없이 다시 쓴다(맞는 묶음도 함께, 이름이 같은 파일이 여럿이면 그 파일들도 모두). 고칠 것이 없는 파일은 쓰지 않는다.");
+  }
+
+  /** 앞 답이 맞다고만 한 답인가. */
+  public static boolean same(String answer) {
+    return !answer.contains("```") && !EDIT.matcher(answer.replace("\r", "")).find() && answer.contains("그대로 맞");
+  }
+
   /** 다시 묻는 글의 끝. 앞에 보낸 소스가 온다. */
   public static final String AGAIN = "앞 답에서 모른다고 했거나 읽지 않고 적은 소스가 위에 있다. 이것까지 읽고 답을 처음부터 끝까지 다시 쓴다. 고친 곳이 어디인지 · 앞 답 이야기는 적지 않는다.";
 }

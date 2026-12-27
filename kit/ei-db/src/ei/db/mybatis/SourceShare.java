@@ -87,11 +87,11 @@ public final class SourceShare {
     return new Shared(b.toString(), sent);
   }
 
-  /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 없으면 sent 가 비었다. */
-  public static Shared unsent(Project project, List<String> names, Collection<VirtualFile> near, Set<String> already, int room) {
+  /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 자리가 모자라면 asked 의 메서드만. 없으면 sent 가 비었다. */
+  public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room) {
     List<SourceFinder.Source> found = new ArrayList<>();
     for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) {
-      if (already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s);
+      if (already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s.with(asked));
     }
     StringBuilder b = new StringBuilder("[보낸 소스] 프로젝트에서 더 찾은 소스다.\n");
     List<Sent> sent = new ArrayList<>();
