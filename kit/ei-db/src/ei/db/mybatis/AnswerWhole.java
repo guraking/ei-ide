@@ -14,12 +14,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * AI 가 고칠 곳만 적은 답을 원본에 끼워, 완성된 쿼리 · 메서드로 바꾼다. 원본에서 빠진 것도 찾는다. IntelliJ 클래스를 쓰지 않는다.
@@ -82,7 +84,7 @@ public final class AnswerWhole {
     List<String> unplaced = new ArrayList<>();
     // 살펴본 코드마다, 그것이 통째로 다시 쓴 화면 파일의 경로.
     Map<String, String> wholes = new HashMap<>();
-    String said = AnswerFront.edits(answer.replace("\r", ""), sources, fresh, talk, files, wholes, unplaced);
+    String said = AnswerFront.edits(conditions(answer.replace("\r", ""), sources), sources, fresh, talk, files, wholes, unplaced);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();
@@ -205,7 +207,101 @@ public final class AnswerWhole {
     for (AiMarkdown.Block b : blocks) lost.addAll(query(b.text(), all, sources, pieces, wholes, talk, answer, fresh));
     List<String> loose = pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty() ? AnswerFront.loose(said, sources) : List.of();
     failed.addAll(loose.isEmpty() ? unplaced : loose);
+    for (String c : clauses(said, sources, now, written)) if (!failed.contains(c)) failed.add(c);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
+  }
+
+  /** 쿼리 일부만 적은 코드의 시작: 쉼표 · AND · ORDER BY 나 동적 태그. */
+  private static final Pattern CLAUSE = Pattern.compile("(?i)\\s*+(?:,|(?:AND|OR|WHERE|HAVING|(?:ORDER|GROUP)\\s++BY|(?:LEFT|RIGHT|INNER|OUTER|CROSS|FULL)\\s|JOIN)\\b|<(?:if|choose|where|trim|foreach)\\b)");
+
+  /** 바로 위 줄에서 받은 매퍼나 쿼리를 고친다고 하고 쿼리 일부만 적었는데, 고친 글(now)에도 통째로 쓴 쿼리(written)에도 없는 코드들. */
+  private static List<String> clauses(String said, List<Source> sources, List<String> now, String written) {
+    List<String> out = new ArrayList<>();
+    List<AiMarkdown.Block> blocks = AiMarkdown.parse(said);
+    for (int k = 1; k < blocks.size(); k++) {
+      AiMarkdown.Block b = blocks.get(k);
+      if (!b.code() || blocks.get(k - 1).code() || !List.of("sql", "xml").contains(AiMarkdown.extension(b.lang())) || !CLAUSE.matcher(b.text()).lookingAt() || AiEdits.marked(b.text())) continue;
+      String line = lastLine(blocks.get(k - 1).text());
+      if (!AnswerFront.CHANGES.matcher(line).find() || Stream.concat(now.stream(), Stream.of(written)).anyMatch(t -> AnswerFront.has(t, b.text()))) continue;
+      if (sources.stream().anyMatch(s -> s.path() != null && MapperDoc.isMapperText(s.text()) && (mentioned(line, s.name()) || !named(units(s.text()), line, NAMED).isEmpty()))) out.add(b.text());
+    }
+    return out;
+  }
+
+  private static final Pattern CODE = Pattern.compile("(?ms)^[ \\t]*+```[^\\n`]*+\\n(.*?)^[ \\t]*+```[ \\t]*+$");
+  private static final Pattern ADDED = Pattern.compile("추가|넣|더[하합한]|에도|도\\s*(?:같|동일|똑|마찬)");
+  /** 쿼리 이름 뒤의 「쿼리에」 「의 WHERE 절에」 「안에」. */
+  private static final String INTO = "(?![\\w$])[`\"'>)*\\s]*+(?:(?:쿼리|구문|문|조각|SQL|sql|select|WHERE|where|절)[`)*\\s]*+)*+(?:에(?!서)|의(?![가-힣])|안|내부)";
+  private static final Pattern AND = Pattern.compile("(?i)\\s*+AND\\b");
+  private static final Pattern ALIASED = Pattern.compile("(?<![\\w$#.{])([A-Za-z]\\w*+)\\.[A-Za-z]");
+  private static final Pattern VALUE = Pattern.compile("[#$]\\{[^}]*+}|'[^']*+'");
+
+  /** <if> 만 적고 바로 위 줄에서 넣을 쿼리 하나를 말한 코드를, 그 쿼리에 이어 쓴 조건들의 마지막 <if> 뒤에 넣는 묶음으로 바꾼 답. 자리를 모르는 것은 그대로 둔다. */
+  private static String conditions(String answer, List<Source> sources) {
+    StringBuilder out = new StringBuilder();
+    int from = 0;
+    List<Source> mappers = sources.stream().filter(s -> s.path() != null && MapperDoc.isMapperText(s.text())).toList();
+    // 같은 쿼리에 이어 넣으면 앞에서 넣은 글에서 찾는다.
+    Map<Source, String> now = new HashMap<>();
+    int end = 0;
+    if (!mappers.isEmpty()) for (Matcher f = CODE.matcher(answer); f.find(); end = f.end()) {
+      String code = f.group(1).stripTrailing();
+      List<MapperDoc.Node> ifs = code.stripLeading().startsWith("<if") ? added(code) : List.of();
+      String told = answer.substring(end, f.start());
+      String line = lastLine(told);
+      if (ifs.isEmpty() || !ADDED.matcher(line).find()) continue;
+      Source at = null;
+      Unit unit = null;
+      int found = 0;
+      for (Source s : mappers) for (Unit u : near(units(now.getOrDefault(s, s.text())), told)) {
+        at = s;
+        unit = u;
+        found++;
+      }
+      if (found != 1 || line.contains(unit.name) && !Pattern.compile(Pattern.quote(unit.name) + INTO).matcher(line).find()) continue;
+      String text = now.getOrDefault(at, at.text());
+      MapperDoc.Node query = AnswerMerge.parts(MapperDoc.parse(text)).get(unit.key);
+      MapperDoc.Node last = query == null ? null : lastIf(text, query, code, ifs);
+      if (last == null) continue;
+      String was = text.substring(query.start, query.end);
+      String indent = AiEdits.indentAt(text, last.start);
+      String to = text.substring(query.start, last.end) + "\n" + indent + AiEdits.indented(code.strip(), AiEdits.indentAt(code, ifs.get(0).start), indent) + text.substring(last.end, query.end);
+      now.put(at, text.substring(0, query.start) + to + text.substring(query.end));
+      out.append(answer, from, f.start()).append("<<<<<<< SEARCH\n").append(was).append("\n=======\n").append(to).append("\n>>>>>>> REPLACE");
+      from = f.end();
+    }
+    return out.append(answer.substring(from)).toString();
+  }
+
+  /** code 가 AND 로 시작하는 <if> 뿐이면 그것들, 아니면 빈 목록. */
+  private static List<MapperDoc.Node> added(String code) {
+    List<MapperDoc.Node> all = MapperDoc.parse(code).root.children.stream().filter(n -> n.name != null || !n.text.isBlank()).toList();
+    return code.stripTrailing().endsWith("</if>") && all.stream().allMatch(AnswerWhole::condition) ? all : List.of();
+  }
+
+  private static boolean condition(MapperDoc.Node n) { return "if".equals(n.name) && !n.children.isEmpty() && n.children.get(0).name == null && AND.matcher(n.children.get(0).text).lookingAt(); }
+
+  /** query 에서 AND 로 시작하는 <if> 들이 한 곳에만 있으면 그 마지막 것. 같은 test 가 이미 있거나, 새 조건의 별칭이 그 자리의 FROM · WHERE 에 없으면 null. */
+  private static @Nullable MapperDoc.Node lastIf(String text, MapperDoc.Node query, String code, List<MapperDoc.Node> fresh) {
+    List<MapperDoc.Node> all = new ArrayList<>(List.of(query));
+    List<List<MapperDoc.Node>> runs = new ArrayList<>();
+    for (int k = 0; k < all.size(); k++) {
+      MapperDoc.Node n = all.get(k);
+      if ("if".equals(n.name) && n.attr("test") != null && fresh.stream().anyMatch(f -> n.attr("test").replaceAll("\\s+", "").equals(String.valueOf(f.attr("test")).replaceAll("\\s+", "")))) return null;
+      List<MapperDoc.Node> run = n.children.stream().filter(AnswerWhole::condition).toList();
+      if (!run.isEmpty()) runs.add(run);
+      for (MapperDoc.Node c : n.children) if (c.name != null) all.add(c);
+    }
+    if (runs.size() != 1) return null;
+    MapperDoc.Node last = runs.get(0).get(runs.get(0).size() - 1);
+    String before = text.substring(query.start, runs.get(0).get(0).start);
+    String near = VALUE.matcher(before.substring(Math.max(0, before.toUpperCase(Locale.ROOT).lastIndexOf("FROM"))) + text.substring(runs.get(0).get(0).start, last.end)).replaceAll(" ");
+    Set<String> aliases = ALIASED.matcher(VALUE.matcher(code.replaceAll("<[^>]*+>", " ")).replaceAll(" ")).results().map(m -> m.group(1)).collect(Collectors.toSet());
+    // 괄호 안의 쿼리면 그 FROM 에서 지은 별칭으로 쓴 조건만 그 쿼리의 것이다.
+    String head = VALUE.matcher(text.substring(query.start, last.end)).replaceAll(" ");
+    boolean nested = head.chars().filter(c -> c == '(').count() != head.chars().filter(c -> c == ')').count();
+    if (nested && aliases.isEmpty()) return null;
+    return aliases.stream().allMatch(a -> Pattern.compile("(?i)(?<![\\w$#.])" + Pattern.quote(a) + (nested ? "(?![\\w$.])" : "(?![\\w$])")).matcher(near).find()) ? last : null;
   }
 
   /** 옮기라고 했으면 fresh 에, k 말고 다른 파일에 새로 넣은 줄들을 더한 것. */

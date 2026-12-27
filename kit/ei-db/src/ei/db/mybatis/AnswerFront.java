@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -331,12 +332,12 @@ final class AnswerFront {
     return k == lines.size() && lines.stream().anyMatch(l -> !old.contains(l));
   }
 
-  /** 태그나 { 로 시작하는 조각을 넣을 하나뿐인 자리. was 는 바로 앞에 옛 코드로 보인 코드. 맞는 자리가 둘 이상이면 null. */
+  /** 태그나 { 로 시작하는 조각을 넣을 하나뿐인 자리. was 는 바로 앞에 옛 코드로 보인 코드. 한 파일의 두 곳에 맞거나, 줄 · 이름 · 글로도 파일을 정할 수 없으면 null. */
   private static @Nullable Fit placed(String code, @Nullable String was, Said said, List<AnswerWhole.Source> all, String talk) {
     String word = said.file != null ? said.file : said.under;
     boolean tag = tagged(without(NOTES, code));
     if (!tag && was == null || ELLIPSIS.matcher(code).find() || SECTION.matcher(code).find()) return null;
-    Fit out = null;
+    Map<String, Change> fits = new LinkedHashMap<>();
     Set<String> seen = new HashSet<>();
     for (AnswerWhole.Source s : all) {
       if (s.path() == null || !seen.add(s.path()) || !FrontCheck.reads(s.name()) || word != null && !at(s.path(), word) || AiEdits.elided(s.text(), code)) continue;
@@ -351,10 +352,21 @@ final class AnswerFront {
       int at = s.text().indexOf(c.was);
       String front = s.text().substring(s.text().lastIndexOf('\n', at) + 1, Math.max(at, 0));
       if (tag && !front.isBlank()) c = line(s.text(), front + c.was, front + c.to);
-      if (out != null || s.text().indexOf(c.was) != s.text().lastIndexOf(c.was)) return null;
-      out = new Fit(s.path(), List.of(c));
+      if (s.text().indexOf(c.was) != s.text().lastIndexOf(c.was)) return null;
+      fits.put(s.path(), c);
     }
-    return out;
+    if (fits.size() > 1) fits.keySet().retainAll(tie(fits.keySet(), all, code, names(code.stripLeading().startsWith("<") ? bound(code) : code, all, Set.of()), said.all, said.weak));
+    return fits.size() != 1 ? null : new Fit(fits.keySet().iterator().next(), List.copyOf(fits.values()));
+  }
+
+  /** :show="a" · @click="b" · {{ c }} 의 값. */
+  private static final Pattern VALUES = Pattern.compile("\\s(?::|@|v-)[\\w.:@#\\[\\]-]*+=\"([^\"]*+)\"|\\{\\{([^}]*+)}}");
+
+  /** 태그의 값과 {{ }} 에 쓴 이름을 script 에서 쓰는 모양으로 적은 글. */
+  private static String bound(String code) {
+    StringBuilder out = new StringBuilder();
+    for (Matcher b = VALUES.matcher(code); b.find(); ) for (Matcher n = USED.matcher(QUOTED.matcher(b.group(1) != null ? b.group(1) : b.group(2)).replaceAll(" ")); n.find(); ) out.append("\nthis.").append(n.group()).append("; ").append(n.group()).append(';');
+    return out.toString();
   }
 
   /** 옛 코드 다음에 고친 코드를 보인다는 말. 「수정할 부분」 은 아니다. */
@@ -574,10 +586,10 @@ final class AnswerFront {
   private static @Nullable Change inserted(String text, String code) {
     Change c = inserted(text, code, 0, Integer.MAX_VALUE);
     if (c != null) return c;
-    // 새 줄이 멀리 있는 원본의 줄과 우연히 같을 수 있다. 조각보다 가까운 줄들끼리 따로 보아 하나만 맞으면 그 자리다.
+    // 새 줄이 멀리 있는 원본의 줄과 우연히 같을 수 있다. 조각보다 가까운 줄들끼리 나누어, 조각의 줄이 가장 많거나 긴 자리에서만 하나만 맞는지 본다. 한 줄만 같은 자리는 보지 않는다.
     List<String> had = text.lines().map(String::strip).toList();
     Set<String> is = code.lines().map(String::strip).filter(l -> l.length() >= OWN_LINE && !BARE.matcher(l).matches()).collect(Collectors.toSet());
-    long size = code.lines().count();
+    int size = (int)code.lines().count();
     List<int[]> near = new ArrayList<>();
     for (int k = 0; k < had.size(); k++) {
       if (!is.contains(had.get(k))) continue;
@@ -585,8 +597,24 @@ final class AnswerFront {
       else near.get(near.size() - 1)[1] = k;
     }
     if (near.size() < 2 || near.size() > MOST_SPOTS) return null;
-    for (int[] n : near) {
-      Change one = inserted(text, code, n[0], n[1]);
+    // 짧은 줄도 그 자리의 것이면 센다.
+    Set<String> all = code.lines().map(String::strip).filter(l -> !l.isEmpty() && !BARE.matcher(l).matches()).collect(Collectors.toSet());
+    int[] count = new int[near.size()];
+    int[] length = new int[near.size()];
+    for (int k = 0; k < near.size(); k++) {
+      int[] n = near.get(k);
+      int low = Math.max(n[0] - size, k == 0 ? 0 : near.get(k - 1)[1] + 1);
+      int high = Math.min(n[1] + size, k == near.size() - 1 ? had.size() - 1 : near.get(k + 1)[0] - 1);
+      List<String> same = had.subList(low, high + 1).stream().filter(all::contains).distinct().toList();
+      count[k] = same.size();
+      length[k] = same.stream().mapToInt(String::length).sum();
+    }
+    int most = Arrays.stream(count).max().getAsInt();
+    int longest = Arrays.stream(length).max().getAsInt();
+    if (most == 1) return null;
+    for (int k = 0; k < near.size(); k++) {
+      if (count[k] < 2 || count[k] < most && length[k] < longest) continue;
+      Change one = inserted(text, code, near.get(k)[0], near.get(k)[1]);
       if (one != null && c != null) return null;
       if (one != null) c = one;
     }
@@ -918,7 +946,7 @@ final class AnswerFront {
   private static final Pattern HEADING = Pattern.compile("[ \\t]*(?:(#{1,6})[ \\t].*|\\*\\*[^*]+\\*\\*[ \\t:]*)");
   private static final int BOLD = 7;
   private static final String CHANGE = "(?:고치|고칩|고친|고쳐|고칠|수정|추가|넣|바꾸|바꿉|바꿔|바꿀|바꾼|변경|작성|(?i:\\b(?:update|add|modify|change|fix|replace)\\b))";
-  private static final Pattern CHANGES = Pattern.compile(CHANGE);
+  static final Pattern CHANGES = Pattern.compile(CHANGE);
   /** 이름 뒤에 먼저 나온 말: 안 고친다(1), 불러 쓰거나 주고받는다(2), 이미 고친(3), 고친다(4). */
   private static final Pattern VERB = Pattern.compile("(" + CHANGE + "[가-힣]{0,3}\\s?(?:(?:필요|것|곳|내용|부분|점)[가은는이도]?\\s?)?(?:없|않|아니))|((?<![가-힣])(?:부르|부릅|부른|불러|불리|불린|쓰[는도고던이]|쓸|씁|써서|쓴|받|여는|열어|열 때|닫|띄우|띄운|띄울)|호출|사용[하합해할한되]|참고|참조|가져|넘기|넘겨|넘긴|넘길|넘어|전달|보내|보낸|보냅|그대로 ?(?:두|둡|둔|쓰|씁|사용|유지))|((?:수정|추가|변경|작성)[한된]|바꾼|고친|넣은)|" + CHANGE);
   /** 문장으로 끝난 줄. 아니면 제목처럼 이름만 적은 줄이다. */
@@ -3252,7 +3280,7 @@ final class AnswerFront {
     return out;
   }
 
-  private static boolean has(String text, String line) { return line.isBlank() || stands(tight(text), tight(line)); }
+  static boolean has(String text, String line) { return line.isBlank() || stands(tight(text), tight(line)); }
 
   /** 견줄 때 쓰는 글: 코드의 빈칸은 빼고, 따옴표 안과 낱말 사이 · 한글 옆의 빈칸은 남긴다. */
   private static String tight(String text) {

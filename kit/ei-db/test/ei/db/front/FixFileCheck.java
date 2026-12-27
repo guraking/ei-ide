@@ -185,6 +185,16 @@ public final class FixFileCheck {
     }
     eq(AiEdits.together(code + bad, good + code.replace("end();", "end(1);"), List.of(bad)).contains("  end();"), false);
     eq(AiEdits.together(code + bad, good, List.of(bad, "void close() {\n  end();\n}")), good);
+    // 두 파일에 같은 줄을 더하고 못 들어간 파일만 코드로 다시 썼으면, 다른 파일의 묶음은 남긴다. 두 파일을 다 다시 썼으면 둘 다 뺀다.
+    String nm = "  private String nm;";
+    String other = change("  int x;", "  int x;\n" + nm);
+    String pair = "`ADto.java`\n" + change("  int a;", "  int a;\n" + nm) + "`BDto.java`\n" + other;
+    String redo = "`BDto.java`\n```java\n" + nm + "\n```\n";
+    String kept = AiEdits.together(pair, redo, List.of(other));
+    eq(kept.contains("  int a;"), true);
+    eq(kept.contains("  int x;"), false);
+    eq(AiEdits.together(pair, "`ADto.java`\n```java\n" + nm + "\n```\n" + redo, List.of(other)).contains("SEARCH"), false);
+    eq(AiEdits.together("`ADto.java`\n```java\n" + nm + "\n```\n" + "`BDto.java`\n" + other, redo, List.of(other)).contains("ADto.java"), true);
     // 줄바꿈 없는 빈칸만 있는 줄도 빈 줄이다.
     String gap = "package a;\nclass A {\n  int a() {\n    int n = 0;\n\n    n = b();\n\n    return n;\n  }\n}\n";
     String body = "    int n = 0;\n\n    n = b();\n\n    return n;";
@@ -200,6 +210,10 @@ public final class FixFileCheck {
     eq(AiEdits.put(java, "@X(\"a \")", "@X(\"a \")") == null, true);
     eq(AiEdits.put(java, "@X(\"a\")\n\nclass A {", "x") == null, true);
     // 탭으로 들여쓴 소스에 빈칸으로 적은 답: 안 바꾼 줄은 그대로, 새 줄은 탭으로.
+    // 탭을 쓰는 파일에는 빈칸 4개씩을 탭으로 바꾼다. SQL 은 첫 단계만 바꾸고, 줄 맞춤뿐인 것은 그대로 둔다.
+    eq(AiEdits.indented("void a() {\n    if (b) {\n        c();\n    }\n}", "", "\t"), "void a() {\n\t\tif (b) {\n\t\t\tc();\n\t\t}\n\t}");
+    eq(AiEdits.indented("<select>\n    SELECT A\n         , B\n</select>", "", "\t", 1), "<select>\n\t\tSELECT A\n\t\t     , B\n\t</select>");
+    eq(AiEdits.indented("<if>\n   AND A = 1\n</if>", "", "\t"), "<if>\n\t   AND A = 1\n\t</if>");
     String tab = "package a;\nclass A {\n\tvoid a() {\n\t\tb();\n\t}\n}\n";
     eq(AiEdits.apply(tab, change("    void a() {\n        b();\n    }", "    void a() {\n        if (c) {\n            b();\n        }\n    }")).text(), tab.replace("\t\tb();\n", "\t\tif (c) {\n\t\t\tb();\n\t\t}\n"));
     // SEARCH 의 첫 줄보다 덜 들여쓴 새 줄.

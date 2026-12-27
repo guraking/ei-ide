@@ -115,10 +115,22 @@ public final class AnswerApply {
   private static final String TITLE = "# ";
   /** 파일 이름만 적은 줄. */
   private static final Pattern FILE_LINE = Pattern.compile("^[^\\p{L}]*+(?:파일[^\\p{L}]*+)?(?:[\\w-]++/)*+[A-Z]\\w*+\\.java\\b[`*:\\s]*+(?:[(\\-].*)?$");
+  private static final Pattern XML_LINE = Pattern.compile("^[^\\p{L}]*+(?:파일[^\\p{L}]*+)?(?:[\\w.-]++/)*+[\\w-]++\\.xml\\b[`*:\\s]*+(?:[(\\-].*)?$");
   private static final Pattern CLASS_NAME = Pattern.compile("(?<!\\w)[A-Z]\\w*+");
+  /** 이름만 적은 줄에서 이름 앞뒤의 번호와 부호. */
+  private static final Pattern AROUND = Pattern.compile("^[^\\p{L}]++|[^\\w\\p{L}]++$");
   /** 이 파일이 아니라 다른 것을 가리키는 말, 넣을 곳을 가리키는 말. */
-  private static final String NOT_HERE = "(?!`?\\s*(?:에서|에 있))";
-  private static final String HERE = "(?=`?\\s*에(?!서|게| 있| 의존| 대한))";
+  private static final String KIND = "`?(?:\\s*(?:인터페이스|클래스|파일|구현체))?+\\s*";
+  private static final String NOT_HERE = "(?!" + KIND + "(?:에서|에 있|에\\s*(?:맞[추춰게]|따라|따른|필요|담|추가(?:한|된))|(?:이|가|처럼)(?!\\p{L})|[와과](?!\\p{L})(?!\\s*`?[A-Z])|[은는]\\s+그대로|[을를]?\\s*(?:호출|부르|통해|쓰는|사용|참조|주입)|의(?!\\p{L}).*?(?:맞[추춰게]|호출|부르|처럼)))";
+  private static final String HERE = NOT_HERE + "(?=" + KIND + "에(?!서|게| 의존| 대한))";
+  /** 이름 뒤에서 거기에 넣거나 그것을 고치라는 말, 문장의 끝. */
+  private static final String PUT = "(?:\\.java)?" + KIND + "(?:에(?:는|도)?\\s(?:(?!담|채[우워]|값)[^.])*?(?:추가|넣|작성|구현|만[들듭])(?!\\s*(?:한|된|할|했|하?도록|하?는))|[을를]\\s(?:다음과 같이\\s)?(?:수정|변경|고[치칩]))";
+  private static final Pattern SENTENCE = Pattern.compile("(?:[다요][.:]?|\\.)$");
+  /** 매퍼에 넣으라는 말, 서비스를 같이 적은 말. */
+  private static final Pattern TO_MAPPER = Pattern.compile("매퍼|(?<!\\w)(?:[Mm]apper|DAO|Dao)(?!\\w)");
+  private static final Pattern TO_SERVICE = Pattern.compile("서비스|(?<!\\w)[Ss]ervice(?!\\w)");
+  /** 값을 돌려주거나 담기만 하는 getter · setter. */
+  private static final Pattern PLAIN = Pattern.compile("(?:get|is|set)[A-Z]\\w*+\\([^)]*+\\)\\{(?:return (?:this\\.)?\\w++|(?:this\\.)?\\w++=\\w++);}$");
 
   /** 계층의 이름이나 「추가된 필드」 · 「수정 후」 만 적은 주석. 코드가 아니라 답을 설명한다. */
   private static final Pattern LABEL = Pattern.compile("^/[/*\\s=-]*+(?:\\d+[.)]\\s*+)?(?:(?:\\w*(?:Controller|Service|Impl|Mapper|D[Aa][Oo]|D[Tt][Oo]|VO)|컨트롤러|서비스|매퍼)(?:\\s*+(?:인터페이스|클래스|계층|구현체|구현))?|(?:새로\\s*+)?(?:추가|신규|수정|변경)(?:된|한|할)?\\s*+(?:필드|메서드|상수|코드|부분|전|후)?)[\\s*/=:-]*+$");
@@ -241,7 +253,7 @@ public final class AnswerApply {
    * types(넣을 필드의 타입)는 「OrderDto 에」 처럼 적었을 때만.
    */
   static Set<String> told(String head, Collection<String> names, Set<String> types) {
-    String[] lines = TAG.matcher(LINE_TAG.matcher(head.replaceAll("<h[1-6]>", "\n" + TITLE)).replaceAll("\n")).replaceAll("").strip().split("\\s*\n\\s*");
+    String[] lines = lines(head);
     Set<String> out = new HashSet<>();
     for (int k = lines.length - 1; k >= 0 && out.isEmpty(); k--) {
       boolean title = lines[k].startsWith(TITLE);
@@ -256,6 +268,16 @@ public final class AnswerApply {
       if (title) break;
     }
     return out;
+  }
+
+  /** 코드 위의 말의 줄들. 제목은 TITLE 로 시작한다. */
+  private static String[] lines(String head) { return TAG.matcher(LINE_TAG.matcher(head.replaceAll("<h[1-6]>", "\n" + TITLE)).replaceAll("\n")).replaceAll("").strip().split("\\s*\n\\s*"); }
+
+  /** 코드 바로 위의 줄이 서비스가 아니라 매퍼에 넣으라고 했는가. 클래스 이름은 보지 않는다. */
+  static boolean toMapper(String head) {
+    String[] lines = lines(head);
+    String said = CLASS_NAME.matcher(lines[lines.length - 1]).replaceAll(m -> m.group().matches("Mapper|DAO|Dao|Service") ? m.group() : "");
+    return TO_MAPPER.matcher(said).find() && !TO_SERVICE.matcher(said).find();
   }
 
   /** 고친 파일 하나를 살펴본 것. keep 이면 기존 코드를 주석으로 남기고, 남길 수 없으면 null. */
@@ -318,9 +340,11 @@ public final class AnswerApply {
 
   private static Found found(Project project, String code, String was, String head, @Nullable VirtualFile file, Map<String, String> with, boolean keep, ProgressIndicator indicator) {
     boolean[] sure = {false};
+    VirtualFile[] mapper = {null};
     List<Merged> all = ReadAction.nonBlocking(() -> {
       Merged put = placed(project, code, was, file);
       sure[0] = put != null;
+      if (put == null && code.stripLeading().startsWith("<")) mapper[0] = mapper(project, code, head);
       return put == null ? merge(project, code, head, file) : List.of(imported(project, put, code));
     }).withDocumentsCommitted(project).inSmartMode(project).wrapProgress(indicator).executeSynchronously();
     List<String> texts = new ArrayList<>();
@@ -333,7 +357,7 @@ public final class AnswerApply {
     for (Merged m : all) {
       boolean same = m.now.text().equals(m.before) && m.now.failed().isEmpty();
       if (!same && m.file.getName().endsWith(".java")) fresh &= !known && m.file.equals(file);
-      fresh &= !same && !m.now.added().isEmpty() && m.now.changed().isEmpty() && m.now.failed().isEmpty() && m.now.notes().isEmpty();
+      fresh &= !m.file.equals(mapper[0]) && !same && !m.now.added().isEmpty() && m.now.changed().isEmpty() && m.now.failed().isEmpty() && m.now.notes().isEmpty();
       if (same) continue;
       FixReview.Answer row = answer(project, m, texts, with, keep);
       if (row == null) nokeep = m.file.getName();
@@ -462,9 +486,52 @@ public final class AnswerApply {
 
   private static List<Merged> merge(Project project, String code, @Nullable VirtualFile open) { return merge(project, code, "", open); }
 
+  /** namespace 를 적지 않은 쿼리들을 넣을 매퍼: 코드 위의 말 head 가 적은 것, 어느 매퍼에도 없는 id 면 그 이름의 메서드가 있는 매퍼 인터페이스의 것. 모르거나 여럿이면 null. */
+  private static @Nullable VirtualFile mapper(Project project, String code, String head) {
+    MapperDoc doc = MapperDoc.parse(MapperPart.whole(code, null));
+    if (doc.namespace != null && !doc.namespace.isBlank() || AnswerMerge.parts(doc).isEmpty()) return null;
+    List<MapperIndex.Entry> all = MapperIndex.all(project);
+    Set<String> names = new HashSet<>();
+    for (MapperIndex.Entry e : all) names.add(e.file().getNameWithoutExtension());
+    Set<String> told = mappers(head, names);
+    Set<VirtualFile> files = new LinkedHashSet<>();
+    for (MapperIndex.Entry e : all) if (told.contains(e.file().getNameWithoutExtension())) files.add(e.file());
+    if (told.isEmpty()) for (MapperDoc.Node n : doc.statements) {
+      String id = n.attr("id");
+      if (id == null || all.stream().anyMatch(e -> e.ids().containsKey(id))) return null;
+      for (PsiMethod m : PsiShortNamesCache.getInstance(project).getMethodsByName(id, GlobalSearchScope.projectScope(project))) {
+        if (m.getContainingClass() != null) files.addAll(MapperFiles.xmlFor(project, m.getContainingClass().getQualifiedName()));
+      }
+    }
+    Collection<VirtualFile> one = MapperFiles.originals(project, files);
+    return one.size() == 1 ? one.iterator().next() : null;
+  }
+
+  /** 코드 위의 말 head 가 쿼리를 넣으라고 적은 매퍼 파일의 이름들(names 가운데): 마지막 줄, 거기 없으면 그 위의 제목이나 파일 이름만 적은 줄. .xml 까지 적은 이름이 있으면 그것만. */
+  static Set<String> mappers(String head, Collection<String> names) {
+    String[] lines = lines(head);
+    Set<String> out = new HashSet<>();
+    for (int k = lines.length - 1; k >= 0 && out.isEmpty(); k--) {
+      String line = lines[k];
+      boolean title = line.startsWith(TITLE);
+      if (k < lines.length - 1 && !title && !XML_LINE.matcher(line).find()) continue;
+      Set<String> files = new HashSet<>();
+      for (String n : names) {
+        if (!line.contains(n)) continue;
+        String name = "(?<![\\w-])" + Pattern.quote(n);
+        if (Pattern.compile(name + "\\.xml\\b" + NOT_HERE).matcher(line).find()) files.add(n);
+        else if (Pattern.compile(name + "(?![\\w-]|\\.\\w)" + NOT_HERE).matcher(line).find()) out.add(n);
+      }
+      if (!files.isEmpty()) return files;
+      if (title) break;
+    }
+    return out;
+  }
+
   private static List<Merged> merge(Project project, String code, String head, @Nullable VirtualFile open) {
     if (code.stripLeading().startsWith("<")) {
-      VirtualFile file = MapperFiles.of(project, code, open);
+      VirtualFile told = mapper(project, code, head);
+      VirtualFile file = told != null ? told : MapperFiles.of(project, code, open);
       if (file == null) return List.of();
       String before = MapperFiles.text(file);
       return List.of(new Merged(file, before, AnswerMerge.merge(before, code)));
@@ -535,12 +602,29 @@ public final class AnswerApply {
     return all.length == 1 ? all[0] : null;
   }
 
-  /** 본문 없이 적은 메서드들을 넣을 곳으로 코드 위의 말 head 가 적은 인터페이스. 없거나 여럿이면 null. 같은 이름의 선언이 서비스와 매퍼에 다 있을 수 있다. */
+  /** 메서드들을 넣을 곳으로 코드 위의 말 head 가 적은 클래스. 없거나 여럿이거나 거기 둘 수 없는 메서드가 있으면 null. 같은 이름의 메서드가 서비스와 매퍼에, 여러 VO 에 다 있을 수 있다. */
   private static @Nullable PsiClass told(Project project, List<PsiMethod> methods, String head, PsiJavaFile file, @Nullable PsiJavaFile seen) {
-    if (methods.isEmpty() || methods.stream().anyMatch(m -> m.getBody() != null)) return null;
+    if (methods.isEmpty()) return null;
+    Set<String> names = CLASS_NAME.matcher(head).results().map(MatchResult::group).collect(Collectors.toSet());
+    PsiClass open = seen == null || seen.getClasses().length == 0 ? null : seen.getClasses()[0];
+    boolean body = methods.stream().anyMatch(m -> m.getBody() != null);
+    boolean param = methods.stream().anyMatch(AnswerApply::param);
     Set<PsiClass> out = new HashSet<>();
-    for (String n : told(head, CLASS_NAME.matcher(head).results().map(MatchResult::group).collect(Collectors.toSet()), Set.of())) if (same(project, n, file, seen) instanceof PsiClass c && c.isInterface()) out.add(c);
+    for (String n : told(head, names, Set.of())) {
+      if (!(same(project, n, file, seen) instanceof PsiClass c) || methods.stream().anyMatch(m -> foreign(m, c)) || c.isInterface() && !mapper(c) && (param || toMapper(head)) || body && !into(head, c, methods, open)) continue;
+      out.add(c);
+    }
     return out.size() == 1 ? out.iterator().next() : null;
+  }
+
+  /** 본문을 적은 메서드들을 c 에 넣으라고 적었는가: 파일이나 클래스 이름만 적은 줄이 있거나, 「OrderServiceImpl 에 추가합니다」 처럼 적었고 쓰는 필드가 다 있으며 보고 있는 파일에만 있는 메서드가 아니다. */
+  private static boolean into(String head, PsiClass c, List<PsiMethod> methods, @Nullable PsiClass open) {
+    String name = String.valueOf(c.getName());
+    String[] lines = lines(head);
+    for (String line : lines) if (AROUND.matcher(line).replaceAll("").equals(name) || line.contains(name + ".java") && (FILE_LINE.matcher(line).find() || !SENTENCE.matcher(line).find())) return true;
+    if (!Pattern.compile("(?<!\\w)" + Pattern.quote(name) + PUT).matcher(lines[lines.length - 1]).find()) return false;
+    for (PsiMethod m : methods) if (!fields(c).containsAll(uses(m)) || open != null && !open.equals(c) && !plain(m) && !JavaMerge.named(open, m.getName()).isEmpty() && JavaMerge.named(c, m.getName()).isEmpty()) return false;
+    return true;
   }
 
   /** 클래스 없이 준 메서드 · 필드들을 넣는다. 위의 주석 · 말이 파일을 적었으면 그 클래스에, 한 답에 여러 계층의 메서드가 있으면 메서드마다 맞는 클래스에. */
@@ -551,7 +635,8 @@ public final class AnswerApply {
     if (answer.findMethodsByName(RealMethods.BODY, false).length > 0) return;
     PsiClass open = seen == null || seen.getClasses().length == 0 ? null : seen.getClasses()[0];
     PsiClass told = told(project, methods, head, file, seen);
-    PsiClass home = told != null ? told : !methods.isEmpty() ? holder(project, methods, open) : open == null || open.isInterface() ? null : open;
+    boolean mapper = toMapper(head);
+    PsiClass home = told != null ? told : !methods.isEmpty() ? holder(project, methods, open, mapper) : open == null || open.isInterface() ? null : open;
     String said = null;
     for (PsiElement e : answer.getChildren()) {
       if (!(e instanceof PsiMember m) || m.getName() == null || m instanceof PsiTypeParameter) continue;
@@ -568,7 +653,7 @@ public final class AnswerApply {
       }
       PsiMethod method = m instanceof PsiMethod x && !broken(x) ? x : null;
       if (method != null && (at == null || foreign(method, at))) {
-        at = named(project, method.getName()).isEmpty() ? null : holder(project, List.of(method), open);
+        at = named(project, method.getName()).isEmpty() ? null : holder(project, List.of(method), open, mapper);
         if (at != null && said != null && !said.equals(at.getName())) at = null;
       }
       if (at != null && method != null && foreign(method, at)) at = null;
@@ -598,9 +683,9 @@ public final class AnswerApply {
 
   /**
    * 메서드들이 들어갈 클래스: 같은 이름의 메서드와 답이 쓰는 필드가 다 있는 보고 있는 파일, 아니면 프로젝트에서 그 필드들이 있고 그 메서드들이 가장 많은 하나.
-   * 필드로 가릴 수 없으면 같은 이름의 메서드가 있는 보고 있는 파일. 어디에도 없는 메서드들이면 보고 있는 파일, 여럿이라 모르면 null.
+   * 필드로 가릴 수 없으면 같은 이름의 메서드가 있는 보고 있는 파일. 어디에도 없는 메서드들이면 보고 있는 파일, 여럿이라 모르면 null. mapper 는 매퍼에 넣으라고 했는가.
    */
-  private static @Nullable PsiClass holder(Project project, List<PsiMethod> methods, @Nullable PsiClass open) {
+  private static @Nullable PsiClass holder(Project project, List<PsiMethod> methods, @Nullable PsiClass open, boolean mapper) {
     Set<String> uses = new HashSet<>();
     Map<PsiClass, Integer> found = new HashMap<>();
     // 파라미터 수가 다른 것까지.
@@ -612,7 +697,9 @@ public final class AnswerApply {
       for (PsiMethod p : named(project, m.getName())) {
         PsiClass c = p.getContainingClass();
         if (c == null || c.getName() == null || foreign(m, c)) continue;
-        if (layer(m, p, open)) {
+        // 다른 클래스에 있는 같은 이름의 getter · setter 를 단순한 것으로 바꾸라는 답은 아니다.
+        if (!c.equals(open) && plain(m) && JavaMerge.types(p).equals(JavaMerge.types(m))) continue;
+        if (!mapper && layer(m, p, open)) {
           other.add(c);
           continue;
         }
@@ -630,7 +717,7 @@ public final class AnswerApply {
     if (any.contains(open)) return open;
     if (!found.isEmpty()) return most(found);
     // 본문 없이 적은 메서드는 인터페이스의 것이다. 보고 있는 것이 인터페이스면 거기에 새로 넣으려는 것일 수 있다.
-    return any.size() == 1 && (open == null || !open.isInterface()) && methods.stream().allMatch(m -> m.getBody() == null) ? any.iterator().next() : null;
+    return any.size() == 1 && (open == null || !open.isInterface() || mapper && mapper(any.iterator().next())) && methods.stream().allMatch(m -> m.getBody() == null) ? any.iterator().next() : null;
   }
 
   /** 본문 없는 메서드 m 이 같은 이름의 p 와 다른 계층의 선언인가: @Param 은 매퍼에만 쓰고, 매퍼의 @Param 을 다 빼고 리턴 타입도 다르게 적었거나 서비스 인터페이스를 보고 있으면 서비스의 것이다. */
@@ -641,6 +728,8 @@ public final class AnswerApply {
     boolean returns = m.getReturnTypeElement() != null && p.getReturnTypeElement() != null && !AnswerMerge.bare(m.getReturnTypeElement().getText()).equals(AnswerMerge.bare(p.getReturnTypeElement().getText()));
     return param(p) && !m.getParameterList().isEmpty() && (service || returns) && List.of(m.getParameterList().getParameters()).stream().allMatch(JavaMerge::simple);
   }
+
+  private static boolean plain(PsiMethod m) { return m.getBody() != null && PLAIN.matcher(AnswerMerge.bare(m.getName() + m.getParameterList().getText() + m.getBody().getText())).matches(); }
 
   private static boolean param(PsiMethod m) { return m.getParameterList().getText().contains("@Param"); }
 
@@ -845,9 +934,9 @@ public final class AnswerApply {
       return !MapperIndex.find(c.getProject(), c.getQualifiedName()).isEmpty();
     }
 
-    /** 여러 파라미터를 객체 하나로 묶은 것인가: 있던 메서드가 부르던 것을 새 메서드도 다 부른다. */
+    /** 파라미터들을 객체 하나로 묶은 것인가: 있던 메서드가 부르던 것을 새 메서드도 다 부른다. 파라미터가 하나였으면 같은 매퍼 메서드에 그대로 넘기던 것을 객체로 바꾼 것만(매퍼에는 오버로드가 없다). */
     private static boolean packed(PsiMethod old, PsiMethod method) {
-      if (old.getParameterList().getParametersCount() < 2 || method.getParameterList().getParametersCount() != 1 || simple(method.getParameterList().getParameters()[0])) return false;
+      if (old.getParameterList().isEmpty() || method.getParameterList().getParametersCount() != 1 || simple(method.getParameterList().getParameters()[0])) return false;
       if (method.getBody() == null) {
         // 인터페이스는 같은 답의 구현을 따른다.
         for (PsiMethod m : PsiTreeUtil.findChildrenOfType(method.getContainingFile(), PsiMethod.class)) {
@@ -857,7 +946,17 @@ public final class AnswerApply {
         return false;
       }
       Set<String> calls = called(old);
-      return !calls.isEmpty() && called(method).containsAll(calls);
+      return !calls.isEmpty() && called(method).containsAll(calls) && (old.getParameterList().getParametersCount() > 1 || simple(old.getParameterList().getParameters()[0]) && !Collections.disjoint(passed(old), passed(method)));
+    }
+
+    /** 하나뿐인 파라미터를 그대로 넘기는 매퍼 메서드들. */
+    private static Set<String> passed(PsiMethod m) {
+      Set<String> out = new HashSet<>();
+      for (PsiMethodCallExpression c : PsiTreeUtil.findChildrenOfType(m, PsiMethodCallExpression.class)) {
+        PsiExpression[] args = c.getArgumentList().getExpressions();
+        if (args.length == 1 && args[0].getText().equals(m.getParameterList().getParameters()[0].getName()) && c.getMethodExpression().getQualifierExpression() instanceof PsiReferenceExpression q && DATA.matcher(String.valueOf(q.getReferenceName())).matches()) out.add(q.getReferenceName() + "." + c.getMethodExpression().getReferenceName());
+      }
+      return out;
     }
 
     private static boolean simple(PsiParameter p) { return !(p.getType() instanceof PsiClassType t) || t.getParameterCount() > 0 || t.getCanonicalText().startsWith("java."); }

@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -110,8 +111,8 @@ public final class AnswerLoss {
         if (!l.startsWith(FrontCheck.GONE) || to.isEmpty() || !PLAIN_PAGE.matcher(name).find()) out.add(l);
         else add(out, FrontCheck.GONE, Stream.of(l.substring(FrontCheck.GONE.length()).split(", ")).filter(n -> to.stream().noneMatch(f -> AiLinks.methods(f).contains(n))).toList());
       }
-      // 함수가 그대로이고 요청도 그대로 기다리는데 catch 만 줄었다. 에러 처리를 말했거나 onError · isError 로 바꿨으면 아니다.
-      if (same && WAITS.matcher(after).find() && !HANDLED.matcher(after).find() && !ERRORS_TOLD.matcher(said).find() && !turned && all(FRONT_CATCH, bare(after + "\n" + String.join("\n", to))).size() < all(FRONT_CATCH, bare(before)).size()) add(out, "빠진 예외 처리: ", List.of("catch"));
+      // 함수가 그대로이고 요청도 그대로 기다리는데 그 함수의 catch 가 없어졌다. 에러 처리를 말했거나 onError · isError 로 바꿨으면 아니다.
+      if (same && WAITS.matcher(after).find() && !HANDLED.matcher(after).find() && !ERRORS_TOLD.matcher(said).find() && !turned && all(FRONT_CATCH, bare(after + "\n" + String.join("\n", to))).size() < all(FRONT_CATCH, bare(before)).size() && uncaught(name, before, after)) add(out, "빠진 예외 처리: ", List.of("catch"));
       List<String> entries = gone(all(ENTRY, before), all(ENTRY, after));
       List<String> added = entries.isEmpty() ? List.of() : gone(all(ENTRY, after), all(ENTRY, before));
       // 「custName 을 customerName 으로」 처럼 말한 대로 이름을 바꾼 것이다.
@@ -138,6 +139,27 @@ public final class AnswerLoss {
     return out;
   }
 
+  /** 에러를 잡던 함수가 요청은 그대로 기다리면서 하나도 잡지 않는가. 함수 밖의 코드는 모아서 하나로 본다. */
+  private static boolean uncaught(String name, String before, String after) {
+    Map<String, String> was = functions(name, before);
+    Map<String, String> is = functions(name, after);
+    return was.entrySet().stream().anyMatch(e -> is.containsKey(e.getKey()) && FRONT_CATCH.matcher(e.getValue()).find() && WAITS.matcher(is.get(e.getKey())).find() && !FRONT_CATCH.matcher(is.get(e.getKey())).find());
+  }
+
+  /** 함수마다 이름과 글. 이름이 같은 것은 모으고, 함수 밖의 글은 빈 이름에 둔다. */
+  private static Map<String, String> functions(String name, String text) {
+    Map<String, String> out = new HashMap<>();
+    StringBuilder rest = new StringBuilder();
+    int from = 0;
+    for (FrontCheck.Unit u : FrontCheck.units(name, text).stream().filter(u -> u.head().equals(FrontCheck.FUNCTION)).sorted(Comparator.comparingInt(FrontCheck.Unit::from)).toList()) {
+      out.merge(u.name(), bare(text.substring(u.from(), u.to())), (a, b) -> a + "\n" + b);
+      if (u.from() > from) rest.append(text, from, u.from()).append('\n');
+      from = Math.max(from, u.to());
+    }
+    out.put("", bare(rest.append(text.substring(from)).toString()));
+    return out;
+  }
+
   /** 있던 코드를 다른 파일로 옮긴다는 말. */
   static final Pattern MOVES = Pattern.compile("옮|분리|추출|떼어|나[누눠눴]|별도|로 ?빼|(?i:extract)");
   private static final Pattern PLAIN_PAGE = Pattern.compile("(?i)\\.(?:jspf?|html?|tag)$");
@@ -146,7 +168,8 @@ public final class AnswerLoss {
   private static final Set<String> LIFE = Set.of("data", "setup", "beforeCreate", "created", "beforeMount", "mounted", "beforeUpdate", "updated", "beforeDestroy", "destroyed", "beforeUnmount", "unmounted", "get", "set", "handler", "constructor", "render", "componentDidMount", "componentDidUpdate", "componentWillUnmount");
   /** 같은 일을 하는 다른 것. */
   private static final Map<String, String> INSTEAD = Map.of("watch", "watchEffect", "useEffect", "useQuery");
-  private static final Pattern FRONT_CATCH = Pattern.compile("(?<![\\w$])(catch)\\s*+[({]");
+  /** 부른 쪽에 그대로 넘기는 .catch(reject) 는 뺀다. */
+  private static final Pattern FRONT_CATCH = Pattern.compile("(?<![\\w$])(catch)\\s*+(?:\\{|\\((?!\\s*+(?:reject\\s*+\\)|\\(?+\\s*+([\\w$]++)\\s*+\\)?+\\s*+=>\\s*+\\{?+\\s*+(?:return\\s++)?+(?:Promise\\s*+\\.\\s*+)?+reject\\(\\s*+\\2\\s*+\\))))");
   private static final Pattern WAITS = Pattern.compile("\\bawait\\b|\\.then\\(");
   private static final Pattern HANDLED = Pattern.compile("\\b(?:isError|onError)\\b");
   private static final Pattern ERRORS_TOLD = Pattern.compile("(?i)예외|에러|오류|catch|error");

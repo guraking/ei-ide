@@ -252,12 +252,15 @@ public final class FrontLinks {
     boolean own = auto && lost && files.withWord(name).stream().anyMatch(p -> made.matcher(String.valueOf(files.text(p))).find());
     if (auto || FrontCheck.VUE.contains(name) || HOOK.matcher(name).matches()) for (String p : files.withWord(AUTO_IMPORT)) if (auto ? !own || FrontCheck.word(String.valueOf(files.text(p)), AUTO_DIRS) : AUTO_VUE.matcher(String.valueOf(files.text(p))).find()) return true;
     Pattern global = Pattern.compile("(?m)^[ \\t]*+(?:declare\\s+)?(?:const|let|var|function|type|interface|class|enum|namespace)\\s+" + Pattern.quote(name) + "(?![\\w$])");
-    Pattern call = Pattern.compile("(?<![\\w$.])" + Pattern.quote(name) + "\\s*[(<]");
+    Pattern call = Pattern.compile("(?<![\\w$.])" + Pattern.quote(name) + "\\s*(?:[(<]|\\.\\s*[\\w$]+\\s*\\()");
+    // window.Swal = Swal, webpack 의 ProvidePlugin({ _: 'lodash' })
+    Pattern given = Pattern.compile("(?<![\\w$.])(?:window|globalThis)\\s*(?:\\.\\s*" + Pattern.quote(name) + "|\\[\\s*['\"]" + Pattern.quote(name) + "['\"]\\s*])\\s*=(?!=)|\\bProvidePlugin\\s*\\(\\s*\\{[^}]*(?<![\\w$.])['\"]?" + Pattern.quote(name) + "['\"]?\\s*:");
     int seen = 0;
     for (String p : files.withWord(name)) {
       String text = p.equals(path) ? null : files.text(p);
       if (text == null) continue;
       files.check();
+      if (given.matcher(text).find()) return true;
       if (p.endsWith(".d.ts") ? global.matcher(text).find() : call.matcher(text).find() && seen++ < MAX_SEEN && bare(p, text, name)) return true;
     }
     return false;

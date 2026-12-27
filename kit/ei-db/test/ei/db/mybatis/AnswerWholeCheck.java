@@ -1491,6 +1491,36 @@ public final class AnswerWholeCheck {
     String jsp = "<table>\n<tr>\n<th>제목</th>\n<td><input name=\"title\"/></td>\n</tr>\n</table>\n<p>a</p>\n<p>b</p>\n<p>c</p>\n<p>d</p>\n<table>\n<tr>\n<th>번호</th>\n<th>작성자</th>\n</tr>\n</table>\n";
     String cell = "<th>작성자</th>\n<td><input name=\"regNm\"/></td>\n";
     eq(AnswerWhole.of("```jsp\n<tr>\n<th>제목</th>\n<td><input name=\"title\"/></td>\n" + cell + "</tr>\n```", List.of(front("a.jsp", jsp)), "").after().get(0), jsp.replace("\"title\"/></td>\n", "\"title\"/></td>\n" + cell));
+    // 고친 줄과 함께 더한 칸이 다른 표에만 있어도 그 표에 넣지 않는다. 고친 줄이 없으면 줄이 많은 표의 것이다.
+    String tables = "<table>\n<tr>\n<th>주문번호입니다</th>\n<th>고객명입니다</th>\n<th>주문일자입니다</th>\n<th>주문금액입니다</th>\n</tr>\n</table>\n<p>a</p>\n<p>b</p>\n<p>c</p>\n<p>d</p>\n<table>\n<tr>\n<th>상품코드입니다</th>\n<th>담당자입니다</th>\n</tr>\n</table>\n";
+    AnswerWhole.Result changed = AnswerWhole.of("```jsp\n<th>주문번호입니다</th>\n<th>고객사입니다</th>\n<th>담당자입니다</th>\n<th>주문일자입니다</th>\n```", List.of(front("a.jsp", tables)), "");
+    eq(changed.after().get(0), null);
+    eq(changed.failed().size(), 1);
+    eq(AnswerWhole.of("```jsp\n<th>주문번호입니다</th>\n<th>고객명입니다</th>\n<th>담당자입니다</th>\n<th>주문일자입니다</th>\n```", List.of(front("a.jsp", tables)), "").after().get(0), tables.replaceFirst("(<th>고객명입니다</th>\n)", "$1<th>담당자입니다</th>\n"));
+    // 닮은 두 화면에서는 쓰는 이름을 선언한 화면의 것이다. 둘 다 선언했으면 모른다.
+    String twin = "<script setup>\nconst %s = ref(false)\n</script>\n<template>\n  <div class=\"list-page\">\n    <table>\n    </table>\n  </div>\n</template>\n";
+    String busy = "```html\n<BaseLoading :show=\"loading\" />\n<table>\n```";
+    AnswerWhole.Result alike = AnswerWhole.of(busy, List.of(front("A.vue", twin.formatted("loading")), front("B.vue", twin.formatted("open"))), "");
+    has(alike.after().get(0), "    <BaseLoading :show=\"loading\" />\n    <table>");
+    eq(alike.after().get(1), null);
+    eq(AnswerWhole.of(busy, List.of(front("A.vue", twin.formatted("loading")), front("B.vue", twin.formatted("loading"))), "").failed().size(), 1);
+    // 이름을 말한 쿼리에 더할 <if> 는 마지막 조건 뒤에 넣는다. 이미 있는 조건이거나, 별칭이 없거나, 견준 쿼리면 넣지 않는다.
+    String search = "<mapper namespace=\"a.OrderMapper\">\n\t<select id=\"selectOrders\">\n\t\tSELECT O.NO\n\t\t  FROM TB_ORDER O\n\t\t WHERE 1 = 1\n\t\t<if test=\"no != null\">\n\t\t   AND O.NO = #{no}\n\t\t</if>\n\t\t ORDER BY O.NO\n\t</select>\n</mapper>\n";
+    List<AnswerWhole.Source> mapper = List.of(file("OrderMapper.xml", search));
+    String when = "\n```xml\n<if test=\"%s != null\">\n   AND %s = #{nm}\n</if>\n```\n";
+    AnswerWhole.Result cond = AnswerWhole.of("`selectOrders` 쿼리에 조건을 추가합니다." + when.formatted("nm", "O.NM"), mapper, "이름 조건 추가");
+    eq(cond.failed(), List.of());
+    eq(cond.after().get(0), search.replace("</if>\n", "</if>\n\t\t<if test=\"nm != null\">\n\t\t   AND O.NM = #{nm}\n\t\t</if>\n"));
+    for (String no : List.of("`selectOrders` 쿼리에 추가합니다." + when.formatted("no", "O.NM"), "`selectOrders` 쿼리에 추가합니다." + when.formatted("nm", "C.NM"), "`selectOrders` 처럼 조건을 추가합니다." + when.formatted("nm", "O.NM"))) {
+      eq(AnswerWhole.of(no, mapper, "").after().get(0), null);
+      eq(AnswerWhole.of(no, mapper, "").failed().size(), 1);
+    }
+    // NOT EXISTS 안의 조건들에 바깥 쿼리의 조건을 넣지 않는다.
+    String inner = "<mapper namespace=\"a.OrderMapper\">\n<select id=\"selectOrders\">\nSELECT O.NO FROM TB_ORDER O WHERE NOT EXISTS (SELECT 1 FROM TB_BAD B WHERE B.NO = O.NO\n<if test=\"no != null\">\n   AND B.NO = #{no}\n</if>\n)\n</select>\n</mapper>\n";
+    for (String c : List.of("O.NM", "B.NM")) eq(AnswerWhole.of("`selectOrders` 쿼리에 추가합니다." + when.formatted("nm", c), List.of(file("OrderMapper.xml", inner)), "").failed().size(), c.startsWith("O") ? 1 : 0);
+    // 쿼리 일부만 적은 sql 도 넣지 못했으면 알린다. 원본에 있는 것을 보인 것은 아니다.
+    eq(AnswerWhole.of("`selectOrders` 의 SELECT 절에 추가합니다.\n```sql\n     , O.NM\n```", mapper, "").failed().size(), 1);
+    eq(AnswerWhole.of("`selectOrders` 의 정렬은 바꾸지 않습니다.\n```sql\n ORDER BY O.NO\n```", mapper, "").failed(), List.of());
     // 고친 태그만 template 으로 감쌌다. 새 태그뿐이면 자리를 모른다.
     String vue = "<template>\n  <div class=\"page\">\n    <div class=\"search\">\n      <input v-model=\"nm\" />\n      <button @click=\"load\">조회</button>\n    </div>\n    <table>\n      <tr v-for=\"r in rows\" :key=\"r.id\">\n        <td>{{ r.id }}</td>\n        <td>{{ r.nm }}</td>\n        <td><button @click=\"edit(r)\">수정</button></td>\n        <td><button @click=\"remove(r)\">삭제</button></td>\n      </tr>\n    </table>\n  </div>\n</template>\n\n<script setup>\nconst load = () => {}\n</script>\n";
     String more = "      <button @click=\"excel\">엑셀</button>\n";
@@ -1517,6 +1547,10 @@ public final class AnswerWholeCheck {
     // 요청의 catch 만 빠뜨렸다. 에러 처리를 바꾸라고 했으면 아니다.
     String load = "export async function load() {\n  try {\n    await get();\n  } catch (e) {\n    fail();\n  }\n}\n";
     eq(AnswerLoss.of("a.js", load, "export async function load() {\n  await get();\n}\n", "정리해줘", Set.of()), List.of("빠진 예외 처리: catch"));
+    // 두 요청을 하나로 모아 한 번에 잡거나, 넘기기만 하던 .catch(reject) 를 없앤 것은 빠뜨린 것이 아니다.
+    String each = "export async function init() {\n  try {\n    a = await getA();\n  } catch (e) {\n    alert(e);\n  }\n  try {\n    b = await getB();\n  } catch (e) {\n    alert(e);\n  }\n}\n";
+    eq(AnswerLoss.of("a.js", each, "export async function init() {\n  try {\n    [a, b] = await Promise.all([getA(), getB()]);\n  } catch (e) {\n    alert(e);\n  }\n}\n", "정리해줘", Set.of()), List.of());
+    eq(AnswerLoss.of("a.js", "export function load() {\n  return new Promise((resolve, reject) => {\n    get().then(r => resolve(r)).catch((e) => reject(e));\n  });\n}\n", "export async function load() {\n  return await get();\n}\n", "정리해줘", Set.of()), List.of());
     eq(AnswerLoss.of("a.js", load, "export async function load() {\n  await get();\n}\n", "에러 처리는 공통으로 해줘", Set.of()), List.of());
     // script setup 으로 바꾼 것과 이름을 바꾼 항목.
     eq(AnswerLoss.of("A.vue", "<script>\nexport default {\n  props: { a: String },\n  data() {\n    return { b: 1 }\n  },\n}\n</script>\n", "<script setup>\nconst props = defineProps({ a: String })\nconst b = ref(1)\n</script>\n", "script setup 으로 바꿔줘", Set.of()).stream().filter(l -> l.contains("data") || l.contains("props")).toList(), List.of());

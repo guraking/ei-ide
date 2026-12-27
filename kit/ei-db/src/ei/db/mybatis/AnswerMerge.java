@@ -124,7 +124,7 @@ public final class AnswerMerge {
       }
       MapperDoc.Node old = now.get(e.getKey());
       if (old != null) {
-        String to = AiEdits.indented(text, AiEdits.indentAt(said, n.start), AiEdits.indentAt(mapper, old.start));
+        String to = AiEdits.indented(text, AiEdits.indentAt(said, n.start), AiEdits.indentAt(mapper, old.start), 1);
         if (to.equals(mapper.substring(old.start, old.end))) continue;
         edits.put(old, to);
         changed.add(id);
@@ -132,7 +132,7 @@ public final class AnswerMerge {
       else if (end >= 0) {
         // 파일 이름만 적은 주석은 넣을 곳을 말한 것이다.
         int comment = lead.endsWith(COMMENT_CLOSE) && !FILE_COMMENT.matcher(lead).find() ? lead.lastIndexOf(COMMENT_OPEN) : -1;
-        tail.append(last > 0 ? "\n\n" : "").append(tab).append(comment < 0 ? "" : lead.substring(comment) + "\n" + tab).append(AiEdits.indented(text, AiEdits.indentAt(said, n.start), tab)).append(last > 0 ? "" : "\n");
+        tail.append(last > 0 ? "\n\n" : "").append(tab).append(comment < 0 ? "" : lead.substring(comment) + "\n" + tab).append(AiEdits.indented(text, AiEdits.indentAt(said, n.start), tab, 1)).append(last > 0 ? "" : "\n");
         added.add(id);
       }
       else failed.add(id);

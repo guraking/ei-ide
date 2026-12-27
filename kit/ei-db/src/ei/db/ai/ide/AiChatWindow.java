@@ -1924,6 +1924,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     AnswerWhole.Result r = compared(k, first.text(), from, question, talk);
     String said = first.text();
     Reply reply = first;
+    List<String> dropped = new ArrayList<>();
     String fix = r.problems() == 0 ? "" : AnswerWhole.again(r, from.sources());
     if (!fix.isEmpty() && k.room().left(k.msgs()) - first.text().length() - fix.length() > SourceShare.LEAST) {
       onTurn(t -> t.restart(EiDbBundle.message("ai.lost.again")));
@@ -1946,6 +1947,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       boolean code = better != null && !better.pieces().isEmpty();
       if (better != null) for (AiMarkdown.Block b : AiMarkdown.parse(second.text())) code |= b.code();
       if (code && better.problems() < r.problems()) {
+        // 앞 답이 고친 파일을 다시 쓴 답이 말없이 뺐으면 알린다.
+        for (int n = 0; n < r.after().size(); n++) if (r.after().get(n) != null && better.after().get(n) == null && !text.contains(from.sources().get(n).name())) dropped.add(from.sources().get(n).name());
         r = better;
         reply = second;
         said = text;
@@ -1996,7 +1999,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       AnswerApply.Old old = whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.old(project, b.text(), told, k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously());
       known &= old != null;
       if (old == null) continue;
-      shown.put(b.text(), new AiTranscript.Shown(old.was(), old.file(), null, null));
+      // 답이 적지도, 보내지도 않은 파일은 이름만으로 찾은 것이라 「교체」 가 창에서 보인다.
+      if (from.files().contains(old.file()) || reply.text().contains(old.file().getNameWithoutExtension())) shown.put(b.text(), new AiTranscript.Shown(old.was(), old.file(), null, null));
       Draft d = methods.get(old.file());
       String after = d == null ? old.after() : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.put(project, d.after(), b.text())).inSmartMode(project).expireWith(this).executeSynchronously());
       known &= after != null;
@@ -2006,6 +2010,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (known) made = new ArrayList<>(methods.values());
     List<String> left = new ArrayList<>();
     if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
+    if (!dropped.isEmpty()) left.add(EiDbBundle.message("ai.lost.dropped", String.join(", ", dropped)));
     List<String> wrong = new ArrayList<>(r.lost());
     wrong.removeIf(l -> !FrontLinks.broken(l));
     List<String> lost = new ArrayList<>(r.lost());

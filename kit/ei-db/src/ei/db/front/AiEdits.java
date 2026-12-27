@@ -11,9 +11,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Predicate;
+import java.util.function.BiPredicate;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * AI 가 고칠 곳만 적은 답(SEARCH / REPLACE 묶음)이나 파일 전체 답을 원래 글에 넣는다. 못 찾은 묶음은 넣지 않고 센다. IntelliJ 클래스를 쓰지 않는다.
@@ -63,8 +66,11 @@ public final class AiEdits {
     return out;
   }
 
-  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, full 은 그 사이의 묶음 없는 코드 블록까지 둔 글, files · names 는 바로 위 줄에 적은 파일과 메서드 · 쿼리들, less · more 는 뺀 줄과 더한 줄. */
-  private record Edit(String head, String full, String block, String search, String to, Set<String> files, Set<String> names, Set<String> less, Set<String> more) {
+  /** 답의 코드 하나의 줄들과, 그 앞에서 마지막으로 적은 파일들. */
+  private record Part(Set<String> at, Set<String> lines) {}
+
+  /** 답의 묶음 하나. head 는 앞 묶음과의 사이에 적은 글, full 은 그 사이의 묶음 없는 코드 블록까지 둔 글, files · names 는 바로 위 줄에 적은 파일과 메서드 · 쿼리들, at 은 앞에서 마지막으로 적은 파일들, less · more 는 뺀 줄과 더한 줄. */
+  private record Edit(String head, String full, String block, String search, String to, Set<String> files, Set<String> names, Set<String> at, Set<String> less, Set<String> more) {
     /** 바로 위에 서로 다른 곳을 적었다. */
     boolean apart(Edit o) { return !files.containsAll(o.files) && !o.files.containsAll(files) || !names.containsAll(o.names) && !o.names.containsAll(names); }
 
@@ -84,17 +90,26 @@ public final class AiEdits {
    */
   public static String together(String first, String second, List<String> failed) {
     List<String> left = new ArrayList<>(failed.stream().map(String::strip).toList());
-    Set<String> wrote = lines(second);
+    // 두 답에 적은 파일 이름들. 답은 파일마다 다른 코드로 고친다.
+    Set<String> known = Stream.of(first, second).flatMap(a -> TOLD.matcher(a).results()).filter(m -> m.group(1) != null).map(MatchResult::group).collect(Collectors.toSet());
+    List<Part> codes = new ArrayList<>();
+    List<Edit> now = edits(second, known, (code, at) -> {
+      codes.add(new Part(at, lines(code)));
+      return false;
+    }, new StringBuilder());
+    for (Edit n : now) codes.add(new Part(n.at, lines(n.search + n.to)));
+    Set<String> all = lines(second);
     List<String> plain = new ArrayList<>();
     StringBuilder tail = new StringBuilder();
-    List<Edit> was = edits(first, code -> {
+    List<Edit> was = edits(first, known, (code, at) -> {
       Set<String> own = lines(code);
+      // 다른 파일의 코드로 쓴 것은 이 코드를 다시 쓴 것이 아니다.
+      Set<String> wrote = codes.stream().noneMatch(c -> elsewhere(c.at, at)) ? all : codes.stream().filter(c -> !elsewhere(c.at, at)).flatMap(c -> c.lines.stream()).collect(Collectors.toSet());
       if (left.contains(code.strip()) || own.stream().filter(wrote::contains).count() * 2 >= own.size()) return false;
       return plain.add(code);
     }, tail);
-    List<Edit> now = edits(second, code -> false, new StringBuilder());
-    int codes = now.isEmpty() ? (int)FENCE.matcher(second).results().count() : now.size();
-    if (codes == 0 || now.size() >= was.size() && plain.isEmpty()) return second;
+    int count = now.isEmpty() ? (int)FENCE.matcher(second).results().count() : now.size();
+    if (count == 0 || now.size() >= was.size() && plain.isEmpty()) return second;
     List<Edit> missed = new ArrayList<>();
     // 같은 SEARCH 가 여럿이면 앞의 것은 들어갔고 뒤의 것이 들어가지 못했다.
     for (int k = was.size() - 1; k >= 0; k--) if (left.remove(was.get(k).search.strip()) || left.remove(was.get(k).block.strip())) missed.add(was.get(k));
@@ -107,8 +122,17 @@ public final class AiEdits {
     Set<Edit> again = Collections.newSetFromMap(new IdentityHashMap<>());
     again.addAll(fixed.values());
     // 앞의 어느 묶음과도 짝이 없는 묶음은 못 들어간 것을 다르게 고쳐 쓴 것이다. 그보다 많이 남은 것은 버리지 않고 둔다.
-    int free = now.isEmpty() ? codes : 0;
-    if (now.isEmpty()) for (Edit w : was) if (!w.more.isEmpty() && wrote.containsAll(w.more)) again.add(w);
+    int free = now.isEmpty() ? count : 0;
+    if (now.isEmpty()) {
+      // 두 파일에 같은 줄을 더했으면 코드 하나는 한 파일의 것이다. 들어가지 못한 것이 먼저다.
+      Map<Part, List<Edit>> taken = new IdentityHashMap<>();
+      for (Edit w : Stream.concat(missed.stream(), was.stream().filter(x -> !missed.contains(x))).toList()) for (Part c : codes) {
+        List<Edit> mine = taken.computeIfAbsent(c, x -> new ArrayList<>());
+        if (w.more.isEmpty() || !c.lines.containsAll(w.more) || elsewhere(c.at, w.at) || mine.stream().anyMatch(o -> o.more.equals(w.more) && elsewhere(o.at, w.at))) continue;
+        mine.add(w);
+        again.add(w);
+      }
+    }
     if (now.size() >= was.size()) again.addAll(was);
     for (Edit n : now) {
       Edit m = fixed.get(n);
@@ -143,11 +167,33 @@ public final class AiEdits {
     }
   }
 
-  /** 답의 묶음들. 묶음 없는 코드 블록은 keep 이 고른 것만 full 에, 마지막 묶음의 뒤에 있으면 tail 에 둔다. */
-  private static List<Edit> edits(String answer, Predicate<String> keep, StringBuilder tail) {
+  /** 두 파일이 서로 다른 것을 아는가. 폴더를 적었으면 폴더도 본다. */
+  private static boolean elsewhere(Set<String> a, Set<String> b) { return !a.isEmpty() && !b.isEmpty() && a.stream().noneMatch(x -> b.stream().anyMatch(y -> x.equals(y) || x.endsWith("/" + y) || y.endsWith("/" + x))); }
+
+  /** 줄에 적은 파일들. 확장자 없이 적은 이름은 답이 파일로 적은 것(known)만 센다. */
+  private static Set<String> files(String line, Set<String> known) {
+    Set<String> out = new HashSet<>();
+    for (Matcher m = TOLD.matcher(line); m.find(); ) {
+      if (m.group(1) != null) out.add(line.substring(folder(line, m.start()), m.end()));
+      else if (m.group(2) != null) known.stream().filter(k -> k.startsWith(m.group(2) + ".")).forEach(out::add);
+    }
+    return out;
+  }
+
+  /** at 의 파일 이름 앞에 적은 폴더가 시작하는 자리. */
+  private static int folder(String line, int at) {
+    int k = at;
+    // 한글은 파일 이름에 붙여 쓴 말이다.
+    while (k > 0 && line.charAt(k - 1) < 128 && (Character.isLetterOrDigit(line.charAt(k - 1)) || "/._-$@".indexOf(line.charAt(k - 1)) >= 0)) k--;
+    return k;
+  }
+
+  /** 답의 묶음들. known 은 답에 적은 파일 이름들. 묶음 없는 코드 블록은 keep 이 (코드, 앞에서 마지막으로 적은 파일들)을 보고 고른 것만 full 에, 마지막 묶음의 뒤에 있으면 tail 에 둔다. */
+  private static List<Edit> edits(String answer, Set<String> known, BiPredicate<String, Set<String>> keep, StringBuilder tail) {
     String a = THINK.matcher(answer.replace("\r", "")).replaceAll("");
     List<Edit> out = new ArrayList<>();
     boolean code = false;
+    Set<String> at = Set.of();
     Matcher m = BLOCK.matcher(a);
     for (int from = 0; ; from = m.end()) {
       boolean last = !m.find();
@@ -159,13 +205,18 @@ public final class AiEdits {
       for (String l : a.substring(from, last ? a.length() : m.start()).split("\n")) {
         boolean fence = l.strip().startsWith("```");
         if (fence) code = !code;
+        // 코드 안에서는 첫 줄이나 묶음 사이의 주석만 파일을 말한 것이다.
+        else if (!code || (open == null || open.size() == 1) && NOTE_HEAD.matcher(l).lookingAt()) {
+          Set<String> here = files(l, known);
+          if (!here.isEmpty()) at = here;
+        }
         if (fence && code) open = new ArrayList<>(List.of(l));
         else if (!fence && code && open != null) open.add(l);
         else if (!fence && !code) {
           said.add(l);
           full.append(l).append('\n');
         }
-        else if (fence && open != null && keep.test(String.join("\n", open.subList(1, open.size())))) kept = full.append(String.join("\n", open)).append("\n```\n").length();
+        else if (fence && open != null && keep.test(String.join("\n", open.subList(1, open.size())), at)) kept = full.append(String.join("\n", open)).append("\n```\n").length();
       }
       if (last) {
         tail.append(full, 0, kept);
@@ -180,7 +231,7 @@ public final class AiEdits {
       added.removeAll(less);
       less.removeAll(lines(m.group(2)));
       head = head.isEmpty() ? "" : "\n" + head + "\n";
-      out.add(new Edit(head, kept == 0 ? head : full.toString(), m.group(), m.group(1), m.group(2), files, names, less, added));
+      out.add(new Edit(head, kept == 0 ? head : full.toString(), m.group(), m.group(1), m.group(2), files, names, at, less, added));
     }
   }
 
@@ -308,6 +359,7 @@ public final class AiEdits {
   private static final Pattern NOTE_END = Pattern.compile("\\*/}?|--%?>");
   /** 문자열(주석이 아니다)이나 주석. */
   private static final Pattern NOTES = Pattern.compile("(?s)\"(?:\\\\.|[^\"\\\\\\n])*+\"|'(?:\\\\.|[^'\\\\\\n])*+'|\\{/\\*.*?\\*/}|/\\*.*?\\*/|<!--.*?-->|<%--.*?--%>|(?<!:)//[^\\n]*+|(?<![^\\s])--(?=[ \\t(\\[.…가-힣])[^\\n]*+");
+  private static final Pattern NOTE_HEAD = Pattern.compile("\\s*+(?://|/\\*|<!--|<%--|#)");
   private static final Pattern NAME = Pattern.compile("[\\p{L}_$][\\p{L}\\p{N}_$]*");
   private static final Set<String> KEYWORDS = Set.of("const", "let", "var", "function", "async", "await", "return", "if", "else", "for", "of", "in", "new", "this", "try", "catch", "finally", "break", "continue");
   /** 줄임표만 있는 줄. */
@@ -797,12 +849,36 @@ public final class AiEdits {
     return at;
   }
 
-  /** 첫 줄 뒤의 줄들을 from 들여쓰기에서 to 들여쓰기로 옮긴 글. */
-  public static String indented(String text, String from, String to) {
+  /** 첫 줄 뒤의 줄들을 from 들여쓰기에서 to 들여쓰기로 옮긴 글. to 가 탭이고 text 가 빈칸 2 · 4 개씩 들여 썼으면 그만큼을 탭으로 바꾼다. */
+  public static String indented(String text, String from, String to) { return indented(text, from, to, Integer.MAX_VALUE); }
+
+  /** 탭으로 바꾸는 것은 levels 단계까지다. SQL 의 줄 맞춤 빈칸은 그대로 둔다. */
+  public static String indented(String text, String from, String to, int levels) {
     if (from.equals(to)) return text;
+    String[] lines = text.split("\n", -1);
+    int unit = to.indexOf('\t') < 0 || from.indexOf('\t') >= 0 ? 0 : unit(lines, from.length());
     StringBuilder b = new StringBuilder();
-    for (String line : text.split("\n", -1)) b.append(b.isEmpty() || line.isBlank() || !line.startsWith(from) ? line : to + line.substring(from.length())).append('\n');
+    for (String line : lines) {
+      if (b.isEmpty() || line.isBlank() || !line.startsWith(from)) b.append(line).append('\n');
+      else {
+        String rest = line.substring(from.length());
+        int tabs = unit == 0 ? 0 : Math.min(levels, indent(rest).length() / unit);
+        b.append(to).append("\t".repeat(tabs)).append(rest.substring(tabs * unit)).append('\n');
+      }
+    }
     return b.substring(0, b.length() - 1);
+  }
+
+  /** 첫 줄 뒤에서 base 보다 더 들여 쓴 가장 작은 빈칸 수. 2 · 4 가 아니거나 탭을 섞어 썼으면 0. */
+  private static int unit(String[] lines, int base) {
+    int least = Integer.MAX_VALUE;
+    for (int k = 1; k < lines.length; k++) {
+      String indent = indent(lines[k]);
+      if (indent.indexOf('\t') >= 0) return 0;
+      // 주석의 별표는 한 칸 더 들어간다.
+      if (indent.length() > base && !lines[k].isBlank() && !lines[k].stripLeading().startsWith("*")) least = Math.min(least, indent.length() - base);
+    }
+    return least == 2 || least == 4 ? least : 0;
   }
 
   /** at 이 있는 줄의 들여쓰기. */
