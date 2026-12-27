@@ -1509,6 +1509,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       Reply r = reply(k);
       if (r.stopped()) return r;
       k.msgs().add(AiChat.Message.assistant(r.text()));
+      List<String> notes = AiDig.notes(r.text());
+      if (!notes.isEmpty()) onTurn(t -> t.notice(String.join("\n", notes)));
       List<String> names = Plan.needs(r.text());
       List<String> searches = new ArrayList<>(Plan.searches(r.text()));
       boolean asks = !names.isEmpty() || !searches.isEmpty();

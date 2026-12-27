@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** AI 가 후보 몇 개로 시작해, 검색하고 읽으며 원인을 찾은 뒤에 답하게 하는 글. */
 public final class AiDig {
@@ -49,11 +51,23 @@ public final class AiDig {
       3. 「가끔」 · 「있는 것도」 · 「다시 추가하면」 처럼 요청에 적힌 조건일 때만 생기는 까닭까지 설명되는가.
       4. 같은 잘못이 있는 다른 곳(같은 칼럼 · 같은 조건 · 같은 이름의 함수, 등록 · 상세처럼 짝인 화면)을 검색한다.
       5. 고칠 방법대로 했을 때 증상이 정말 없어지는가. 저장된 값의 모양(구분자 · 빈칸 · null)까지 맞는가.
+      6. 고칠 곳이 맞는가. 저장된 값이 틀려서 생긴 증상이면 그 값을 저장 · 갱신하는 코드(서비스 · INSERT · UPDATE)를 고친다. 읽는 조회마다 조건을 붙이면 틀린 값은 그대로 남고 빠뜨린 조회에서 또 나온다. 값은 맞는데 조회 하나가 잘못 읽을 때만 그 조회를 고친다.
+      7. 여러 곳이 같이 쓰는 데이터면, 바꿔도 되는 때(다른 곳에서 더 쓰지 않을 때)를 조건으로 넣었는가.
+      8. 고칠 곳마다 정말 고쳐야 하는가. 이미 있는 조건으로 걸러지는 곳은 뺀다.
       더 봐야 하면 「필요:」 · 「검색:」 으로 달라고 한다. 다 확인했으면 바로잡은 「원인:」 과 「고칠 곳:」 을 처음부터 다시 쓴다.
       """;
 
   /** 이미 결과를 준 검색만 되풀이했을 때 보내는 글. */
   public static final String AGAIN = "이미 찾아 준 검색이다. 위의 [검색: …] 결과에서 볼 곳을 골라 「필요: 파일이름.확장자 120~260」 으로 읽는다. 더 볼 것이 없으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n";
+
+  private static final Pattern NOTE = Pattern.compile("(?m)^[\\s>*#-]*(메모|원인)[*\\s]*[::][*\\s]*(\\S.*)$");
+
+  /** 찾는 동안 적은 「메모:」 · 「원인:」 을 화면에 보일 줄들로. */
+  public static List<String> notes(String said) {
+    List<String> out = new ArrayList<>();
+    for (Matcher m = NOTE.matcher(said.replaceAll("(?s)<think>.*?</think>", "")); m.find(); ) out.add((m.group(1).equals("원인") ? "원인: " : "· ") + m.group(2).replaceAll("\\*\\*|`", "").strip());
+    return out;
+  }
 
   /** 원인을 확인한 뒤 답을 쓰게 하는 글. change 면 코드로 고친다. */
   public static String write(String question, boolean change) {
@@ -81,7 +95,7 @@ public final class AiDig {
     for (AiPick.File f : both) {
       all.putIfAbsent(f.path(), f);
       String name = f.path().getFileName().toString();
-      if (said.contains(name) || said.matches("(?s).*(?<![\\w$])" + java.util.regex.Pattern.quote(name.replaceFirst("\\..*", "")) + "(?![\\w$]).*")) named.putIfAbsent(f.path(), f);
+      if (said.contains(name) || said.matches("(?s).*(?<![\\w$])" + Pattern.quote(name.replaceFirst("\\..*", "")) + "(?![\\w$]).*")) named.putIfAbsent(f.path(), f);
     }
     return List.copyOf((named.isEmpty() ? all : named).values());
   }

@@ -108,6 +108,7 @@ public final class AiWorkCheck {
     check(s.lines("없는 글자", 8_000, List.of()).isEmpty() && s.lines("", 8_000, List.of()).isEmpty(), "없는 글자의 줄 검색");
     check(s.lines("deleteOrder", 10, List.of()).contains("개 더 있다"), "자리가 모자라면 남은 파일 수를 알린다");
     check(ei.db.front.AiEdits.signed("- a\n+ b\n") && !ei.db.front.AiEdits.signed("- a\n- b\n") && !ei.db.front.AiEdits.signed("a\n+ b"), "바꿀 줄만 보인 코드");
+    check(AiDig.notes("- **메모:** `A.java` 10줄, 상태만 바꾼다\n필요: B\n원인: 값이 남는다").equals(List.of("· A.java 10줄, 상태만 바꾼다", "원인: 값이 남는다")), "찾은 사실: " + AiDig.notes("- **메모:** `A.java` 10줄, 상태만 바꾼다"));
     AiPick.File a = new AiPick.File(Path.of("/w/OrderMapper.xml"), "w/OrderMapper.xml", "", List.of(), 1);
     AiPick.File b = new AiPick.File(Path.of("/w/Order.java"), "w/Order.java", "", List.of(), 1);
     check(AiDig.kept(List.of(a), List.of(b, a), "원인: `OrderMapper.selectList` 의 조건").equals(List.of(a)), "답에 나온 파일만 남긴다");
