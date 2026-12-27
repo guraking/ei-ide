@@ -27,6 +27,7 @@ public final class AnswerMerge {
   private static final List<String> MAPPER_LANGS = List.of("", "xml", "sql", "mybatis");
   private static final List<String> PARTS = List.of("sql", "resultMap");
   private static final String INDENT = "  ";
+  private static final Pattern FILE_COMMENT = Pattern.compile("<!--[\\s=-]*+[\\w./-]*\\.xml[\\s=-]*-->\\z");
   private static final String COMMENT_OPEN = "<!--";
   private static final String COMMENT_CLOSE = "-->";
   /** 어노테이션 하나. 괄호 안에 든 어노테이션은 보지 않는다. */
@@ -103,7 +104,12 @@ public final class AnswerMerge {
     // 뒤에서부터 바꿔야 앞의 위치가 밀리지 않는다.
     Map<MapperDoc.Node, String> edits = new TreeMap<>(Comparator.comparingInt((MapperDoc.Node n) -> n.start).reversed());
     int last = 0;
-    for (MapperDoc.Node n : now.values()) last = Math.max(last, n.end);
+    String tab = INDENT;
+    for (MapperDoc.Node n : now.values()) {
+      if (n.end <= last) continue;
+      last = n.end;
+      tab = AiEdits.indentAt(mapper, n.start);
+    }
     int end = last > 0 ? last : mapper.lastIndexOf("</mapper>");
     int before = 0;
     for (Map.Entry<String, MapperDoc.Node> e : parts(MapperDoc.parse(said)).entrySet()) {
@@ -124,8 +130,9 @@ public final class AnswerMerge {
         changed.add(id);
       }
       else if (end >= 0) {
-        int comment = lead.endsWith(COMMENT_CLOSE) ? lead.lastIndexOf(COMMENT_OPEN) : -1;
-        tail.append(last > 0 ? "\n\n" : "").append(INDENT).append(comment < 0 ? "" : lead.substring(comment) + "\n" + INDENT).append(AiEdits.indented(text, AiEdits.indentAt(said, n.start), INDENT)).append(last > 0 ? "" : "\n");
+        // 파일 이름만 적은 주석은 넣을 곳을 말한 것이다.
+        int comment = lead.endsWith(COMMENT_CLOSE) && !FILE_COMMENT.matcher(lead).find() ? lead.lastIndexOf(COMMENT_OPEN) : -1;
+        tail.append(last > 0 ? "\n\n" : "").append(tab).append(comment < 0 ? "" : lead.substring(comment) + "\n" + tab).append(AiEdits.indented(text, AiEdits.indentAt(said, n.start), tab)).append(last > 0 ? "" : "\n");
         added.add(id);
       }
       else failed.add(id);

@@ -17,11 +17,13 @@ public final class AnswerMergeCheck {
     r = AnswerMerge.merge(NOW, "<update id=\"save\">UPDATE T SET A = 22222</update>\n<sql id=\"cond\">AND C = 333333</sql>\n<!-- 새로 -->\n<select id=\"one\">\n  SELECT 1\n</select>");
     eq(r.changed(), List.of("save", "cond"));
     eq(r.added(), List.of("one"));
-    has(r.text(), "    <sql id=\"cond\">AND C = 333333</sql>\n    <!-- 목록 -->", "SET A = 22222</update>\n\n  <!-- 새로 -->\n  <select id=\"one\">\n    SELECT 1\n  </select>\n</mapper>\n");
+    has(r.text(), "    <sql id=\"cond\">AND C = 333333</sql>\n    <!-- 목록 -->", "SET A = 22222</update>\n\n    <!-- 새로 -->\n    <select id=\"one\">\n      SELECT 1\n    </select>\n</mapper>\n");
     eq(MapperDoc.parse(r.text()).statements.size(), 4);
 
     // 매퍼 전체 · 이미 같은 것 · 끊긴 답 · 빈 매퍼
     eq(AnswerMerge.merge(NOW, NOW).text(), NOW);
+    eq(AnswerMerge.merge("<mapper namespace=\"a\">\n\t<select id=\"list\">\n\t\tSELECT 1\n\t</select>\n</mapper>", "<!-- AMapper.xml -->\n<select id=\"cnt\">\n\tSELECT 2\n</select>").text(),
+       "<mapper namespace=\"a\">\n\t<select id=\"list\">\n\t\tSELECT 1\n\t</select>\n\n\t<select id=\"cnt\">\n\t\tSELECT 2\n\t</select>\n</mapper>");
     eq(AnswerMerge.merge(NOW, NOW.replace("SELECT 1", "SELECT 2")).changed(), List.of("count"));
     r = AnswerMerge.merge(NOW, "<select id=\"count\">SELECT 5</select><select id=\"list\">\n SELECT A FROM");
     eq(r.failed(), List.of("list"));

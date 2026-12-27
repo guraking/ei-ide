@@ -73,8 +73,8 @@ public final class RealMethods {
 
   private RealMethods() {}
 
-  /** 답이 부른, 소스에 없는 메서드 하나. real: 그 클래스에 실제로 있는 비슷한 메서드들(클래스가 없으면 빈 목록), owners: 그 클래스와 상위 클래스들 이름, in: 부르는 자리의 메서드. */
-  public record Invented(String call, List<String> real, String name, Set<String> owners, @Nullable String in) {
+  /** 답이 부른, 소스에 없는 메서드 하나. real: 그 클래스에 실제로 있는 비슷한 메서드들(클래스가 없으면 빈 목록), owners: 그 클래스와 상위 클래스들 이름, in: 부르는 자리의 메서드, on: 메서드 앞에 적은 것, face: 그 클래스가 인터페이스인가. */
+  public record Invented(String call, List<String> real, String name, Set<String> owners, @Nullable String in, String on, boolean face) {
     @Override
     public String toString() { return real.isEmpty() ? call : call + " → 실제: " + String.join(", ", real); }
   }
@@ -344,6 +344,8 @@ public final class RealMethods {
   private static final class Declared {
     final Map<String, Set<String>> byClass = new HashMap<>();
     final Set<String> loose = new HashSet<>();
+    /** 클래스 없이 적은 메서드의 이름마다 본문들. 본문이 없는 선언은 빈 글이다. */
+    final Map<String, Set<String>> bodies = new HashMap<>();
     final Set<String> statements = new HashSet<>();
 
     /** borrowed: 조각을 감싸며 빌려 온 필드들. 답이 만든 것이 아니다. */
@@ -351,7 +353,10 @@ public final class RealMethods {
       for (PsiClass c : PsiTreeUtil.findChildrenOfType(f, PsiClass.class)) {
         if (c.getName() == null || c instanceof PsiTypeParameter) continue;
         Set<String> names = SNIPPET.equals(c.getName()) ? loose : byClass.computeIfAbsent(c.getName(), k -> new HashSet<>());
-        for (PsiMethod m : c.getMethods()) names.add(m.getName().toLowerCase(Locale.ROOT));
+        for (PsiMethod m : c.getMethods()) {
+          names.add(m.getName().toLowerCase(Locale.ROOT));
+          if (names == loose) bodies.computeIfAbsent(m.getName(), k -> new HashSet<>()).add(m.getBody() == null ? "" : m.getBody().getText());
+        }
         for (PsiField m : c.getFields()) if (names != loose || !borrowed.contains(m.getName())) names.add(m.getName().toLowerCase(Locale.ROOT));
         for (PsiRecordComponent m : c.getRecordComponents()) if (m.getName() != null) names.add(m.getName().toLowerCase(Locale.ROOT));
       }
@@ -370,8 +375,9 @@ public final class RealMethods {
         Set<String> names = byClass.get(o);
         if (names != null && (i.real().isEmpty() || names.contains(name) || names.contains(field))) return true;
       }
-      // 이름이 같은 메서드 안에서 부르는 것은 감싼 것이지 만든 것이 아니다.
-      return !i.name().equals(i.in()) && (loose.contains(name) || loose.contains(field));
+      if (!i.name().equals(i.in())) return loose.contains(name) || loose.contains(field);
+      // 이름이 같은 메서드 안에서 부르는 것은 감싼 것이지 만든 것이 아니다. 인터페이스면 선언을, 클래스면 이것을 부르지 않는 같은 이름의 메서드를 적었어야 만든 것이다.
+      return bodies.getOrDefault(i.name(), Set.of()).stream().anyMatch(b -> i.face() ? b.isEmpty() : !b.isEmpty() && !b.contains(i.on() + "." + i.name()));
     }
   }
 
@@ -490,7 +496,7 @@ public final class RealMethods {
       if (on == null || on instanceof PsiSuperExpression || name == null || ref.multiResolve(true).length > 0) continue;
       PsiElement target = on instanceof PsiReferenceExpression r ? r.resolve() : null;
       if (target == null && on instanceof PsiReferenceExpression r && !r.isQualified() && TYPE_NAME.matcher(r.getText()).matches()) {
-        if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0 && !unread(project, file, r.getText())) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call)));
+        if (PsiShortNamesCache.getInstance(project).getClassesByName(r.getText(), GlobalSearchScope.allScope(project)).length == 0 && !unread(project, file, r.getText())) out.add(new Invented(r.getText() + "." + name, List.of(), name, Set.of(r.getText()), in(call), r.getText(), false));
         continue;
       }
       PsiClass c = target instanceof PsiClass t ? t : PsiUtil.resolveClassInClassTypeOnly(on.getType());
@@ -507,7 +513,7 @@ public final class RealMethods {
       for (PsiClass o : InheritanceUtil.getSuperClasses(c)) owners.add(o.getName());
       // 만들어지는 builder 의 메서드는 바깥 클래스의 필드다.
       for (PsiClass o = c; o != null; o = o.getContainingClass()) owners.add(o.getName());
-      out.add(new Invented(c.getName() + "." + name, List.copyOf(real.subList(0, Math.min(SIMILAR, real.size()))), name, owners, in(call)));
+      out.add(new Invented(c.getName() + "." + name, List.copyOf(real.subList(0, Math.min(SIMILAR, real.size()))), name, owners, in(call), on.getText(), c.isInterface()));
     }
     return out;
   }
