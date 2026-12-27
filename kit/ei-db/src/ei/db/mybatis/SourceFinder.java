@@ -448,7 +448,8 @@ public final class SourceFinder {
     int slash = p.lastIndexOf('/');
     if (slash < 0) {
       VirtualFile s = sample(null, p);
-      VirtualFile dir = s != null ? s.getParent() : near.isEmpty() ? null : near.get(0).getParent();
+      // 화면 폴더에 자바 파일을, 자바 폴더에 화면 파일을 두지 않는다.
+      VirtualFile dir = s != null ? s.getParent() : near.isEmpty() || p.endsWith(".java") || near.get(0).getName().endsWith(".java") ? null : near.get(0).getParent();
       return dir == null ? null : dir.getPath() + "/" + p;
     }
     List<VirtualFile> roots = new ArrayList<>();

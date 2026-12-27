@@ -10,6 +10,7 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.PackageIndex;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.LocalFileSystem;
@@ -116,6 +117,8 @@ public final class AnswerApply {
   /** 파일 이름만 적은 줄. */
   private static final Pattern FILE_LINE = Pattern.compile("^[^\\p{L}]*+(?:파일[^\\p{L}]*+)?(?:[\\w-]++/)*+[A-Z]\\w*+\\.java\\b[`*:\\s]*+(?:[(\\-].*)?$");
   private static final Pattern XML_LINE = Pattern.compile("^[^\\p{L}]*+(?:파일[^\\p{L}]*+)?(?:[\\w.-]++/)*+[\\w-]++\\.xml\\b[`*:\\s]*+(?:[(\\-].*)?$");
+  /** 필드와 getter · setter 를 담는 클래스의 이름. */
+  private static final Pattern VALUE_CLASS = Pattern.compile("\\w+(?:VO|Vo|DTO|Dto|Entity|Param|Params|Request|Response|Req|Res|Cond|Condition|Search|Result|Model|Form|Info)");
   private static final Pattern CLASS_NAME = Pattern.compile("(?<!\\w)[A-Z]\\w*+");
   /** 이름만 적은 줄에서 이름 앞뒤의 번호와 부호. */
   private static final Pattern AROUND = Pattern.compile("^[^\\p{L}]++|[^\\w\\p{L}]++$");
@@ -230,6 +233,7 @@ public final class AnswerApply {
     Set<String> told = new HashSet<>();
     for (VirtualFile file : files) told.add(file.getNameWithoutExtension());
     told = told(head, told, types);
+    if (said == null && told.isEmpty() && absent(project, head, types)) return null;
     List<VirtualFile> named = new ArrayList<>();
     List<VirtualFile> having = new ArrayList<>();
     for (VirtualFile file : new LinkedHashSet<>(files)) {
@@ -268,6 +272,13 @@ public final class AnswerApply {
       if (title) break;
     }
     return out;
+  }
+
+  /** 코드 위의 말 head 가 넣으라고 적은 클래스가 아직 없는 것인가. types 는 코드가 쓰는 타입들. */
+  private static boolean absent(Project project, String head, Set<String> types) {
+    Set<String> names = CLASS_NAME.matcher(head).results().map(MatchResult::group).filter(n -> VALUE_CLASS.matcher(n).matches()).collect(Collectors.toSet());
+    Set<String> told = told(head, names, types);
+    return !told.isEmpty() && told.stream().noneMatch(n -> PsiShortNamesCache.getInstance(project).getClassesByName(n, GlobalSearchScope.allScope(project)).length > 0);
   }
 
   /** 코드 위의 말의 줄들. 제목은 TITLE 로 시작한다. */
@@ -423,13 +434,35 @@ public final class AnswerApply {
     SourceFinder finder = new SourceFinder(project, Map.of(), near);
     AnswerNew.of(answer).forEach((code, said) -> {
       if (!finder.files(said).isEmpty() && (!said.contains("/") || SourceFinder.path(project, finder.files(said).get(0)).endsWith(said))) return;
+      // 다른 이름의 파일이나 다른 클래스 안에 있는 클래스를 고친 것이다.
+      if (said.endsWith(".java") && !said.contains("/") && PsiShortNamesCache.getInstance(project).getClassesByName(said.substring(0, said.length() - ".java".length()), GlobalSearchScope.projectScope(project)).length > 0) return;
       String path = finder.newPath(said);
       if (path == null || LocalFileSystem.getInstance().findFileByPath(path) != null) return;
       VirtualFile sample = finder.sample(LocalFileSystem.getInstance().findFileByPath(path.substring(0, path.lastIndexOf('/'))), path);
       if (sample == null && !near.isEmpty()) sample = near.get(0);
-      if (sample != null) out.put(code, new Made(path, sample, code));
+      if (sample != null) out.put(code, new Made(path, sample, packaged(project, path, code)));
     });
     return out;
+  }
+
+  /** 새 자바 파일의 글 code 에 package 가 없으면 그 폴더의 것을 적은 글. */
+  private static String packaged(Project project, String path, String code) {
+    if (!path.endsWith(".java") || AnswerNew.packaged(code)) return code;
+    String dir = path.substring(0, path.lastIndexOf('/'));
+    String below = "";
+    VirtualFile at = LocalFileSystem.getInstance().findFileByPath(dir);
+    while (at == null && dir.lastIndexOf('/') > 0) {
+      below = "." + dir.substring(dir.lastIndexOf('/') + 1) + below;
+      dir = dir.substring(0, dir.lastIndexOf('/'));
+      at = LocalFileSystem.getInstance().findFileByPath(dir);
+    }
+    if (at == null) return code;
+    String pack = null;
+    for (VirtualFile f : at.getChildren()) if (pack == null && f.getName().endsWith(".java") && PsiManager.getInstance(project).findFile(f) instanceof PsiJavaFile j) pack = j.getPackageName();
+    if (pack == null) pack = PackageIndex.getInstance(project).getPackageNameByDirectory(at);
+    if (pack == null) return code;
+    pack = StringUtil.trimStart(pack + below, ".");
+    return pack.isEmpty() ? code : "package " + pack + ";\n\n" + code.stripLeading();
   }
 
   /** 답의 새 파일들을 만드는 창을 연다. at 은 처음에 고를 파일. 화면 스레드에서 부른다. */
@@ -635,6 +668,8 @@ public final class AnswerApply {
     if (answer.findMethodsByName(RealMethods.BODY, false).length > 0) return;
     PsiClass open = seen == null || seen.getClasses().length == 0 ? null : seen.getClasses()[0];
     PsiClass told = told(project, methods, head, file, seen);
+    // 아직 없는 VO 에 넣으라고 한 것을, 이름이 같은 필드가 있는 다른 VO 에 넣지 않는다.
+    if (told == null && AnswerMerge.named(answer.getText()) == null && methods.stream().allMatch(AnswerApply::plain) && absent(project, head, Set.of())) return;
     boolean mapper = toMapper(head);
     PsiClass home = told != null ? told : !methods.isEmpty() ? holder(project, methods, open, mapper) : open == null || open.isInterface() ? null : open;
     String said = null;

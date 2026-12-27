@@ -1103,7 +1103,7 @@ public final class AnswerWhole {
   public static String again(Result r, List<Source> sources) {
     StringBuilder b = new StringBuilder("[Moa 확인] 위 답을 원본과 비교했다.\n");
     if (!r.failed().isEmpty()) {
-      b.append("아래 묶음은 원본에서 자리를 찾지 못했거나 여러 곳이다. 묶음 바로 앞에 고치는 파일 이름과 쿼리 id 를 적고, SEARCH 에는 원본에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다.\n");
+      b.append("아래 묶음은 원본에서 자리를 찾지 못했거나 여러 곳이다. 묶음 바로 앞에 고치는 파일 이름과 쿼리 id 를 적고, SEARCH 에는 원본에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다. 새로 만드는 파일의 코드면 앞에 「새 파일: 경로/이름.확장자」 를 적고 처음부터 끝까지 쓴다.\n");
       for (String f : r.failed()) {
         b.append(f.strip()).append("\n---\n");
         for (Source s : likely(f, sources)) {

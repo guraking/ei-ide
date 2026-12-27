@@ -1,6 +1,7 @@
 package ei.db.mybatis;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** 답에서 새 파일 찾기 점검. */
@@ -30,6 +31,47 @@ public final class AnswerNewCheck {
     // 앞 블록의 경로를 뒤 블록에 쓰지 않는다.
     eq(paths("새 파일: a/B.vue\n" + code("vue", VUE) + "쓰는 법\n" + code("bash", "npm run dev")), "[a/B.vue]");
 
+    // package 도 파일 이름도 없는 클래스는 클래스 이름으로 안다. 메서드 · 필드만 쓴 것은 새 파일이 아니다.
+    String bare = "/** 공장 */\nimport lombok.Data;\n\n@Data\npublic class PlantVO {\n  private String plantCd;\n}";
+    eq(paths("새로 만들었습니다.\n" + code("java", bare)), "[PlantVO.java]");
+    eq(paths("`src/main/java/a/PlantVO.java`\n" + code("java", bare)), "[src/main/java/a/PlantVO.java]");
+    eq(paths("`StockVO.java` 와 같은 모양입니다.\n" + code("java", bare)), "[PlantVO.java]");
+    eq(paths(code("java", "private String plantCd;\n\npublic class Row {\n}")), "[]");
+    eq(paths(code("ts", "interface Plant {\n  cd: string\n}")), "[]");
+    String jsp = "<%@ page contentType=\"text/html; charset=UTF-8\"%>\n<html>\n<body>공장</body>\n</html>";
+    eq(paths("새 파일: WEB-INF/jsp/plant/plantList.jsp\n" + code("jsp", jsp)), "[WEB-INF/jsp/plant/plantList.jsp]");
+    eq(paths("**plantList.jsp**\n" + code("jsp", jsp)), "[plantList.jsp]");
+
+    // 새로 만들어 달라는 질문
+    for (String q : List.of("설비 이력 VO 신규로 만들어줘", "신규 메뉴 만들어줘", "공장 화면 하나 만들어줘", "새 팝업 필요해", "조회 API 새로 만들어줘", "주문 dto 생성해줘")) eq(q + AnswerNew.wanted(q), q + true);
+    for (String q : List.of("속도 개선해줘", "새로고침 버튼 화면에 넣어줘", "등록자 칼럼 추가해줘", "엑셀 다운로드 기능 추가해줘", "이 화면 에러 고쳐줘")) eq(q + AnswerNew.wanted(q), q + false);
+
+    // 이름 없는 새 화면: 스스로 적은 이름, 없거나 받은 파일의 이름이면 AI 에게 묻는다(?). 고쳐 달라는 질문이면 원본을 고친 것이다.
+    AnswerWhole.Source list = new AnswerWhole.Source("PlantList.vue", "/p/web/views/PlantList.vue", VUE, false);
+    String named = "<template>\n  <p>{{ nm }}</p>\n</template>\n<script>\nexport default {\n  name: 'PlantHist',\n  data() { return { nm: '' } }\n}\n</script>";
+    String ask = "공장 이력 화면 신규로 만들어줘";
+    eq(names(code("vue", named), ask, list), "[PlantHist.vue]");
+    eq(names(code("vue", named.replace("PlantHist", "PlantList")) + code("vue", VUE) + code("jsp", jsp), ask, list), "[?, ?, ?]");
+    eq(names(code("tsx", "import React from 'react'\nconst PlantHist = () => <p/>\nexport default PlantHist"), ask, list), "[PlantHist.tsx]");
+    eq(names(code("vue", VUE), "정렬되게 해줘", list), "[]");
+    eq(names("새 팝업 컴포넌트입니다.\n" + code("vue", VUE), "정렬되게 해줘", list), "[?]");
+    eq(names("**PlantHist.vue**\n" + code("vue", VUE) + code("java", JAVA), ask, list), "[]");
+    // AI 가 적은 이름을 코드 위에 적는다. 있는 파일이면 새 파일이라고 하지 않는다.
+    eq(AnswerNew.paths("1) `src/views/PlantHist.vue`\n2) src/api/plant.js", 2), List.of("src/views/PlantHist.vue", "src/api/plant.js"));
+    eq(AnswerNew.paths("src/views/PlantHist.vue", 2), List.of());
+    eq(AnswerNew.paths("a/B.vue\na/B.vue", 2), List.of());
+    eq(paths(AnswerNew.named("화면입니다.\n" + code("vue", VUE), Map.of(VUE, "views/PlantHist.vue"), List.of(list))), "[views/PlantHist.vue]");
+    eq(AnswerNew.named("화면입니다.\n" + code("vue", VUE), Map.of(VUE, "views/PlantList.vue"), List.of(list)).contains("새 파일"), false);
+
+    // 이름 없이 필드 · getter 만 적은 새 VO 는 다른 VO 의 것이 아니다.
+    String fields = "private String plantCd;\nprivate String regId;";
+    String getter = "public String getRegId() {\n  return regId;\n}";
+    eq(AnswerNew.homeless(fields, "필드입니다.", "공장 VO 신규로 만들어줘"), true);
+    eq(AnswerNew.homeless(getter, "", "공장 VO 신규로 만들어줘"), true);
+    eq(AnswerNew.homeless(fields, "<p>PlantVO 에 추가합니다.</p>", "공장 VO 신규로 만들어줘"), false);
+    eq(AnswerNew.homeless(fields, "필드입니다.", "등록자 조건 추가해줘"), false);
+    eq(AnswerNew.homeless("public int count() {\n  return 0;\n}", "", "공장 VO 신규로 만들어줘"), false);
+
     // 새 파일은 비슷한 원본을 고친 것으로 보지 않는다.
     AnswerWhole.Source sample = new AnswerWhole.Source("StockList.vue", "/p/StockList.vue", VUE.replace("nm", "stockNm").replace("<p>", "<p class=\"a\" @click=\"go\">"), false);
     AnswerWhole.Source mapper = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", XML.replace("Plant", "Stock").replace("SELECT 1", "SELECT 1, a.STOCK_NM"), false);
@@ -58,6 +100,12 @@ public final class AnswerNewCheck {
   }
 
   private static String code(String lang, String text) { return "```" + lang + "\n" + text + "\n```\n"; }
+
+  private static String names(String answer, String question, AnswerWhole.Source source) { 
+    List<String> out = new java.util.ArrayList<>(AnswerNew.nameless(answer, question, List.of(source)).values());
+    out.replaceAll(n -> n.isEmpty() ? "?" : n);
+    return out.toString();
+  }
 
   private static String paths(String answer) { return List.copyOf(AnswerNew.of(answer).values()).toString(); }
 

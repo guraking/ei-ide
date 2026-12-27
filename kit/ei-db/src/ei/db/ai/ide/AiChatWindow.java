@@ -114,6 +114,7 @@ import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerLinks;
 import ei.db.mybatis.AnswerLoss;
 import ei.db.mybatis.AnswerMerge;
+import ei.db.mybatis.AnswerNew;
 import ei.db.mybatis.AnswerWhole;
 import ei.db.mybatis.ChatFlow;
 import ei.db.mybatis.ChatTables;
@@ -1917,8 +1918,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 고칠 곳만 적은 답을 원본에 끼우고 빠진 것이 없는지 견준다. 있으면 한 번 다시 묻고, 덜 빠진 답을 쓴다. */
-  private Fixed fitted(Talk k, Reply first, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
-    Originals from = originals(k, first.text(), question, sent);
+  private Fixed fitted(Talk k, Reply answer, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
+    Originals from = originals(k, answer.text(), question, sent);
+    Reply first = named(k, answer, question, from);
     String talk = question;
     for (AiChat.Message m : k.before()) if (m.role().equals("user")) talk += "\n" + m.content();
     AnswerWhole.Result r = compared(k, first.text(), from, question, talk);
@@ -1969,7 +1971,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
       for (AnswerApply.Made m : created) if (m.path().equals(s.path())) news.put(m.path(), new AnswerApply.Made(m.path(), m.sample(), r.after().get(n)));
     }
     List<AnswerApply.Made> all = List.copyOf(news.values());
-    for (AnswerApply.Made m : all) shown.put(m.code(), new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path())));
+    // package 를 더한 새 파일은 답에 적힌 코드와 글이 다르다.
+    news.forEach((code, m) -> {
+      AiTranscript.Shown one = new AiTranscript.Shown("", null, keep -> AnswerApply.create(project, merged(all, created), m), SourceFinder.path(project, m.path()));
+      shown.put(code, one);
+      shown.put(m.code(), one);
+    });
     for (AnswerWhole.Piece p : r.pieces()) {
       AnswerApply.Made changed = p.source() < 0 ? null : news.get(from.sources().get(p.source()).path());
       if (changed != null) {
@@ -1996,6 +2003,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!b.code()) above = b.text();
       String told = above;
       if (!b.code() || !b.lang().equalsIgnoreCase("java") || shown.containsKey(b.text())) continue;
+      if (AnswerNew.homeless(b.text(), told, question)) {
+        shown.put(b.text(), new AiTranscript.Shown("", null, null, null));
+        known = false;
+        continue;
+      }
       AnswerApply.Old old = whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.old(project, b.text(), told, k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously());
       known &= old != null;
       if (old == null) continue;
@@ -2006,11 +2018,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       known &= after != null;
       if (after != null) methods.put(old.file(), new Draft(old.file(), d == null ? old.before() : d.before(), after));
     }
+    known &= AnswerNew.nameless(said, question, from.sources()).isEmpty();
     // 넣을 곳을 모르는 코드가 하나라도 있으면 빌드에 없는 메서드로 나온다.
     if (known) made = new ArrayList<>(methods.values());
     List<String> left = new ArrayList<>();
     if (!r.failed().isEmpty()) left.add(EiDbBundle.message("ai.lost.failed", r.failed().size()));
     if (!dropped.isEmpty()) left.add(EiDbBundle.message("ai.lost.dropped", String.join(", ", dropped)));
+    if (!AnswerNew.nameless(said, question, from.sources()).isEmpty()) left.add(EiDbBundle.message("ai.new.nameless"));
     List<String> wrong = new ArrayList<>(r.lost());
     wrong.removeIf(l -> !FrontLinks.broken(l));
     List<String> lost = new ArrayList<>(r.lost());
@@ -2018,6 +2032,27 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
     if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
     return new Fixed(reply, shown, String.join("\n", left), made, all);
+  }
+
+  /** 파일 이름이 없는 새 파일의 코드에 이름을 적은 답. 코드에서 알 수 없으면 AI 에게 이름만 한 번 묻는다. */
+  private Reply named(Talk k, Reply first, String question, Originals from) throws IOException, InterruptedException {
+    Map<String, String> names = AnswerNew.nameless(first.text(), question, from.sources());
+    if (names.isEmpty()) return first;
+    Set<String> made = created(k, AnswerNew.named(first.text(), names, from.sources()), from).keySet();
+    List<String> asked = new ArrayList<>(names.keySet());
+    asked.removeAll(made);
+    names.keySet().removeAll(asked);
+    String fix = AnswerNew.ask(asked);
+    if (!asked.isEmpty() && k.room().left(k.msgs()) - first.text().length() - fix.length() > SourceShare.LEAST) {
+      onTurn(t -> t.restart(EiDbBundle.message("ai.new.naming")));
+      k.msgs().add(AiChat.Message.assistant(first.text()));
+      k.msgs().add(AiChat.Message.user(fix));
+      Reply said = reply(k);
+      k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
+      List<String> paths = said.stopped() ? List.of() : AnswerNew.paths(said.text(), asked.size());
+      for (int n = 0; n < paths.size(); n++) names.put(asked.get(n), paths.get(n));
+    }
+    return first.with(AnswerNew.named(first.text(), names, from.sources()));
   }
 
   /** second 가 다시 쓰지 않은, first 에서 자리를 찾은 묶음과 새 파일을 더한 답. r 은 first 를 넣어 본 것이다. */
@@ -2052,7 +2087,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
     Map<String, AnswerApply.Made> news = created(k, answer, from);
-    AnswerWhole.Result r = fields(answer, AnswerWhole.of(answer, from.sources(), talk, news.keySet()), from);
+    // 이름을 끝내 모르는 새 파일도 비슷한 원본을 고친 것으로 보지 않는다.
+    Set<String> fresh = new HashSet<>(news.keySet());
+    fresh.addAll(AnswerNew.nameless(answer, question, from.sources()).keySet());
+    AnswerWhole.Result r = fields(answer, AnswerWhole.of(answer, from.sources(), talk, fresh), from, question);
     Map<String, String> mine = new LinkedHashMap<>();
     for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) mine.put(from.sources().get(n).path(), r.after().get(n));
     for (AnswerApply.Made m : news.values()) mine.put(m.path(), m.code());
@@ -2074,7 +2112,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       for (AiMarkdown.Block b : AiMarkdown.parse(answer)) {
         if (!b.code()) head = b.text();
         String said = head;
-        if (!b.code() || !b.lang().equalsIgnoreCase("java") || !AnswerMerge.applicable(b.lang(), b.text())) continue;
+        if (!b.code() || !b.lang().equalsIgnoreCase("java") || !AnswerMerge.applicable(b.lang(), b.text()) || news.containsKey(b.text()) || AnswerNew.homeless(b.text(), said, question)) continue;
         for (String one : whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.lost(project, b.text(), said, k.current())).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously())) if (!lost.contains(one)) lost.add(one);
       }
     }
@@ -2095,7 +2133,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 필드 · 상수만 적은 코드 블록을 보낸 자바 파일에 넣은 결과. 어느 파일인지 모르면 그대로 둔다. */
-  private AnswerWhole.Result fields(String answer, AnswerWhole.Result r, Originals from) throws IOException, InterruptedException {
+  private AnswerWhole.Result fields(String answer, AnswerWhole.Result r, Originals from, String question) throws IOException, InterruptedException {
     List<AnswerWhole.Piece> pieces = new ArrayList<>(r.pieces());
     List<String> after = new ArrayList<>(r.after());
     List<String> lost = new ArrayList<>(r.lost());
@@ -2107,6 +2145,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!b.code()) head = b.text();
       if (!b.code() || !b.lang().equalsIgnoreCase("java") || AiEdits.marked(b.text())) continue;
       String said = head;
+      if (AnswerNew.homeless(b.text(), said, question)) {
+        if (!failed.contains(b.text())) failed.add(b.text());
+        continue;
+      }
       AnswerApply.Fields put = whileNotStopped(() -> ReadAction.nonBlocking(() -> AnswerApply.fields(project, b.text(), said, near)).withDocumentsCommitted(project).inSmartMode(project).expireWith(this).executeSynchronously());
       int n = put == null ? -1 : from.files().indexOf(put.file());
       if (n < 0 || !put.before().equals(from.now().get(put.file()))) continue;
@@ -2754,7 +2796,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
         VirtualFile file = shown == null || shown.file() == null ? currentFile() : shown.file();
         AnswerApply.replace(project, code, shown == null || shown.file() != null && shown.apply() == null ? "" : shown.was(), above(code), file, pending(), shown == null || shown.apply() == null ? null : () -> shown.apply().accept(keep), keep,
                             f -> setStatus(EiDbBundle.message(keep ? "ai.put.kept" : "ai.put.replaced", f.getName())), () -> {
-          if (Messages.showYesNoDialog(project, EiDbBundle.message("ai.put.nowhere"), EiDbBundle.message("ai.put.caret"), Messages.getQuestionIcon()) == Messages.YES) atCaret(code);
+          VirtualFile at = currentFile();
+          String message = EiDbBundle.message("ai.put.nowhere", at == null ? "" : at.getName());
+          // 새 클래스를 보고 있는 파일 가운데에 넣지 않게 「아니요」 를 먼저 고른다.
+          if (at == null) setStatus(EiDbBundle.message("ai.no.editor"));
+          else if (Messages.showDialog(project, message, EiDbBundle.message("ai.put.caret"), new String[]{Messages.getYesButton(), Messages.getNoButton()}, 1, Messages.getQuestionIcon()) == 0) atCaret(code);
         });
       }
     }
