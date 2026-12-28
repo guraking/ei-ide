@@ -134,6 +134,9 @@ public final class AiWorkCheck {
     n.cleared();
     check(n.known("OrderMapper.xml:71~128"), "두 번 읽은 자리는 다시 보내지 않는다");
     check(n.known("OrderMapper.xml:75~135") && n.known("OrderMapper.xml") && !n.known("OrderMapper.xml:120~260"), "두 번 보낸 파일은 줄 범위를 조금 바꿔도, 통째로 달라고 해도 다시 보내지 않는다");
+    eq(n.rest("OrderMapper.xml:120~260"), "OrderMapper.xml:131~260", "읽은 줄은 덜고 달라고 한다");
+    eq(n.rest("OrderMapper.xml:140~260"), "OrderMapper.xml:140~260", "덜 것이 없으면 그대로");
+    eq(AiDig.alike("원인: TB_ORDER_LINK 의 STATUS 를 안 보고 LATEST_REV 를 읽는다. getOrder() 가 TB_ORDER_LINK 를", Set.of("LATEST_REV")), List.of("TB_ORDER_LINK", "getOrder"), "원인에 적힌 이름");
     check(!n.shown().startsWith("# ") && AiDig.room(0, 120_000) == AiDig.read(120_000) && AiDig.room(70_000, 120_000) == AiDig.read(120_000) / 4 && AiDig.full(49_000, 10_000, 120_000), "화면 메모 · 한 번에 보내는 길이");
     n.said("<think>메모: 생각</think>- **메모:** OrderMapper.xml 80줄 서브쿼리에 상태 조건이 없다\n필요: B");
     n.searched("ORDER_NO");

@@ -32,7 +32,7 @@ public final class AiDig {
   /** 답을 쓸 때 고칠 곳의 소스를 붙이는 길이(글자). */
   public static final int PLACES = 90_000;
   /** 고른 것 말고 이름만 알리는 후보 수. */
-  private static final int OTHERS = 40;
+  private static final int OTHERS = 25;
 
   /** 질문 뒤에 붙이는, 원인을 찾는 법. */
   public static final String FIND = """
@@ -68,6 +68,22 @@ public final class AiDig {
       9. 에러나 틀린 값을 가리기만 하는 방법(한 줄만 가져오기 · 예외 삼키기 · 빈 값으로 바꾸기)이 아닌가. 그 값이 왜 생기는지를 고친다.
       더 봐야 하면 「필요:」 · 「검색:」 으로 달라고 한다. 다 확인했으면 바로잡은 「원인:」 과 「고칠 곳:」 을 처음부터 다시 쓴다.
       """;
+
+  /** 달라고 하지 않은 후보를 이어 보내는 것은 처음 이만큼까지다. 그 뒤에는 AI 가 달라고 한 것만 보낸다. */
+  public static final int PUSH = 2;
+  /** 원인에 적힌 이름으로 Moa 가 찾아 주는 수. */
+  private static final int ALIKE = 4;
+  private static final Pattern NAMED = Pattern.compile("\\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\\b|\\b[a-z][A-Za-z0-9]{3,}(?=\\()");
+  /** 되짚을 때 Moa 가 찾아 붙이는 검색 결과의 머리 글. */
+  public static final String ALIKE_HEAD = "[같은 이름을 쓰는 다른 곳] 원인에 적힌 칼럼 · 테이블 · 함수가 쓰인 곳이다. 같은 잘못이 있는 곳이 더 없는지 본다. 읽지 않은 곳은 「필요:」 로 읽고 확인한 뒤에 고칠 곳에 넣는다.\n";
+
+  /** 원인을 말한 글에 적힌 칼럼 · 테이블 · 함수 이름 가운데 아직 검색하지 않은 것. 적힌 차례로 ALIKE 개까지. */
+  public static List<String> alike(String cause, Set<String> searched) {
+    List<String> out = new ArrayList<>();
+    Matcher m = NAMED.matcher(cause);
+    while (m.find() && out.size() < ALIKE) if (!searched.contains(m.group()) && !out.contains(m.group())) out.add(m.group());
+    return out;
+  }
 
   /** 이미 결과를 준 검색만 되풀이했을 때 보내는 글. */
   public static final String AGAIN = "이미 찾아 준 검색이다. 위의 [검색: …] 결과에서 볼 곳을 골라 「필요: 파일이름.확장자 120~260」 으로 읽는다. 더 볼 것이 없으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n";

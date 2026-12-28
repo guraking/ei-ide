@@ -1457,6 +1457,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         read(talk, places);
         renew(talk, AiDig.write(lean, note, places.text(), change) + form);
       }
+      // 찾다가 멈춘 글은 답 자리에 붙이지 않았으니 여기서 보인다.
+      if (cause != null && cause.stopped()) onTurn(t -> t.append(cause.text()));
       Reply first = cause != null && cause.stopped() ? cause : share ? shared(talk) : reply(talk);
       if (request != null && !first.stopped()) {
         plan(mine, talk, first, question, request, absent, other);
@@ -1529,7 +1531,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     int start = used(k);
     noted(note);
     for (int round = 0; ; round++) {
-      Reply r = reply(k);
+      Reply r = reply(k, true);
       if (r.stopped()) return r;
       k.msgs().add(AiChat.Message.assistant(r.text()));
       note.said(r.text());
@@ -1540,7 +1542,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (AiDig.full(used(k), start, k.room().more()) && (asks || !checked)) {
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.tidy")));
         k.msgs().add(AiChat.Message.more(AiDig.tidy(note)));
-        Reply tidied = reply(k);
+        Reply tidied = reply(k, true);
         if (stop.get()) return tidied;
         if (!tidied.stopped()) note.rewrite(tidied.text());
         note.cleared();
@@ -1557,7 +1559,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!asks) return r;
         k.msgs().add(AiChat.Message.more(SourceShare.ENOUGH + " 지금까지 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓴다."));
         onTurn(t -> t.restart(EiDbBundle.message("ai.waiting")));
-        Reply last = reply(k);
+        Reply last = reply(k, true);
         if (!last.stopped()) {
           k.msgs().add(AiChat.Message.assistant(last.text()));
           note.said(last.text());
@@ -1570,9 +1572,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
         checked = true;
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
         Set<String> had = Set.copyOf(k.already());
-        SourceShare.Shared unseen = unseen(k, note, Math.min(left, AiDig.room(used(k), k.room().more())));
-        k.msgs().add(AiChat.Message.more(unseen.text() + AiDig.CHECK));
-        keep(k, unseen, had);
+        List<String> alike = AiDig.alike(r.text(), note.searches());
+        int most = Math.min(left, AiDig.room(used(k), k.room().more()));
+        SourceShare.Shared found = alike.isEmpty() ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, List.of(), alike, Map.of(), k.near(), Set.of(), k.already(), k.db(), most, k.scope(), true));
+        for (String s : alike) note.searched(s);
+        note.sent(found.text());
+        read(k, found);
+        // 원인에 찾을 이름이 없으면 안 본 후보를 이어 보낸다.
+        SourceShare.Shared seen = found.text().isEmpty() ? unseen(k, note, most) : new SourceShare.Shared(AiDig.ALIKE_HEAD + found.text() + "\n", found.sent());
+        k.msgs().add(AiChat.Message.more(seen.text() + AiDig.CHECK));
+        keep(k, seen, had);
         noted(note);
         continue;
       }
@@ -1582,14 +1591,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
       List<String> again = new ArrayList<>(names);
       again.removeIf(n -> !note.known(n));
       names.removeAll(again);
+      names.replaceAll(note::rest);
       boolean none = names.isEmpty() && searches.isEmpty();
       Set<String> had = Set.copyOf(k.already());
       int room = Math.min(left, AiDig.room(used(k), k.room().more()));
       SourceShare.Shared more = none ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
       StringBuilder text = new StringBuilder(more.text());
       if (!again.isEmpty()) text.append(AiDig.known(again));
-      // AI 가 고르기를 기다리지 않고, 남는 자리에 안 본 후보를 이어 보낸다.
-      SourceShare.Shared unseen = unseen(k, note, room - more.text().length());
+      // 처음 몇 번과 AI 가 달라고 한 것이 없을 때만, 남는 자리에 안 본 후보를 이어 보낸다.
+      SourceShare.Shared unseen = round < AiDig.PUSH || none ? unseen(k, note, room - more.text().length()) : new SourceShare.Shared("", List.of());
       text.append(unseen.text());
       List<SourceShare.Sent> all = new ArrayList<>(more.sent());
       all.addAll(unseen.sent());
@@ -2173,7 +2183,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 엔진에 묻고 답을 조각마다 붙인 뒤, 소스 · DB 와 견준다. */
-  private Reply reply(Talk k) throws IOException, InterruptedException {
+  private Reply reply(Talk k) throws IOException, InterruptedException { return reply(k, false); }
+
+  /** @param quiet 찾는 동안의 글이라 답 자리에 붙이지 않는다 */
+  private Reply reply(Talk k, boolean quiet) throws IOException, InterruptedException {
     boolean[] thinkingShown = {false};
     StringBuilder thought = new StringBuilder();
     String answer;
@@ -2185,7 +2198,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           thinkingShown[0] = true;
           return;
         }
-        onTurn(t -> t.append(piece.text()));
+        if (!quiet) onTurn(t -> t.append(piece.text()));
       }, timings -> {
         AiTokens now = AiTokens.of(timings, AiEngine.context(k.port()), k.msgs(), k.before().size());
         onTurn(t -> {
@@ -3071,7 +3084,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
           break;
         }
       }
-      if (!flow.broken().isEmpty()) {
+      // 파일 이름 없이 찾을 때는 AI 가 검색으로 직접 따라가므로 알리지 않는다.
+      if (!flow.broken().isEmpty() && pick == null) {
         String apis = String.join(", ", flow.broken());
         onTurn(t -> t.notice(EiDbBundle.message("ai.flow.broken", apis)));
         broken = "\n[서버 쪽을 찾지 못한 API] " + apis + "\n답에 필요하면 「검색:」 으로 주소나 이름의 일부를 찾아 달라고 한다.\n";

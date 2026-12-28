@@ -100,6 +100,9 @@ public final class AiNote {
 
   public void searched(String word) { searched.add(word); }
 
+  /** 지금까지 검색한 글자들. */
+  public Set<String> searches() { return Set.copyOf(searched); }
+
   private Read at(String path) {
     left.keySet().removeIf(l -> same(l, path));
     Read r = read.computeIfAbsent(path, k -> new Read());
@@ -136,6 +139,21 @@ public final class AiNote {
     int all = to - from + 1;
     return r.now.get(from, to + 1).cardinality() >= all * SAME || r.twice.get(from, to + 1).cardinality() >= all * SAME
            || r.times >= AGAIN && r.ever.get(from, to + 1).cardinality() >= all * SAME;
+  }
+
+  /** want 의 줄 범위에서 지금 보이는 줄(두 번 넘게 보낸 파일은 한 번이라도 보낸 줄)을 앞뒤로 덜어 낸 요청. 덜 것이 없으면 want 그대로. */
+  public String rest(String want) {
+    AiLines.Want w = AiLines.want(want);
+    String name = w.name().replace('\\', '/');
+    if (w.lines() == null || !name.matches(".*\\.\\w{2,5}")) return want;
+    List<Read> same = new ArrayList<>();
+    for (Map.Entry<String, Read> e : read.entrySet()) if (same(e.getKey(), name)) same.add(e.getValue());
+    if (same.size() != 1) return want;
+    Read r = same.get(0);
+    BitSet seen = r.times >= AGAIN ? r.ever : r.now;
+    int from = seen.nextClearBit(w.lines().from());
+    int to = seen.previousClearBit(w.lines().to());
+    return from > to || from == w.lines().from() && to == w.lines().to() ? want : w.name() + ":" + from + "~" + to;
   }
 
   /** 아직 안 본 후보들. 질문에 가까운 것부터. */
