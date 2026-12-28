@@ -349,6 +349,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return button[0];
   }
 
+  /** 여러 건을 나눠 물을 때 기다리는 줄 앞에 붙이는 「2/5 · 」. */
+  private String part = "";
+
+  void part(String text) { part = text; }
+
   /** 질문 하나와 그 답. */
   final class Turn extends NonOpaquePanel {
     private final StringBuilder answer = new StringBuilder();
@@ -422,7 +427,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (!clock.isRunning()) clock.start();
     }
 
-    private void tick() { wait.setText(waitText + " · " + took(System.currentTimeMillis() - started)); }
+    private void tick() { wait.setText(part + waitText + " · " + took(System.currentTimeMillis() - started)); }
 
     private void waited() {
       clock.stop();

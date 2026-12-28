@@ -23,6 +23,8 @@ public final class AiDig {
   private static final int READ_SHARE = 6;
   /** 이만큼 차면 읽은 소스를 비우고 메모만 다시 읽는다. */
   private static final double FULL = 0.4;
+  /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
+  private static final double PEAK = 0.6;
   /** 검색 · 읽기를 되풀이하는 수. */
   public static final int ROUNDS = 18;
   /** 새로 보낸 것이 없는 검색 · 읽기가 이만큼 이어지면 그만 찾게 한다. */
@@ -48,7 +50,7 @@ public final class AiDig {
       - 값이 이상하면 그 칼럼 · 변수를 검색해 저장하는 곳과 읽는 곳을 모두 본다. 저장하는 모양과 찾는 조건이 맞는가, 상태가 바뀌어도 그대로 남는 값은 없는가.
       - 에러 번호가 있으면 그 에러를 낼 수 있는 식을 찾아, 어떤 데이터일 때 나는지 말할 수 있어야 한다. 화면에 들어갈 때 나는 에러면 그 화면이 부르는 조회를 모두 본다. 에러의 뜻은 위에 적힌 설명을 따르고 지어내지 않는다.
       원인을 읽은 줄로 설명할 수 있을 때만 「필요:」 · 「검색:」 없이 아래처럼 쓴다. 코드는 쓰지 않는다.
-      원인: 파일의 어느 줄이 왜 그 증상을 만드는지
+      원인: 파일의 어느 줄이 왜 그 증상을 만드는지. 요청에 적힌 증상을 직접 만드는 한 곳을 먼저 확정한다. 읽다가 본 다른 문제는 원인에 섞지 않는다.
       고칠 곳: 파일의 메서드 · 쿼리 id 마다 무엇을 어떻게
       """;
 
@@ -62,7 +64,8 @@ public final class AiDig {
       5. 고칠 방법대로 했을 때 증상이 정말 없어지는가. 저장된 값의 모양(구분자 · 빈칸 · null)까지 맞는가.
       6. 고칠 곳이 맞는가. 저장된 값이 틀려서 생긴 증상이면 그 값을 저장 · 갱신하는 코드(서비스 · INSERT · UPDATE)를 고친다. 읽는 조회마다 조건을 붙이면 틀린 값은 그대로 남고 빠뜨린 조회에서 또 나온다. 값은 맞는데 조회 하나가 잘못 읽을 때만 그 조회를 고친다.
       7. 여러 곳이 같이 쓰는 데이터면, 바꿔도 되는 때(다른 곳에서 더 쓰지 않을 때)를 조건으로 넣었는가.
-      8. 고칠 곳마다 정말 고쳐야 하는가. 이미 있는 조건으로 걸러지는 곳은 뺀다.
+      8. 고칠 곳마다 정말 고쳐야 하는가. 이미 있는 조건으로 걸러지는 곳은 뺀다. 요청의 증상을 없애는 데 필요 없는 곳도 뺀다.
+      9. 에러나 틀린 값을 가리기만 하는 방법(한 줄만 가져오기 · 예외 삼키기 · 빈 값으로 바꾸기)이 아닌가. 그 값이 왜 생기는지를 고친다.
       더 봐야 하면 「필요:」 · 「검색:」 으로 달라고 한다. 다 확인했으면 바로잡은 「원인:」 과 「고칠 곳:」 을 처음부터 다시 쓴다.
       """;
 
@@ -76,7 +79,10 @@ public final class AiDig {
   public static int read(int more) { return Math.min(READ, more / READ_SHARE); }
 
   /** used 글자를 썼으면 비울 때인가. base 는 마지막으로 비운 뒤(처음이면 처음 질문)의 길이. */
-  public static boolean full(int used, int base, int more) { return used > Math.max(more * FULL, base + read(more)); }
+  public static boolean full(int used, int base, int more) { return used > Math.max(more * FULL, base + read(more) / 2); }
+
+  /** used 글자를 쓴 지금 더 보낼 수 있는 소스의 길이. 작은 엔진에서도 한 번에 자리를 다 채우지 않는다. */
+  public static int room(int used, int more) { return Math.min(read(more), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
 
   /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
   public static String tidy(AiNote note) {
@@ -93,14 +99,14 @@ public final class AiDig {
   }
 
   /** 이미 읽은 자리를 또 달라고 했다. */
-  public static String known(List<String> again) { return "[알림] " + String.join(", ", again) + ": 이미 읽었다. 위의 소스나 메모를 쓴다.\n"; }
+  public static String known(List<String> again) { return "[알림] " + String.join(", ", again) + ": 이미 읽었다. 다시 보내지 않는다. 위의 소스나 메모에 적은 것으로 판단한다. 아직 안 읽은 곳이 필요하면 그 줄 범위나 메서드 · 쿼리 이름으로 달라고 한다.\n"; }
 
   /** Moa 가 이어 보내는 안 본 후보의 머리글. */
   public static final String NEXT = "\n[안 본 후보] 아직 읽지 않은 후보에서 질문에 맞는 메서드 · 쿼리만 이어 보낸다. 상관있는 것만 「메모:」 로 적는다. 여기에 원인이 있는지 본다.\n";
 
   /** 원인을 확인한 뒤 새로 시작해 답을 쓰게 하는 글. places 는 고칠 곳의 지금 소스. */
   public static String write(String base, AiNote note, String places, boolean change) {
-    return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다.\n" +
+    return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다. 요청에 적힌 증상의 원인과 고칠 곳만 쓴다. 읽다가 본 다른 문제는 맨 끝에 「그 밖에 본 것」 으로 한 줄씩만 적는다.\n" +
            (change ? "「고칠 곳」 만 코드로 고친다. 원인을 두세 문장으로 먼저 쓰고, 고칠 곳을 하나도 빠뜨리지 않는다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
   }
 

@@ -568,6 +568,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     sentParts = List.of();
     lastPick = AiPick.Result.NONE;
     batch = null;
+    transcript.part("");
     batched = null;
     dug = false;
     scope = List.of();
@@ -1207,6 +1208,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     List<String> mine = List.copyOf(images);
     images.clear();
     images.addAll(b.pics);
+    transcript.part(EiDbBundle.message("ai.batch.part", b.at + 1, b.asks.size()));
     begin(EiDbBundle.message("ai.batch", b.at + 1, b.asks.size(), a.text()), a.question(), null, b.source, b.planning);
     if (b.at > 0) images.addAll(mine);
     updateImageInfo();
@@ -1227,6 +1229,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return;
     }
     batch = null;
+    transcript.part("");
     b.end = history.size();
     if (b.at == b.asks.size()) batched = b;
     else if (input.getText().isBlank()) {
@@ -1567,7 +1570,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         checked = true;
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
         Set<String> had = Set.copyOf(k.already());
-        SourceShare.Shared unseen = unseen(k, note, Math.min(left, AiDig.read(k.room().more())));
+        SourceShare.Shared unseen = unseen(k, note, Math.min(left, AiDig.room(used(k), k.room().more())));
         k.msgs().add(AiChat.Message.more(unseen.text() + AiDig.CHECK));
         keep(k, unseen, had);
         noted(note);
@@ -1581,7 +1584,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       names.removeAll(again);
       boolean none = names.isEmpty() && searches.isEmpty();
       Set<String> had = Set.copyOf(k.already());
-      int room = Math.min(left, AiDig.read(k.room().more()));
+      int room = Math.min(left, AiDig.room(used(k), k.room().more()));
       SourceShare.Shared more = none ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
       StringBuilder text = new StringBuilder(more.text());
       if (!again.isEmpty()) text.append(AiDig.known(again));
@@ -1630,7 +1633,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 메모를 답 위에 보인다. */
   private void noted(AiNote note) {
-    String text = note.text();
+    String text = note.shown();
     onTurn(t -> t.memo(EiDbBundle.message("ai.dig.memo"), text));
   }
 

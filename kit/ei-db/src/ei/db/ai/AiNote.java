@@ -10,12 +10,14 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 문제 하나를 찾는 동안 고쳐 쓰는 메모(md). 토큰을 비운 뒤에는 AI 가 이것만 읽고 이어 간다. IntelliJ 클래스를 쓰지 않는다. */
+/** 문제 하나를 찾는 동안 고쳐 쓰는 메모. 토큰을 비운 뒤에는 AI 가 이것만 읽고 이어 간다. IntelliJ 클래스를 쓰지 않는다. */
 public final class AiNote {
   /** 끝을 모르는 파일을 통째로 읽었을 때의 줄 수. */
   private static final int WHOLE = 100_000;
   /** 달라고 한 줄이 이만큼 겹치면 이미 읽은 것이다. */
   private static final double SAME = 0.8;
+  /** 파일 하나를 이만큼 보냈으면 읽은 줄은 다시 보내지 않는다. */
+  private static final int AGAIN = 2;
   /** 메모를 적지 않은 답에서 남기는 글(글자). */
   private static final int LOOSE = 600;
   private static final Pattern HEAD = Pattern.compile("(?m)^── (.+?) ──\\n(?:\\(전체 (\\d+)줄 가운데 (\\d+)~(\\d+)줄)?");
@@ -31,6 +33,10 @@ public final class AiNote {
     final BitSet ever = new BitSet();
     final BitSet twice = new BitSet();
     boolean whole;
+    /** 보낸 횟수. */
+    int times;
+    /** 비운 뒤에 보냈는가. */
+    boolean fresh;
   }
 
   private final String question;
@@ -96,7 +102,10 @@ public final class AiNote {
 
   private Read at(String path) {
     left.keySet().removeIf(l -> same(l, path));
-    return read.computeIfAbsent(path, k -> new Read());
+    Read r = read.computeIfAbsent(path, k -> new Read());
+    r.times++;
+    r.fresh = true;
+    return r;
   }
 
   private void mark(String path, int from, int to) {
@@ -111,7 +120,7 @@ public final class AiNote {
     r.ever.or(lines);
   }
 
-  /** 지금 대화에 있거나 두 번 읽은 자리를 또 달라고 하는가. want 는 「파일」 이나 「파일:120~260」. */
+  /** 지금 대화에 있거나 두 번 읽은 자리를 또 달라고 하는가. 줄 범위만 조금 바꿔 달라고 해도, 이미 두 번 보낸 파일에서 거의 다 읽은 줄이면 같다. want 는 「파일」 이나 「파일:120~260」. */
   public boolean known(String want) {
     AiLines.Want w = AiLines.want(want);
     String name = w.name().replace('\\', '/');
@@ -122,8 +131,11 @@ public final class AiNote {
     for (Map.Entry<String, Read> e : read.entrySet()) if (same(e.getKey(), name)) same.add(e.getValue());
     // 이름이 같은 파일이 여럿이면 어느 것인지 모른다.
     if (same.size() != 1) return false;
+    Read r = same.get(0);
+    if (w.lines() == null) return r.whole && r.fresh || r.times >= AGAIN;
     int all = to - from + 1;
-    return same.get(0).now.get(from, to + 1).cardinality() >= all * SAME || same.get(0).twice.get(from, to + 1).cardinality() >= all * SAME;
+    return r.now.get(from, to + 1).cardinality() >= all * SAME || r.twice.get(from, to + 1).cardinality() >= all * SAME
+           || r.times >= AGAIN && r.ever.get(from, to + 1).cardinality() >= all * SAME;
   }
 
   /** 아직 안 본 후보들. 질문에 가까운 것부터. */
@@ -133,7 +145,18 @@ public final class AiNote {
   public void skip(List<Candidate> done) { left.values().removeAll(done); }
 
   /** 토큰을 비웠다. 읽은 줄은 한 번 더 볼 수 있다. */
-  public void cleared() { for (Read r : read.values()) r.now.clear(); }
+  public void cleared() {
+    for (Read r : read.values()) {
+      r.now.clear();
+      r.fresh = false;
+    }
+  }
+
+  /** 화면에 보일 글. 질문 줄은 뺀다. */
+  public String shown() {
+    String text = text();
+    return text.substring(text.indexOf('\n') + 1).strip();
+  }
 
   /** 확인한 사실과 원인만. 답을 쓸 때는 무엇을 읽었는지가 필요 없다. */
   public String found() {
