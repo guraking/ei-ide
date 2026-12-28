@@ -88,8 +88,8 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern BULLET = Pattern.compile("^\\s*(?:[-•]|\\d{1,2}[.)])\\s+(.*)$");
   private static final Pattern FILE = Pattern.compile("(?:[\\w$가-힣.@-]+[/\\\\])*[\\w$가-힣.@-]+\\.(?:java|kt|xml|vue|jsx?|tsx?|mjs|cjs|sql|jspf?|html?|css|scss|properties|ya?ml|json|gradle|kts|md|txt|pks|pkb|prc|fnc)(?![\\w])");
   private static final Pattern NEW = Pattern.compile("\\(\\s*(?:신규|새 파일|새로 (?:만듦|생성|추가)|new)\\s*\\)", Pattern.CASE_INSENSITIVE);
-  private static final Pattern NEED = Pattern.compile("(?m)^\\s*(?:[-•]\\s+)?\\**필요(?:한 소스)?\\**\\s*[:：]\\s*(.+)$");
-  private static final Pattern SEARCH = Pattern.compile("(?m)^\\s*(?:[-•]\\s+)?\\**검색(?:어)?\\**\\s*[:：]\\s*(.+)$");
+  private static final Pattern NEED = Pattern.compile("(?m)(?:^|(?<=[.。]))\\s*(?:[-•]\\s+)?\\**필요(?:한 소스)?\\**\\s*[:：]\\s*(.+)$");
+  private static final Pattern SEARCH = Pattern.compile("(?m)(?:^|(?<=[.。]))\\s*(?:[-•]\\s+)?\\**검색(?:어)?\\**\\s*[:：]\\s*(.+)$");
   private static final Pattern NAME = Pattern.compile("[\\w$가-힣][\\w$가-힣./\\\\#-]*(?:\\(\\s*\\))?");
 
   public static Plan parse(String answer) {

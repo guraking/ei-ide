@@ -55,6 +55,9 @@ public final class PlanCheck {
     eq(Plan.onlyNeeds("### 계획\n1. 파일: A.java\n   할 일: x\n필요: B"), false);
     eq(Plan.onlyNeeds("```java\n// 필요: B\n```"), false);
     eq(Plan.needs("필요: 없음"), "[]");
+    eq(Plan.needs("조건 차이를 확인하겠습니다.필요: src/a/IssueTab.vue 239~520"), "[src/a/IssueTab.vue:239~520]");
+    eq(Plan.needs("수정이 필요: 없는 문장"), "[]");
+    eq(Plan.searches("더 찾겠습니다. 검색: selectIssueStatusCount"), "[selectIssueStatusCount]");
     eq(Plan.other("고칠 파일: `OrderDto.java`"), "OrderDto.java");
     eq(Plan.other("설명만 있다"), "");
 

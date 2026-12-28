@@ -1551,7 +1551,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
       boolean full = round >= AiDig.ROUNDS || idle >= AiDig.IDLE || left < SourceShare.LEAST;
       if (full) {
         if (!asks) return r;
-        k.msgs().add(AiChat.Message.more(SourceShare.ENOUGH + " 지금까지 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓴다."));
+        // 마지막으로 달라고 한 것은 자리가 있으면 주고 끝낸다.
+        int room = left < SourceShare.LEAST ? 0 : Math.min(left, AiDig.room(used(k), k.room().more()));
+        SourceShare.Shared asked = room == 0 ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
+        note.sent(asked.text());
+        read(k, asked);
+        k.msgs().add(AiChat.Message.more(asked.text() + SourceShare.ENOUGH + " 지금까지 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓴다."));
         onTurn(t -> t.restart(EiDbBundle.message("ai.waiting")));
         Reply last = reply(k, true);
         if (!last.stopped()) {
@@ -1559,7 +1564,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
           note.said(last.text());
           noted(note);
         }
-        return last;
+        return unfinished(last, note);
       }
       if (!asks) {
         if (checked) return r;
@@ -1602,6 +1607,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       keep(k, sent, had);
       onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
     }
+  }
+
+  /** 그만 찾으라고 한 뒤에도 소스를 더 달라고만 한 답은 답이 아니다. 못 끝냈다는 말과 그때까지 찾은 것(note, 없으면 null)으로 바꾼다. */
+  private static Reply unfinished(Reply r, AiNote note) {
+    List<String> names = Plan.needs(r.text());
+    List<String> searches = Plan.searches(r.text());
+    if (r.stopped() || names.isEmpty() && searches.isEmpty()) return r;
+    return r.with(EiDbBundle.message("ai.dig.unfinished", Plan.wanted(names, searches)) + (note == null ? "" : "\n\n" + note.found()));
   }
 
   /** 주고받은 글과 생각 글이 쓴 길이(글자). */
@@ -1735,7 +1748,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (told != null && enough) return told;
       // 소스를 더 받고 「그대로 하면 된다」 고만 답하면 앞의 계획이 맞다.
       if (planned != null && (enough || !Plan.onlyNeeds(r.text())) && Plan.parse(r.text()).steps().isEmpty() && Plan.parse(r.text()).questions().isEmpty()) return planned;
-      if (enough) return r;
+      if (enough) return unfinished(r, null);
       int left = k.room().left(k.msgs()) - r.text().length();
       if (!Plan.onlyNeeds(r.text())) {
         if (checked || left < SourceShare.LEAST) return r;
