@@ -16,8 +16,8 @@ public final class AiDig {
   private AiDig() {}
 
   /** 처음에 붙이는 소스와, 한 번에 더 보내는 소스의 길이(글자). 나머지 자리는 AI 가 찾아 읽는다. */
-  public static final int FIRST = 60_000;
-  public static final int READ = 45_000;
+  public static final int FIRST = 16_000;
+  public static final int READ = 16_000;
   /** 작은 엔진에서는 처음에 채우는 길이와 한 번에 보내는 길이를 자리의 이만큼으로 줄인다. */
   private static final int FIRST_SHARE = 3;
   private static final int READ_SHARE = 6;
@@ -26,7 +26,7 @@ public final class AiDig {
   /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
   private static final double PEAK = 0.6;
   /** 검색 · 읽기를 되풀이하는 수. */
-  public static final int ROUNDS = 18;
+  public static final int ROUNDS = 40;
   /** 새로 보낸 것이 없는 검색 · 읽기가 이만큼 이어지면 그만 찾게 한다. */
   public static final int IDLE = 3;
   /** 답을 쓸 때 고칠 곳의 소스를 붙이는 길이(글자). */
@@ -40,10 +40,11 @@ public final class AiDig {
       [지금 할 일] 아직 답이나 코드를 쓰지 않는다. 먼저 소스를 찾아 읽으며 원인을 확인한다.
       위의 소스는 이름과 설명만 보고 고른 후보라 상관없는 것도 있고, 진짜 원인이 있는 파일이 빠졌을 수도 있다.
       읽은 것에서 알게 된 사실을 「메모: 파일 이름과 줄이나 메서드, 사실」 로 한 줄씩 적는다. 메모는 남고, 소스는 자리가 차면 지워진다. 조건식 · 칼럼 이름은 소스에 적힌 그대로 적는다.
-      이어서 볼 것은 여러 곳을 한꺼번에 아래처럼 달라고 한다. 줄 범위는 200줄 넘게 넉넉히 적는다.
-      필요: 클래스이름.메서드이름 (또는 쿼리 id · 파일 · 테이블 이름, 여러 개면 쉼표로)
-      필요: 파일이름.확장자 120~260 (긴 파일에서 볼 줄 범위)
-      검색: 찾을 글자 (소스에 적힌 그대로. 칼럼 · 함수 · 이벤트 이름 · 화면 글자. 그 글자가 있는 파일과 줄을 모두 알려 준다)
+      Moa 는 달라고 한 것만 보낸다. 한 번에 한두 가지씩, 검색으로 자리를 찾고 그 자리의 메서드 · 쿼리만 읽기를 원인이 나올 때까지 되풀이한다. 횟수는 넉넉하다.
+      검색: 찾을 글자 (소스에 적힌 그대로. 테이블 · 칼럼 · 함수 · 이벤트 이름 · 화면 글자. 그 글자가 있는 파일 · 줄 · 그 줄이 든 메서드나 쿼리 id 를 모두 알려 준다)
+      필요: 클래스이름.메서드이름 (또는 매퍼파일이름.쿼리id. 검색 결과와 후보 목록에 적힌 이름 그대로)
+      필요: 파일이름.확장자 120~260 (메서드 · 쿼리 이름이 없는 곳만 줄 범위로)
+      긴 파일을 처음부터 끝까지 차례로 읽지 않는다. 볼 메서드 · 쿼리를 검색으로 골라 읽는다.
       찾는 법:
       - 사용자가 하는 일을 차례대로 따라간다: 화면의 버튼 · 이벤트 함수 → 그 안에서 부르는 함수와 API → 컨트롤러 → 서비스 → 쿼리 → 저장한 값을 다시 읽는 화면과 쿼리. 부르는 함수는 이름으로 짐작하지 않고 읽는다.
       - 함수 안에서는 실제로 실행되는 차례를 본다. 비동기 호출이 끝나기 전 · 실패했을 때 · 빈 값이 왔을 때 무엇이 이미 바뀌었고 무엇이 안 바뀌는가.
@@ -69,8 +70,6 @@ public final class AiDig {
       더 봐야 하면 「필요:」 · 「검색:」 으로 달라고 한다. 다 확인했으면 바로잡은 「원인:」 과 「고칠 곳:」 을 처음부터 다시 쓴다.
       """;
 
-  /** 달라고 하지 않은 후보를 이어 보내는 것은 처음 이만큼까지다. 그 뒤에는 AI 가 달라고 한 것만 보낸다. */
-  public static final int PUSH = 2;
   /** 원인에 적힌 이름으로 Moa 가 찾아 주는 수. */
   private static final int ALIKE = 4;
   private static final Pattern NAMED = Pattern.compile("\\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\\b|\\b[a-z][A-Za-z0-9]{3,}(?=\\()");
@@ -116,9 +115,6 @@ public final class AiDig {
 
   /** 이미 읽은 자리를 또 달라고 했다. */
   public static String known(List<String> again) { return "[알림] " + String.join(", ", again) + ": 이미 읽었다. 다시 보내지 않는다. 위의 소스나 메모에 적은 것으로 판단한다. 아직 안 읽은 곳이 필요하면 그 줄 범위나 메서드 · 쿼리 이름으로 달라고 한다.\n"; }
-
-  /** Moa 가 이어 보내는 안 본 후보의 머리글. */
-  public static final String NEXT = "\n[안 본 후보] 아직 읽지 않은 후보에서 질문에 맞는 메서드 · 쿼리만 이어 보낸다. 상관있는 것만 「메모:」 로 적는다. 여기에 원인이 있는지 본다.\n";
 
   /** 원인을 확인한 뒤 새로 시작해 답을 쓰게 하는 글. places 는 고칠 곳의 지금 소스. */
   public static String write(String base, AiNote note, String places, boolean change) {

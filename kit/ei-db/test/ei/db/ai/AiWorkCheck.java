@@ -148,7 +148,7 @@ public final class AiWorkCheck {
     n.rewrite("  ");
     check(n.text().contains("- 정리함"), "빈 글로는 바꾸지 않는다");
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
-    check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(55_000, 45_000, 130_000) && AiDig.full(60_000, 45_000, 130_000), "비울 때");
+    check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(55_000, 45_000, 130_000), "비울 때");
   }
 
   /** 주석이 하나도 없는 프로젝트: 화면 제목만 업무 말이고, 나머지는 주소와 이름이 이어 준다. */
