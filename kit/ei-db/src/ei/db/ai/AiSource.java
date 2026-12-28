@@ -60,6 +60,8 @@ public final class AiSource {
   private static final int UNCLEAR = 8;
   /** 답이 부르는 함수로 볼 만한, 같은 이름의 정의 수. */
   private static final int LIKELY = 6;
+  /** 누구의 메서드인지 모르는 이름을 정의한 파일이 이보다 많으면 고르지 않는다. */
+  private static final int UNSURE = 2;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
   /** 규칙 파일의 「먼저 볼 곳」 에 든 파일의 점수를 올리는 배수. */
@@ -568,6 +570,8 @@ public final class AiSource {
       List<Path> own = new ArrayList<>();
       for (Path p : found) if (!c.owner().isEmpty() && baseName(p).toLowerCase(Locale.ROOT).startsWith(c.owner().toLowerCase(Locale.ROOT))) own.add(p);
       if (!own.isEmpty()) found = own;
+      // 앞에 적은 이름으로 못 가린 이름은 정의가 UNSURE 개 안일 때만 그 파일로 본다(getCode · from 처럼 여러 곳에 있는 이름은 엉뚱한 파일이다).
+      else if (found.size() > UNSURE) continue;
       if (!found.isEmpty() && found.size() <= LIKELY) out.put(c.name(), found);
     }
     return out;

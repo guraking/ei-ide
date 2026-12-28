@@ -128,8 +128,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 새 질문. shown 은 화면에 보일 질문. 보낸 사람은 늘 자기 질문을 보게 맨 아래로 간다. */
-  Turn ask(String shown) {
+  Turn ask(String shown, List<String> pics) {
     Turn t = new Turn(question(shown, LocalTime.now()));
+    AiPics row = new AiPics(FlowLayout.RIGHT);
+    row.show(pics, null);
+    t.add(row, 1);
     t.waiting(EiDbBundle.message("ai.preparing"));
     place(t);
     toBottom();

@@ -319,7 +319,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private volatile List<AnswerApply.Made> created = List.of();
   /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
   private final List<String> images = new ArrayList<>();
-  private final AiChip imageInfo = AiChip.button("", AllIcons.Actions.Close, EiDbBundle.message("ai.image.clear"), this::clearImages);
+  private final AiPics picsRow = new AiPics(FlowLayout.LEFT);
   private final AtomicBoolean stop = new AtomicBoolean();
   /** 질문에 붙일 것을 찾는 일. */
   private CancellablePromise<?> reading;
@@ -460,7 +460,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     modelButton.setHorizontalTextPosition(SwingConstants.LEADING);
     effortButton.setHorizontalTextPosition(SwingConstants.LEADING);
     dbButton.setHorizontalTextPosition(SwingConstants.LEADING);
-    imageInfo.setHorizontalTextPosition(SwingConstants.LEADING);
     withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
     ButtonGroup modes = new ButtonGroup();
     modes.add(planMode);
@@ -468,13 +467,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     planMode.addActionListener(e -> modeChanged());
     actMode.addActionListener(e -> modeChanged());
     modeChanged();
-    // 글이 자주 바뀌는 파일 이름 · 그림 수를 뒤에 두어 앞의 버튼 자리가 움직이지 않는다.
+    // 글이 자주 바뀌는 파일 이름을 뒤에 두어 앞의 버튼 자리가 움직이지 않는다.
     JPanel sends = new AiChip.Row(4);
     sends.add(AiChip.button("", AllIcons.General.Add, EiDbBundle.message("ai.image.tip"), this::pickImage));
     sends.add(withSource);
     sends.add(dbButton);
     sends.add(withFile);
-    sends.add(imageInfo);
     AiChip.Row runs = new AiChip.Row(4);
     runs.add(planMode);
     runs.add(actMode);
@@ -488,6 +486,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateImageInfo();
     JPanel bar = new NonOpaquePanel(new AiTranscript.Stack(3));
     bar.setBorder(JBUI.Borders.empty(3, 4));
+    bar.add(picsRow);
     bar.add(sends);
     bar.add(runs);
 
@@ -1005,14 +1004,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     updateImageInfo();
   }
 
-  private void clearImages() {
-    images.clear();
-    updateImageInfo();
-  }
-
   private void updateImageInfo() {
-    imageInfo.setText(EiDbBundle.message("ai.image.added", images.size()));
-    imageInfo.setVisible(!images.isEmpty());
+    picsRow.show(images, at -> {
+      images.remove(at);
+      updateImageInfo();
+    });
   }
 
   static Path home() {
@@ -1274,7 +1270,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
     String naming = given == null ? AiParts.naming(question, history) : "";
     Set<String> names = AiSource.names(naming);
-    AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())));
+    AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())), pics);
     turn = mine;
     CancellablePromise<Attached> read = ReadAction.nonBlocking(() -> {
         Attached a = new Attached(new ArrayList<>(), new StringBuilder(), new StringBuilder(), new ArrayList<>(), currentFile());
@@ -2910,8 +2906,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
     onTurn(t -> t.waiting(EiDbBundle.message("ai.pick.finding")));
     AiPick.Result out = AiPick.run(src, new AiPick.Request(question, first ? "" : before, scope, has, open, pics), described(db), (text, pictures) -> {
       onTurn(t -> t.waiting(EiDbBundle.message(pictures.isEmpty() ? "ai.pick.choosing" : "ai.pick.photo")));
+      long from = System.currentTimeMillis();
+      double[] engine = new double[2];
       try {
-        String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, stop, piece -> {}, timings -> onTurn(t -> t.speed.add(timings)), percent -> {});
+        String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, stop, piece -> {}, timings -> {
+          engine[0] += ei.db.ai.Json.at(timings, "prompt_ms") instanceof Number n ? n.doubleValue() : 0;
+          engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
+          onTurn(t -> t.speed.add(timings));
+        }, percent -> {});
+        if (!pictures.isEmpty()) {
+          long all = System.currentTimeMillis() - from;
+          // 엔진이 잰 읽기 · 쓰기 시간 밖의 시간이 그림을 숫자로 바꾸는 데 든 시간이다.
+          String line = EiDbBundle.message("ai.pick.photo.took", pictures.size(), AiTranscript.took(all), AiTranscript.took(Math.max(0, all - (long)(engine[0] + engine[1]))),
+                                           AiTranscript.took((long)engine[0]), AiTranscript.took((long)engine[1]));
+          onTurn(t -> t.note(line));
+        }
         return stop.get() ? null : said;
       }
       catch (AiChat.Cut e) {
