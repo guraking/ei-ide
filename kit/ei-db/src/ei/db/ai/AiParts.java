@@ -283,6 +283,18 @@ public final class AiParts {
   }
 
   /** 보낸 파일마다 화면에 적을 이름. 이름이 같은 파일이 있으면 서로 다르게 보일 만큼 폴더를 붙인다. */
+  /** 앞에서부터 total 글자 안에 통째로 들어가는 것만. 맨 앞 것은 넘쳐도 둔다(fit 이 메서드만 고른다). */
+  public static List<Part> wholeOnly(List<Part> parts, int total) {
+    List<Part> out = new ArrayList<>();
+    int left = total;
+    for (Part p : parts) {
+      if (p.text().length() > left && !out.isEmpty()) continue;
+      out.add(p);
+      left -= p.text().length();
+    }
+    return out;
+  }
+
   public static List<String> labels(List<Part> parts) {
     List<String> out = new ArrayList<>();
     for (Part p : parts) {

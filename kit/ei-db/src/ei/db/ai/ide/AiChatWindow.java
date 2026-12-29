@@ -95,6 +95,7 @@ import ei.db.ai.AiGpus;
 import ei.db.ai.AiGaps;
 import ei.db.ai.AiItems;
 import ei.db.ai.AiImages;
+import ei.db.ai.AiLines;
 import ei.db.ai.AiKeep;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
@@ -1373,7 +1374,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
         int limit = Math.min(given != null || !attached.parts().isEmpty() ? SOURCE_LIMIT_WITH_FILE : SOURCE_LIMIT, room);
         found = sources(search, naming, given != null, limit, AiParts.fit(attached.parts(), names, naming, room - limit).whole(), AiRules.first(rules.text()), sent);
       }
-      AiParts.Fitted files = AiParts.fit(attached.parts(), names, naming, room - found.length());
+      // 찾아 읽을 때 처음에는 위 후보부터 통째로 들어가는 만큼만 보낸다. 나머지는 이름만 메모에 남긴다.
+      List<AiParts.Part> lead = dig ? AiParts.wholeOnly(attached.parts(), room - found.length()) : attached.parts();
+      if (dig && gathered.note() != null) for (AiParts.Part p : attached.parts()) if (!lead.contains(p) && p.path() != null) gathered.note().candidate(AiSourceService.get(project).source().relative(p.path()), "", Set.of());
+      AiParts.Fitted files = AiParts.fit(lead, names, naming, room - found.length());
       List<String> title = new ArrayList<>();
       int pieces = sent.size();
       if (!attached.real().isEmpty()) sent.add(EiDbBundle.message("ai.sent.real"));
@@ -1612,6 +1616,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       again.removeIf(n -> !note.known(n));
       names.removeAll(again);
       names.replaceAll(note::rest);
+      int each = AiDig.asked(used(k), k.room().more()) / Math.max(1, names.size());
+      names.replaceAll(n -> widened(n, note, each));
       boolean none = names.isEmpty() && searches.isEmpty();
       Set<String> had = Set.copyOf(k.already());
       int room = Math.min(left, AiDig.asked(used(k), k.room().more()));
@@ -1780,7 +1786,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         names.addAll(Plan.needs(r.text()));
         if (k.planning()) for (Plan.Step s : Plan.parse(r.text()).steps()) if (!s.fresh() && !partly(k, s.path())) names.add(s.path());
         Set<String> had = Set.copyOf(k.already());
-        Map<String, List<Path>> unread = k.planning() || k.change() ? called(k, r.text()) : Map.of();
+        // 찾아 읽은 답에는 부르는 함수의 정의 파일을 따로 보내지 않는다. 이름만 같은 엉뚱한 파일이 걸린다.
+        Map<String, List<Path>> unread = (k.planning() || k.change()) && !k.quiet() ? called(k, r.text()) : Map.of();
         List<String> all = new ArrayList<>(names);
         for (List<Path> in : unread.values()) for (Path p : in) all.add(AiSourceService.get(project).source().relative(p));
         SourceShare.Shared gap = all.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, all, unread.keySet(), near, k.already(), left, k.scope()));
@@ -1884,12 +1891,32 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 더 보낸 것을 답 위에 한 줄로 쌓는다. */
+  /** 줄 범위로 달라고 한, 아직 읽지 않은 파일이 most 글자 안에 통째로 들어가면 범위를 뗀다. 여러 곳에 있는 이름은 그대로 둔다. */
+  private String widened(String want, AiNote note, int most) {
+    AiLines.Want w = AiLines.want(want);
+    String name = w.name().replace('\\', '/');
+    if (w.lines() == null || note.touched(name)) return want;
+    AiSource src = AiSourceService.get(project).source();
+    List<String> at = src.names(name, 2);
+    Path file = at.size() == 1 ? src.file(at.get(0)) : null;
+    try {
+      return file != null && Files.size(file) <= most ? w.name() : want;
+    }
+    catch (IOException e) {
+      return want;
+    }
+  }
+
   private void read(Talk k, SourceShare.Shared s) {
     List<String> labels = new ArrayList<>();
     List<String> names = new ArrayList<>();
     for (SourceShare.Sent one : s.sent()) {
       labels.add(one.label());
-      names.add(one.label().substring(one.label().lastIndexOf('/') + 1));
+      String name = one.label().substring(one.label().lastIndexOf('/') + 1);
+      String file = name.replaceAll("\\s*\\(.*$", "");
+      // 같은 이름 파일이 다른 폴더에도 있으면 맨 앞 폴더를 붙인다.
+      boolean twin = one.path() != null && s.sent().stream().anyMatch(o -> o.path() != null && !o.path().equals(one.path()) && o.path().endsWith("/" + file));
+      names.add(twin && one.path().contains("/") ? one.path().substring(0, one.path().indexOf('/')) + "/…/" + name : name);
       if (one.path() != null) k.read().add(one.path());
     }
     if (!labels.isEmpty()) onTurn(t -> t.fold(EiDbBundle.message("ai.need.sent", some(names)), labels));

@@ -155,6 +155,15 @@ public final class AiWorkCheck {
     eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");
     eq(AiDig.facts("## 다음에 볼 곳\n- C.java"), "", "확인한 사실이 없는 메모");
     eq(AiDig.places(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java")), List.of("A.java"), "상관없는 파일은 다시 붙이지 않는다");
+    AiNote intent = new AiNote("q");
+    intent.said("잠금 조건을 확인합니다.필요: A.vue 170~210");
+    check(!intent.text().contains("확인합니다") && !intent.touched("A.vue"), "하려는 일은 메모에 사실로 적지 않는다");
+    intent.said("메모: A.vue 12줄 isDisabled 가 잠근다");
+    check(intent.text().contains("isDisabled 가 잠근다"), "메모 줄은 적는다");
+    AiParts.Part big = new AiParts.Part("", "Big.java", null, "x".repeat(900), Set.of(), AiParts.Rank.ASKED);
+    AiParts.Part small = new AiParts.Part("", "Small.java", null, "x".repeat(100), Set.of(), AiParts.Rank.ASKED);
+    eq(AiParts.wholeOnly(List.of(small, big, small), 250), List.of(small, small), "통째로 들어가는 후보만");
+    eq(AiParts.wholeOnly(List.of(big, small), 250), List.of(big), "맨 앞 후보는 넘쳐도 둔다");
     check(AiDig.photo(" 화면 제목: 이슈 ").contains("\n화면 제목: 이슈\n") && AiDig.TOGETHER.contains("8개"), "사진에서 읽은 글 · 묶어 요청 안내");
     check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(55_000, 45_000, 130_000), "비울 때");
   }

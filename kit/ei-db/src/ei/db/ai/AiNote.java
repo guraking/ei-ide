@@ -19,7 +19,6 @@ public final class AiNote {
   /** 파일 하나를 이만큼 보냈으면 읽은 줄은 다시 보내지 않는다. */
   private static final int AGAIN = 2;
   /** 메모를 적지 않은 답에서 남기는 글(글자). */
-  private static final int LOOSE = 600;
   private static final Pattern HEAD = Pattern.compile("(?m)^── (.+?) ──\\n(?:\\(전체 (\\d+)줄 가운데 (\\d+)~(\\d+)줄)?");
   private static final Pattern NOTE = Pattern.compile("(?m)^[\\s>*#-]*메모[*\\s]*[::][*\\s]*(\\S.*)$");
   private static final Pattern CAUSE = Pattern.compile("(?ms)^[\\s>*#-]*원인[*\\s]*[::].*");
@@ -62,18 +61,12 @@ public final class AiNote {
   /** 앞 폴더를 덜 적은 경로도 같은 파일로 본다. */
   private static boolean same(String a, String b) { return a.equals(b) || a.endsWith("/" + b) || b.endsWith("/" + a); }
 
-  /** AI 의 답에서 메모와 원인을 옮겨 적는다. 메모가 없으면 하려던 말을 짧게 남긴다. */
+  /** AI 의 답에서 메모와 원인을 옮겨 적는다. 「메모:」 가 없는 말(하려는 일)은 사실이 아니므로 적지 않는다. */
   public void said(String reply) {
     String text = THINK.matcher(reply).replaceAll("");
-    boolean any = false;
-    for (Matcher m = NOTE.matcher(text); m.find(); any = true) facts.add(m.group(1).replace("**", "").strip());
+    for (Matcher m = NOTE.matcher(text); m.find(); ) facts.add(m.group(1).replace("**", "").strip());
     Matcher c = CAUSE.matcher(text);
-    if (c.find()) {
-      cause = c.group().strip();
-      any = true;
-    }
-    String rest = ASKING.matcher(text).replaceAll("").replaceAll("\\s+", " ").strip();
-    if (!any && !rest.isEmpty()) facts.add(rest.length() > LOOSE ? rest.substring(0, LOOSE) + "…" : rest);
+    if (c.find()) cause = c.group().strip();
   }
 
   /** AI 가 고쳐 쓴 메모로 바꾼다. 쓰지 못했으면 적어 둔 것을 그대로 둔다. */
@@ -82,6 +75,12 @@ public final class AiNote {
     if (made.isEmpty()) return;
     body = made;
     facts.clear();
+  }
+
+  /** 이 파일을 지금 한 줄이라도 읽어 두었는가. */
+  public boolean touched(String name) {
+    for (Map.Entry<String, Read> e : read.entrySet()) if (same(e.getKey(), name) && !e.getValue().now.isEmpty()) return true;
+    return false;
   }
 
   /** 통째로 보낸 파일. */
