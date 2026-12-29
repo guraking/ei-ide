@@ -912,7 +912,12 @@ public final class AiSource {
     for (String p : parts) each.add(Pattern.compile("(?i)" + Pattern.quote(p)));
     Pattern together = Pattern.compile("(?i)" + String.join("\\s*", List.of(parts).stream().map(Pattern::quote).toList()));
     // 색인은 낱말의 조각이라 후보만 좁힌다. 기호 · 숫자뿐이면 모든 파일을 본다.
-    Map<Path, Double> near = holding(word);
+    List<Match> found = literal(word, under, skip, in, parts, each, together, holding(word));
+    // 색인의 낱말 조각과 다르게 잘린 글자(더 긴 이름의 한 토막)는 색인에 없다. 그때는 모든 파일을 본다.
+    return found.isEmpty() ? literal(word, under, skip, in, parts, each, together, Map.of()) : found;
+  }
+
+  private List<Match> literal(String word, List<Path> under, Set<String> skip, Predicate<String> in, String[] parts, List<Pattern> each, Pattern together, Map<Path, Double> near) {
     List<Match> found = new ArrayList<>();
     for (Doc d : docs) {
       if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative()) || !in.test(d.relative())) continue;

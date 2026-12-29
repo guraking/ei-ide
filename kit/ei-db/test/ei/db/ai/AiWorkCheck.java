@@ -114,6 +114,7 @@ public final class AiWorkCheck {
     String lines = s.lines("WH_CODE = #{whCode}", 8_000, List.of());
     check(lines.contains(".xml\n") && java.util.regex.Pattern.compile("(?m)^  \\d+ \\[\\w+]  .*WH_CODE = #\\{whCode}").matcher(lines).find(), "줄 검색: " + lines);
     check(s.lines("없는 글자", 8_000, List.of()).isEmpty() && s.lines("", 8_000, List.of()).isEmpty(), "없는 글자의 줄 검색");
+    check(s.lines("H_CODE", 8_000, List.of()).contains("WH_CODE"), "더 긴 이름의 한 토막으로 찾는 줄 검색");
     String both = s.lines("없는글자xyz | WH_CODE = #{whCode}", 8_000, List.of());
     check(both.equals(lines) && s.lines("WH_CODE @ *.xml", 8_000, List.of()).contains(".xml\n") && s.lines("WH_CODE @ *.nothing", 8_000, List.of()).isEmpty() && !s.lines("WH_[A-Z]+ = #", 8_000, List.of()).isEmpty() && s.lines("arr[0] | (", 10, List.of()) != null, "OR · 파일 패턴 · 정규식 검색: " + both);
     check(s.lines("deleteOrder", 10, List.of()).contains("개 더 있다"), "자리가 모자라면 남은 파일 수를 알린다");

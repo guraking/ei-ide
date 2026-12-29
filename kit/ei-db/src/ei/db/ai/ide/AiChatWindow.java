@@ -1664,6 +1664,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (more.sent().isEmpty() && none) text.append(AiDig.AGAIN);
       SourceShare.Shared sent = new SourceShare.Shared(text.toString(), more.sent());
       idle = sent.sent().isEmpty() ? idle + 1 : 0;
+      // 새 소스를 받았으면 「더 찾아라」 를 다시 두 번까지 시킬 수 있다.
+      if (!sent.sent().isEmpty()) pushed = 0;
       note.sent(more.text());
       for (String s : searches) note.searched(s);
       noted(note);

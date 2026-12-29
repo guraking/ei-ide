@@ -148,6 +148,8 @@ public final class SourceFinder {
   }
 
   private void one(String name, List<Source> out, List<String> notes) {
+    // 「폴더/매퍼.xml#쿼리id」 · 「매퍼.xml.쿼리id」 처럼 파일 이름 뒤에 메서드 · 쿼리를 붙인 이름은 「매퍼.쿼리id」 로 읽는다.
+    if (!FILE_NAME.matcher(name).matches()) name = name.replaceFirst("^(?:.*/)?([^/]+?)\\.(?:xml|java|vue|[mc]?js|jsx|tsx?)[.#]([A-Za-z_$][\\w$]*)$", "$1.$2");
     if (FILE_NAME.matcher(name).matches() || name.contains("/")) {
       List<VirtualFile> files = files(name);
       // 매퍼 인터페이스 파일을 달라고 했으면 짝 XML 도 보낸다.
@@ -162,8 +164,6 @@ public final class SourceFinder {
       pick(name, files, out, notes, Set.of());
       return;
     }
-    // 「매퍼.xml.쿼리id」 처럼 파일 확장자를 끼워 적은 이름은 「매퍼.쿼리id」 로 읽는다.
-    name = name.replaceFirst("\\.(?:xml|java|vue|[mc]?js|jsx|tsx?)(?=\\.[A-Za-z_$][\\w$]*$)", "");
     String[] parts = name.split("\\.+");
     String last = parts[parts.length - 1];
     List<PsiClass> classes = classes(last, name);
