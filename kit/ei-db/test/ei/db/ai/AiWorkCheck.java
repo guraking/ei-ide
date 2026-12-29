@@ -45,6 +45,8 @@ public final class AiWorkCheck {
   }
 
   public static void main(String[] args) throws Exception {
+    eq(AiPick.plain("<!-- <div class=\"node-info\"> 문서분류 <strong class=\"info\" v-if=\"selectedNod"), "문서분류", "주석으로 막아 둔 태그는 설명에서 뺀다");
+    eq(AiPick.plain("<!-- 양산 외주 PPAP 승인서 - 산출물 그리드 -->"), "양산 외주 PPAP 승인서 - 산출물 그리드", "주석 기호는 뺀다");
     root = Files.createTempDirectory("ai-work");
     vueMapper();
     reactJpa();

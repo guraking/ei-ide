@@ -321,9 +321,12 @@ public final class AiPick {
   public static String which(List<File> screens) {
     StringBuilder b = new StringBuilder("어느 화면 이야기인가요? 번호나 화면 이름으로 답해 주세요.\n\n");
     int no = 0;
-    for (File f : screens) b.append(++no).append(". ").append(f.label().isBlank() ? f.members().isEmpty() ? "" : cut(f.members().get(0).label()) : cut(f.label())).append(" `").append(f.relative()).append("`\n");
+    for (File f : screens) b.append(++no).append(". ").append(plain(f.label().isBlank() ? f.members().isEmpty() ? "" : f.members().get(0).label() : f.label())).append(" `").append(f.relative()).append("`\n");
     return b.toString();
   }
+
+  /** 사용자에게 보일 설명: 주석 기호와 주석으로 막아 둔 태그(끝이 잘린 것도)는 뺀다. */
+  static String plain(String label) { return cut(label.replaceAll("<!--|-->|/\\*+|\\*+/|^\\s*//+|<[^>]*(?:>|$)", " ")); }
 
   private static final Pattern REPLY = Pattern.compile("^\\s*(\\d{1,2})\\s*(?:번|번째)?\\s*(?:이요|이에요|요|입니다|화면|이야|야)?[\\s.]*$");
 
