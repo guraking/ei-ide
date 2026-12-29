@@ -89,6 +89,12 @@ public final class PlanCheck {
     eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
     eq(AiRules.under("/w/order-api2/A.java", first), false);
     eq(AiRules.first(AiRules.TEMPLATE), "[]");
+    List<String> editable = AiRules.editable("- 먼저 볼 곳: order-api\n- 수정 범위: order-api, order-web/src/modules/order\n");
+    eq(editable, "[order-api, order-web/src/modules/order]");
+    eq(AiRules.under("C:\\w\\order-web\\src\\modules\\order\\A.vue", editable), true);
+    eq(AiRules.under("C:/w/order-web/src/modules/project/A.vue", editable), false);
+    eq(AiRules.editable("- 표는 CommonGrid"), "[]");
+    eq(AiRules.editableNote(List.of()), "");
     String log = """
       e5\u001fHEAD@{2026-12-25 09:10}\u001fcommit: 내 것
       d4\u001fHEAD@{2026-12-25 09:00}\u001fmerge feature/a: Merge made by the 'ort' strategy.

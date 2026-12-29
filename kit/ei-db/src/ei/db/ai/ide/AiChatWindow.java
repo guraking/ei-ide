@@ -1457,7 +1457,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         int most = Math.min(AiDig.PLACES, whole.total() / 2);
         SourceShare.Shared places = whileNotStopped(() -> SourceShare.places(project, AiDig.places(cause.text()), AiSource.names(cause.text()), talk.near(), talk.already(), most, talk.scope()));
         read(talk, places);
-        renew(talk, AiDig.write(lean, note, places.text(), change) + form);
+        renew(talk, AiDig.write(lean, note, places.text(), change) + AiRules.editableNote(AiRules.editable(rules.text())) + form);
       }
       Reply first = cause != null && cause.stopped() ? cause : share ? shared(talk) : reply(talk);
       if (request != null && !first.stopped()) {
@@ -2611,7 +2611,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (same.size() <= SAME_ELSEWHERE) twins.addAll(same);
     }
     if (!twins.isEmpty()) left.add(EiDbBundle.message("ai.same.elsewhere", String.join(", ", twins)));
-    return new Fixed(reply, shown, String.join("\n", left), made, all);
+    // 규칙 파일의 「수정 범위」 밖 파일을 고친 코드는 넣는 버튼 없이 보이고, 빌드에도 넣지 않는다.
+    List<String> editable = AiRules.editable(AiRules.load(AiSourceService.baseDir(project)).text());
+    if (editable.isEmpty()) return new Fixed(reply, shown, String.join("\n", left), made, all);
+    Set<String> outside = new LinkedHashSet<>();
+    for (Map.Entry<String, AiTranscript.Shown> e : shown.entrySet()) {
+      AiTranscript.Shown s = e.getValue();
+      String path = s.file() != null ? s.file().getPath() : s.created();
+      if (path == null || AiRules.under(path, editable)) continue;
+      outside.add(SourceFinder.path(project, path.replace('\\', '/')));
+      e.setValue(new AiTranscript.Shown(s.was(), s.file(), null, null, true));
+    }
+    made.removeIf(d -> !AiRules.under(d.file().getPath(), editable));
+    List<AnswerApply.Made> inside = new ArrayList<>(all);
+    inside.removeIf(m -> !AiRules.under(m.path(), editable));
+    if (!outside.isEmpty()) left.add(EiDbBundle.message("ai.scope.outside", String.join(", ", editable), String.join("\n", outside)));
+    return new Fixed(reply, shown, String.join("\n", left), made, inside);
   }
 
   /** n 번째 원본을 고친 글이 깨졌는가. 앞 답으로 고친 것이면 파일의 글과 견준다. */
