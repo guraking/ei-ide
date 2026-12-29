@@ -1128,9 +1128,28 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return yes[0];
   }
 
+  /** 시험용(릴리스 전에 뺀다): 입력 칸이 빈 채로 보내면 대신 읽는 질문 파일(~/.moa-ai 안). 읽으면 지운다. */
+  private static final String ASK_FILE = "ask.txt";
+
+  private static String fileQuestion() {
+    Path file = Path.of(System.getProperty("user.home"), AiRules.DIR, ASK_FILE);
+    try {
+      if (!Files.isRegularFile(file)) return "";
+      String text = Files.readString(file).strip();
+      Files.delete(file);
+      return text;
+    }
+    catch (IOException | RuntimeException e) {
+      LOG.info("질문 파일을 읽지 못했습니다: " + AiChat.why(e));
+      return "";
+    }
+  }
+
   private void ask() {
+    if (busy) return;
     String question = input.getText().strip();
-    if (question.isEmpty() || busy) return;
+    if (question.isEmpty()) question = fileQuestion();
+    if (question.isEmpty()) return;
     input.setText("");
     start(question, question, null, withSource.isSelected(), planMode.isSelected());
   }
