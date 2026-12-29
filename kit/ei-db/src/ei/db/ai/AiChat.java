@@ -80,7 +80,10 @@ public final class AiChat {
   static String body(List<Message> messages, String effort, Double temperature) { return body(messages, effort, temperature, false); }
 
   /** own 이면 모델 파일에 권하는 값이 들어 있어 Qwen 의 값을 보내지 않는다(엔진이 모델의 값을 쓴다). */
-  static String body(List<Message> messages, String effort, Double temperature, boolean own) {
+  static String body(List<Message> messages, String effort, Double temperature, boolean own) { return body(messages, effort, temperature, own, 0); }
+
+  /** most: 답(생각 글 포함)의 토큰 한도. 0 이면 엔진이 다룰 수 있는 데까지. */
+  static String body(List<Message> messages, String effort, Double temperature, boolean own, int most) {
     boolean thinking = !OFF.equals(effort);
     StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"return_progress\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
@@ -99,6 +102,7 @@ public final class AiChat {
     b.append(']');
     if (temperature != null || !own) b.append(",\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7");
     if (!own) b.append(",\"top_p\":").append(thinking ? "0.95" : "0.8").append(",\"top_k\":20");
+    if (most > 0) b.append(",\"max_tokens\":").append(most);
     b.append(",\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
     return b.toString();
   }
@@ -121,7 +125,13 @@ public final class AiChat {
   /** onTimings 는 엔진이 끝에 주는 수치({@link AiSpeed}), onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
   public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
     throws IOException, InterruptedException {
-    return send(port, messages, effort, null, stop, onPiece, onTimings, onRead);
+    return send(port, messages, effort, null, 0, stop, onPiece, onTimings, onRead);
+  }
+
+  /** most: 답(생각 글 포함)의 토큰 한도. 넘기면 Cut. 끝내지 못하고 같은 말을 되풀이하는 모델을 멈춘다. */
+  public static String send(int port, List<Message> messages, String effort, int most, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
+    throws IOException, InterruptedException {
+    return send(port, messages, effort, null, most, stop, onPiece, onTimings, onRead);
   }
 
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
@@ -131,11 +141,11 @@ public final class AiChat {
 
   private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
-    return send(port, messages, effort, temperature, stop, onPiece, onTimings, n -> {});
+    return send(port, messages, effort, temperature, 0, stop, onPiece, onTimings, n -> {});
   }
 
   /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
-  private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
+  private static String send(int port, List<Message> messages, String effort, Double temperature, int most, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
@@ -154,7 +164,7 @@ public final class AiChat {
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port)), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port), most), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res;
       try {

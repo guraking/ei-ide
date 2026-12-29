@@ -487,6 +487,8 @@ public class AiCheck {
     eq(AiEngine.parseOwnSampling("{\"default_generation_settings\":{\"params\":{\"temperature\":1.0,\"top_k\":64}}}"), true);
     eq(AiEngine.parseOwnSampling("{}"), false);
     eq(AiChat.body(List.of(), "high", null, true).contains("temperature"), false);
+    eq(AiChat.body(List.of(), "high", null, true, 8000).contains(",\"max_tokens\":8000,\"chat_template_kwargs\""), true);
+    eq(AiChat.body(List.of(), "high", null, true).contains("max_tokens"), false);
     eq(AiChat.body(List.of(), "high", 0.2, true).contains("\"temperature\":0.2"), true);
     eq(AiChat.body(List.of(), "high", null, false).contains("\"temperature\":0.6,\"top_p\":0.95,\"top_k\":20"), true);
     ei.db.ai.Json.parse(AiChat.body(List.of(AiChat.Message.user("글")), "high", null, true));

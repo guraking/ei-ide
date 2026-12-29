@@ -33,6 +33,10 @@ public final class AiDig {
   public static final int IDLE = 3;
   /** 답을 쓸 때 고칠 곳의 소스를 붙이는 길이(글자). */
   public static final int PLACES = 90_000;
+  /** 한 번의 답(생각 글 포함)에 쓰게 두는 토큰. 끝내지 못하고 되풀이하는 모델을 멈춘다. 실제로 잰 가장 긴 답(사진 읽기 2,500 · 찾는 한 차례 2,500 · 코드 쓰기 16,000)보다 넉넉히 둔다. */
+  public static final int PICK_MOST = 6_000;
+  public static final int ROUND_MOST = 8_000;
+  public static final int ANSWER_MOST = 24_000;
   /** 고른 것 말고 이름만 알리는 후보 수. */
   private static final int OTHERS = 25;
 

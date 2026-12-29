@@ -1526,6 +1526,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** AI 가 검색하고 읽으며 원인을 찾게 한다. 처음 말한 원인은 한 번 되짚게 한다. msgs 의 마지막은 찾은 원인이다. 답이 멈췄으면 stopped 다. */
   private Reply dig(Talk k, AiNote note, String base) throws IOException, InterruptedException {
+    finding = true;
+    try {
+      return found(k, note, base);
+    }
+    finally {
+      finding = false;
+    }
+  }
+
+  /** 원인을 찾는 차례인가. 이때의 답은 짧아야 한다. */
+  private volatile boolean finding;
+
+  private Reply found(Talk k, AiNote note, String base) throws IOException, InterruptedException {
     boolean checked = false;
     boolean told = false;
     // 바로 앞 답이 Moa 의 질문이었으면 지금 글이 그 대답이다. 다시 묻지 않는다.
@@ -2225,12 +2238,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private Reply reply(Talk k) throws IOException, InterruptedException { return reply(k, k.quiet()); }
 
   /** @param quiet 찾는 동안의 글이라 답 자리에 붙이지 않는다 */
-  private Reply reply(Talk k, boolean quiet) throws IOException, InterruptedException {
+  private Reply reply(Talk k, boolean quiet) throws IOException, InterruptedException { return reply(k, quiet, false); }
+
+  /** @param again 한도를 넘겨 다시 묻는 중이다 */
+  private Reply reply(Talk k, boolean quiet, boolean again) throws IOException, InterruptedException {
     boolean[] thinkingShown = {false};
     StringBuilder thought = new StringBuilder();
     String answer;
+    int most = finding ? AiDig.ROUND_MOST : AiDig.ANSWER_MOST;
     try {
-      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), stop, piece -> {
+      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), most, stop, piece -> {
         if (piece.thinking()) {
           thought.append(piece.text());
           if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
@@ -2247,6 +2264,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
     }
     catch (AiChat.Cut e) {
+      // 찾는 차례가 한도를 넘기면 그 답은 버리고 한 번만 다시 묻는다. 또 넘기면 멈춘다.
+      if (finding && !again) {
+        onTurn(t -> t.waiting(EiDbBundle.message("ai.runaway.again")));
+        return reply(k, quiet, true);
+      }
+      if (finding) return new Reply(EiDbBundle.message("ai.runaway", most), true, List.of(), List.of(), List.of(), List.of(), List.of());
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
     }
     answer = AiEdits.headed(answer);
@@ -2996,7 +3019,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       long from = System.currentTimeMillis();
       double[] engine = new double[2];
       try {
-        String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, stop, piece -> {}, timings -> {
+        String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, AiDig.PICK_MOST, stop, piece -> {}, timings -> {
           engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
           onTurn(t -> t.speed.add(timings));
         }, percent -> {});
@@ -3009,7 +3032,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
         return stop.get() ? null : said;
       }
       catch (AiChat.Cut e) {
-        return e.text;
+        // 끝내지 못한 사진 읽기는 쓰지 않는다. 되풀이한 글이 뒤의 요청마다 실린다.
+        if (!pictures.isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.runaway.photo")));
+        return pictures.isEmpty() ? e.text : "";
       }
     });
     if (out == null || stop.get()) throw new ProcessCanceledException();
