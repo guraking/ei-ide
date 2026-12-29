@@ -148,6 +148,7 @@ public final class AiWorkCheck {
     n.rewrite("  ");
     check(n.text().contains("- 정리함"), "빈 글로는 바꾸지 않는다");
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
+    check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
     check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(55_000, 45_000, 130_000), "비울 때");
   }
 

@@ -376,6 +376,38 @@ public final class AnswerLoss {
   private static String verb(String name) { return name.replaceFirst("(?<=[a-z])[^a-z].*+", ""); }
 
   /** 낱말 name 이 대소문자까지 같게 나오는가. */
+  public static final String NO_IMPORT = "새로 썼는데 import 가 없는 타입: ";
+  private static final Pattern TYPE_NAME = Pattern.compile("(?<![\\w$.])[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*(?![\\w$])");
+  private static final Pattern STAR_OUTSIDE = Pattern.compile("^(?!java\\.|javax\\.).*");
+
+  /** after 가 before 에 없던 타입을 쓰는데 import 도, 이 파일 안의 선언도 없는 이름들. 같은 패키지인지는 부른 쪽이 본다. JDK 밖의 「.*」 import 가 있으면 알 수 없어 빈 목록. */
+  public static List<String> unimported(String before, String after) {
+    List<String> stars = all(STAR, after);
+    for (String star : stars) if (STAR_OUTSIDE.matcher(star).matches()) return List.of();
+    String was = bare(before);
+    String rest = PACKAGE.matcher(IMPORT.matcher(bare(after)).replaceAll(" ")).replaceAll(" ");
+    Set<String> known = imported(after);
+    Set<String> out = new LinkedHashSet<>();
+    for (Matcher m = TYPE_NAME.matcher(rest); m.find(); ) {
+      String n = m.group();
+      if (known.contains(n) || out.contains(n) || uses(was, n) || Pattern.compile("(?:class|interface|enum|record|@interface)\\s+" + n + "(?![\\w$])").matcher(rest).find()) continue;
+      boolean jdk = false;
+      List<String> homes = new ArrayList<>(stars);
+      homes.add("java.lang");
+      for (String home : homes) {
+        try {
+          Class.forName(home + "." + n, false, AnswerLoss.class.getClassLoader());
+          jdk = true;
+        }
+        catch (ClassNotFoundException | LinkageError e) {
+          // 그 패키지에 없는 이름이다.
+        }
+      }
+      if (!jdk) out.add(n);
+    }
+    return List.copyOf(out);
+  }
+
   private static boolean uses(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
 
   private static long family(Pattern family, List<String> names) { return names.stream().filter(n -> family.matcher(n).matches()).count(); }

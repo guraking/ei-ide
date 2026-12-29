@@ -86,6 +86,11 @@ public final class AnswerWholeCheck {
     """;
 
   public static void main(String[] args) {
+    String svc = "package a.b;\nimport java.util.List;\npublic class S {\n  List<String> all() { return List.of(); }\n}\n";
+    eq(AnswerLoss.unimported(svc, svc.replace("return List.of();", "Optional<Project> p = find(); Map.Entry<String, Long> e = null; String s = StringUtils.trim(\"Abc\"); // Zebra\n return List.of();")), List.of("Optional", "Project", "Map", "StringUtils"));
+    eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.*;").replace("return List.of();", "Optional<Integer> p = null; Thread t; return List.of();")), List.of());
+    eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.List;\nimport c.d.*;").replace("return List.of();", "Other o; return List.of();")), List.of());
+
     losses();
     freeze();
     nearest();

@@ -1521,6 +1521,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** AI 가 검색하고 읽으며 원인을 찾게 한다. 처음 말한 원인은 한 번 되짚게 한다. msgs 의 마지막은 찾은 원인이다. 답이 멈췄으면 stopped 다. */
   private Reply dig(Talk k, AiNote note, String base) throws IOException, InterruptedException {
     boolean checked = false;
+    boolean told = false;
+    // 바로 앞 답이 Moa 의 질문이었으면 지금 글이 그 대답이다. 다시 묻지 않는다.
+    boolean answered = false;
+    for (AiChat.Message m : k.before()) if (m.role().equals("assistant")) answered = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
     int idle = 0;
     int start = used(k);
     noted(note);
@@ -1533,6 +1537,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
       List<String> names = new ArrayList<>(Plan.needs(r.text()));
       List<String> searches = new ArrayList<>(Plan.searches(r.text()));
       boolean asks = !names.isEmpty() || !searches.isEmpty();
+      String wonder = asks ? "" : AiDig.question(r.text());
+      if (!wonder.isEmpty() && !answered) {
+        // 소스로 정할 수 없는 것은 사용자에게 한 번 묻고 멈춘다. 찾은 것은 답에 남겨 다음 질문이 이어 받는다.
+        return r.with(EiDbBundle.message("ai.dig.ask", wonder) + "\n\n" + note.found()).cut();
+      }
+      if (!wonder.isEmpty() && !told) {
+        told = true;
+        k.msgs().add(AiChat.Message.more(AiDig.NO_MORE_QUESTIONS));
+        continue;
+      }
       if (AiDig.full(used(k), start, k.room().more()) && (asks || !checked)) {
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.tidy")));
         k.msgs().add(AiChat.Message.more(AiDig.tidy(note)));
@@ -2527,6 +2541,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
     lost.removeAll(wrong);
     if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
     if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
+    // 다른 모듈에 같은 이름의 파일이 한두 개 있고 답이 고치지 않았으면 알린다. 더 많으면 흔한 이름이다.
+    AiSource src = AiSourceService.get(project).source();
+    Set<String> changed = new HashSet<>();
+    for (int n = 0; n < from.sources().size(); n++) if (r.after().get(n) != null && from.sources().get(n).path() != null) changed.add(src.relative(Path.of(from.sources().get(n).path())));
+    Set<String> twins = new LinkedHashSet<>();
+    for (String one : changed) {
+      String name = one.substring(one.lastIndexOf('/') + 1);
+      List<String> same = new ArrayList<>(src.names(name, SAME_ELSEWHERE + 2));
+      same.removeIf(o -> !o.substring(o.lastIndexOf('/') + 1).equalsIgnoreCase(name) || changed.contains(o));
+      if (same.size() <= SAME_ELSEWHERE) twins.addAll(same);
+    }
+    if (!twins.isEmpty()) left.add(EiDbBundle.message("ai.same.elsewhere", String.join(", ", twins)));
     return new Fixed(reply, shown, String.join("\n", left), made, all);
   }
 
@@ -2626,6 +2652,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (Map.Entry<String, List<String>> e : links.entrySet()) {
       for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }
+    // 답이 새로 쓴 타입은 그 파일에 import 가 있어야 컴파일된다. 같은 패키지의 것은 없어도 된다.
+    for (int n = 0; n < from.sources().size(); n++) {
+      AnswerWhole.Source s = from.sources().get(n);
+      if (r.after().get(n) == null || s.path() == null || !s.path().endsWith(".java")) continue;
+      String dir = s.path().substring(0, s.path().lastIndexOf('/') + 1);
+      List<String> types = new ArrayList<>(AnswerLoss.unimported(s.text(), r.after().get(n)));
+      types.removeIf(t -> after.containsKey(dir + t + ".java") || Files.exists(Path.of(dir + t + ".java")));
+      if (!types.isEmpty()) lost.add(s.name() + " " + AnswerLoss.NO_IMPORT + String.join(", ", types));
+    }
     Map<String, String> before = new LinkedHashMap<>();
     for (AnswerWhole.Source s : from.sources()) if (after.containsKey(s.path())) before.putIfAbsent(s.path(), s.text());
     for (Map.Entry<String, List<String>> e : watched(() -> AnswerLinks.mappers(project, before, after, answer, k.current())).entrySet()) {
@@ -2669,6 +2704,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** files 는 sources 와 같은 차례(파일이 아니면 null), now 는 그 파일들의 지금 글. */
+  /** 같은 이름의 다른 파일을 알리는 최대 개수. */
+  private static final int SAME_ELSEWHERE = 2;
+
   private record Originals(List<AnswerWhole.Source> sources, List<VirtualFile> files, Map<VirtualFile, String> now) {}
 
   /** 답이 고치는 원본이 될 수 있는 글들: 질문에 붙인 쿼리, 앞 답으로 고친 파일, 보낸 파일, 답의 쿼리가 든 매퍼, 앞 대화의 쿼리. */
@@ -2923,15 +2961,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       double[] engine = new double[2];
       try {
         String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, stop, piece -> {}, timings -> {
-          engine[0] += ei.db.ai.Json.at(timings, "prompt_ms") instanceof Number n ? n.doubleValue() : 0;
           engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
           onTurn(t -> t.speed.add(timings));
         }, percent -> {});
         if (!pictures.isEmpty()) {
           long all = System.currentTimeMillis() - from;
-          // 엔진이 잰 읽기 · 쓰기 시간 밖의 시간이 그림을 숫자로 바꾸는 데 든 시간이다.
-          String line = EiDbBundle.message("ai.pick.photo.took", pictures.size(), AiTranscript.took(all), AiTranscript.took(Math.max(0, all - (long)(engine[0] + engine[1]))),
-                                           AiTranscript.took((long)engine[0]), AiTranscript.took((long)engine[1]));
+          // 엔진은 그림을 숫자로 바꾸는 시간을 읽기에 넣어 센다.
+          String line = EiDbBundle.message("ai.pick.photo.took", pictures.size(), AiTranscript.took(all), AiTranscript.took(Math.max(0, all - (long)engine[1])), AiTranscript.took((long)engine[1]));
           onTurn(t -> t.note(line));
         }
         return stop.get() ? null : said;

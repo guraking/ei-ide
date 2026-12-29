@@ -173,6 +173,9 @@ public final class AiNote {
   /** 화면에 보일 글. 질문 줄은 뺀다. */
   public String shown() {
     String text = text();
+    // 화면에는 후보를 늘어놓지 않고 수만 적는다.
+    int at = text.indexOf(LEFT_HEAD);
+    if (at >= 0) text = text.substring(0, at) + LEFT_HEAD.stripTrailing() + " " + left.size() + "개\n";
     return text.substring(text.indexOf('\n') + 1).strip();
   }
 
@@ -199,9 +202,11 @@ public final class AiNote {
   }
 
   /** 아직 안 본 후보들. 없으면 빈 글. */
+  private static final String LEFT_HEAD = "\n## 아직 안 본 후보\n";
+
   public String candidates() {
     if (left.isEmpty()) return "";
-    StringBuilder b = new StringBuilder("\n## 아직 안 본 후보\n");
+    StringBuilder b = new StringBuilder(LEFT_HEAD);
     for (Candidate c : left.values()) b.append("- ").append((c.path() + " : " + c.label() + " " + String.join(", ", c.members())).replaceAll("[\\s:]+$", "")).append('\n');
     return b.toString();
   }
