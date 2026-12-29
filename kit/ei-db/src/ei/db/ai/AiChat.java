@@ -10,8 +10,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.stream.Stream;
 
@@ -39,6 +42,15 @@ public final class AiChat {
 
   /** 받은 조각. thinking 이면 답하기 전의 생각 글이다. */
   public record Piece(boolean thinking, String text) {}
+
+  /** 모델이 부른 도구 하나. args 는 인자 이름 → 값. */
+  public record Call(String name, Map<?, ?> args) {}
+
+  /** 답을 이 도구들의 호출로만 받는다. json 은 OpenAI 방식 tools 배열, said 는 받은 호출들을 답 글로 바꾼다. */
+  public record Tools(String json, Function<List<Call>, String> said) {}
+
+  /** 엔진이 요청을 받지 않았을 때 오류 글의 앞머리. */
+  public static final String REFUSED = "엔진이 오류로 답했습니다(";
 
   /** 엔진의 글 길이를 다 써서 답이 도중에 끊겼다. text 는 그때까지 받은 답. */
   public static final class Cut extends IOException {
@@ -83,7 +95,10 @@ public final class AiChat {
   static String body(List<Message> messages, String effort, Double temperature, boolean own) { return body(messages, effort, temperature, own, 0); }
 
   /** most: 답(생각 글 포함)의 토큰 한도. 0 이면 엔진이 다룰 수 있는 데까지. */
-  static String body(List<Message> messages, String effort, Double temperature, boolean own, int most) {
+  static String body(List<Message> messages, String effort, Double temperature, boolean own, int most) { return body(messages, effort, temperature, own, most, null); }
+
+  /** tools: 답을 도구 호출로만 받을 때의 tools 배열. null 이면 글로 받는다. */
+  static String body(List<Message> messages, String effort, Double temperature, boolean own, int most, String tools) {
     boolean thinking = !OFF.equals(effort);
     StringBuilder b = new StringBuilder("{\"model\":\"moa\",\"stream\":true,\"return_progress\":true,\"messages\":[");
     for (int k = 0; k < messages.size(); k++) {
@@ -103,6 +118,7 @@ public final class AiChat {
     if (temperature != null || !own) b.append(",\"temperature\":").append(temperature != null ? String.valueOf(temperature) : thinking ? "0.6" : "0.7");
     if (!own) b.append(",\"top_p\":").append(thinking ? "0.95" : "0.8").append(",\"top_k\":20");
     if (most > 0) b.append(",\"max_tokens\":").append(most);
+    if (tools != null) b.append(",\"tools\":").append(tools).append(",\"tool_choice\":\"required\",\"parallel_tool_calls\":true");
     b.append(",\"chat_template_kwargs\":{\"enable_thinking\":").append(thinking).append(!thinking || ON.equals(effort) ? "" : ",\"reasoning_effort\":" + Json.quote(effort)).append("}}");
     return b.toString();
   }
@@ -125,13 +141,19 @@ public final class AiChat {
   /** onTimings 는 엔진이 끝에 주는 수치({@link AiSpeed}), onRead 는 엔진이 보낸 글을 읽은 정도(%). 옛 엔진은 알려 주지 않는다. */
   public static String send(int port, List<Message> messages, String effort, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
     throws IOException, InterruptedException {
-    return send(port, messages, effort, null, 0, stop, onPiece, onTimings, onRead);
+    return send(port, messages, effort, null, 0, null, stop, onPiece, onTimings, onRead);
   }
 
   /** most: 답(생각 글 포함)의 토큰 한도. 넘기면 Cut. 끝내지 못하고 같은 말을 되풀이하는 모델을 멈춘다. */
   public static String send(int port, List<Message> messages, String effort, int most, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
     throws IOException, InterruptedException {
-    return send(port, messages, effort, null, most, stop, onPiece, onTimings, onRead);
+    return send(port, messages, effort, null, most, null, stop, onPiece, onTimings, onRead);
+  }
+
+  /** tools 가 있으면 답을 그 도구들의 호출로만 받아 tools.said 가 바꾼 글을 돌려준다. 모델이 도구를 부르지 않았으면 적은 글 그대로. */
+  public static String send(int port, List<Message> messages, String effort, int most, Tools tools, AtomicBoolean stop, Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead)
+    throws IOException, InterruptedException {
+    return send(port, messages, effort, null, most, tools, stop, onPiece, onTimings, onRead);
   }
 
   public static String send(int port, List<Message> messages, boolean thinking, Double temperature, AtomicBoolean stop,
@@ -141,11 +163,11 @@ public final class AiChat {
 
   private static String send(int port, List<Message> messages, String effort, Double temperature, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings) throws IOException, InterruptedException {
-    return send(port, messages, effort, temperature, 0, stop, onPiece, onTimings, n -> {});
+    return send(port, messages, effort, temperature, 0, null, stop, onPiece, onTimings, n -> {});
   }
 
   /** temperature 가 null 이면 권하는 값. onTimings 는 엔진이 끝에 주는 수치(timings 객체: 읽은 · 만든 조각 수, 속도). */
-  private static String send(int port, List<Message> messages, String effort, Double temperature, int most, AtomicBoolean stop,
+  private static String send(int port, List<Message> messages, String effort, Double temperature, int most, Tools tools, AtomicBoolean stop,
                             Consumer<Piece> onPiece, Consumer<Object> onTimings, IntConsumer onRead) throws IOException, InterruptedException {
     HttpClient client = HttpClient.newBuilder().connectTimeout(CONNECT).build();
     // 멈춤은 첫 조각을 기다리는 중(긴 글을 읽는 중)에도 바로 듣게 연결을 끊는다. 끊기면 엔진도 그 답을 그만 만든다.
@@ -159,12 +181,13 @@ public final class AiChat {
       }
     });
     StringBuilder answer = new StringBuilder();
+    Map<Integer, String[]> calling = new TreeMap<>();
     boolean full = false;
     boolean ended = false;
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port), most), StandardCharsets.UTF_8))
+        .POST(HttpRequest.BodyPublishers.ofString(body(thought(messages) && AiEngine.dropsThoughts(port) ? marked(messages) : messages, OFF.equals(effort) ? AiEngine.least(port) : effort, temperature, AiEngine.ownSampling(port), most, tools == null ? null : tools.json()), StandardCharsets.UTF_8))
         .build();
       HttpResponse<Stream<String>> res;
       try {
@@ -175,7 +198,7 @@ public final class AiChat {
       }
       try (Stream<String> lines = res.body()) {
         if (res.statusCode() != 200) {
-          throw new IOException("엔진이 오류로 답했습니다(" + res.statusCode() + "): " + errorText(String.join("\n", lines.toList())));
+          throw new IOException(REFUSED + res.statusCode() + "): " + errorText(String.join("\n", lines.toList())));
         }
         for (String line : (Iterable<String>)lines::iterator) {
           if (stop.get()) break;
@@ -187,6 +210,7 @@ public final class AiChat {
             if (read >= 0) onRead.accept(read);
             full |= full(line);
             ended |= line.contains("\"finish_reason\":\"");
+            if (tools != null) calls(line, calling);
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
@@ -215,7 +239,35 @@ public final class AiChat {
       client.shutdownNow();
     }
     if (full && !stop.get()) throw new Cut(answer.toString());
-    return answer.toString();
+    List<Call> called = called(calling);
+    return called.isEmpty() ? answer.toString() : tools.said().apply(called);
+  }
+
+  /** 스트림 한 줄에 든 도구 호출 조각을 모은다: 칸 번호 → {이름, 인자 글}. 인자 글은 여러 줄에 나뉘어 온다. */
+  static void calls(String line, Map<Integer, String[]> into) {
+    if (!line.startsWith(DATA) || !line.contains("\"tool_calls\"")) return;
+    if (!(Json.at(Json.parse(line.substring(DATA.length()).trim()), "choices", 0, "delta", "tool_calls") instanceof List<?> list)) return;
+    for (Object c : list) {
+      String[] one = into.computeIfAbsent(Json.at(c, "index") instanceof Number n ? n.intValue() : 0, k -> new String[] {"", ""});
+      String name = Json.string(c, "function", "name");
+      String args = Json.string(c, "function", "arguments");
+      if (name != null && one[0].isEmpty()) one[0] = name;
+      if (args != null) one[1] += args;
+    }
+  }
+
+  /** 모은 조각을 호출로. 인자가 JSON 으로 읽히지 않는 호출은 뺀다. */
+  static List<Call> called(Map<Integer, String[]> calling) {
+    List<Call> out = new ArrayList<>();
+    for (String[] one : calling.values()) {
+      try {
+        if (!one[0].isEmpty() && Json.parse(one[1].isBlank() ? "{}" : one[1]) instanceof Map<?, ?> args) out.add(new Call(one[0], args));
+      }
+      catch (IllegalArgumentException | IllegalStateException e) {
+        // 끊긴 인자다. 나머지 호출만 쓴다.
+      }
+    }
+    return out;
   }
 
   private static IOException lost(IOException e) {

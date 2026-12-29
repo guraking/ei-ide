@@ -1,5 +1,7 @@
 package ei.db.front;
 
+import ei.db.ai.AiChat;
+import ei.db.ai.AiDig;
 import ei.db.ai.AiRules;
 
 import java.util.List;
@@ -89,6 +91,21 @@ public final class PlanCheck {
     eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
     eq(AiRules.under("/w/order-api2/A.java", first), false);
     eq(AiRules.first(AiRules.TEMPLATE), "[]");
+    // 도구 호출을 Moa 가 읽는 줄로 바꾸면 해석이 그대로 읽는다.
+    String tooled = AiDig.TOOLS.said().apply(List.of(
+      new AiChat.Call("note", java.util.Map.of("text", "OrderList.vue 120, 창고 조건이 빠짐\nOrderMapper.xml selectList, WH_CD 조건 없음")),
+      new AiChat.Call("read_file", java.util.Map.of("path", "OrderService.java")),
+      new AiChat.Call("read_file", java.util.Map.of("path", "OrderMapper.xml", "from", 120L, "to", 260L)),
+      new AiChat.Call("search", java.util.Map.of("text", "WH_CD | whCd", "scope", "*Mapper.xml")),
+      new AiChat.Call("search", java.util.Map.of("text", "handleFileUpload"))));
+    eq(Plan.needs(tooled), "[OrderService.java, OrderMapper.xml:120~260]");
+    eq(Plan.searches(tooled), "[WH_CD | whCd @ Mapper.xml, handleFileUpload]");
+    eq(tooled.startsWith("메모: OrderList.vue 120, 창고 조건이 빠짐\n메모: OrderMapper.xml selectList"), true);
+    String done = AiDig.TOOLS.said().apply(List.of(new AiChat.Call("finish", java.util.Map.of("cause", "창고 조건이 쿼리에 없다", "places", List.of("OrderMapper.xml selectList: WH_CD 조건 추가")))));
+    eq(done, "원인: 창고 조건이 쿼리에 없다\n고칠 곳: OrderMapper.xml selectList: WH_CD 조건 추가\n");
+    eq(Plan.needs(done) + "" + Plan.searches(done), "[][]");
+    eq(AiDig.question(AiDig.TOOLS.said().apply(List.of(new AiChat.Call("ask_user", java.util.Map.of("question", "어느 화면인가요?"))))), "어느 화면인가요?");
+    ei.db.ai.Json.parse(AiDig.TOOLS.json());
     String mixed = "메모: 본 것\n\n필요: 검색: handleFileUpload\n필요: 검색: mapsUseYn\n\n있어야 확정할 수 있다.\n";
     eq(Plan.searches(mixed), "[handleFileUpload, mapsUseYn]");
     eq(Plan.needs(mixed), "[]");

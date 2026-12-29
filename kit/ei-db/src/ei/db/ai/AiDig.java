@@ -34,6 +34,61 @@ public final class AiDig {
   /** 답을 쓸 때 고칠 곳의 소스를 붙이는 길이(글자). */
   public static final int PLACES = 90_000;
   /** 한 번의 답(생각 글 포함)에 쓰게 두는 토큰. 끝내지 못하고 되풀이하는 모델을 멈춘다. 실제로 잰 가장 긴 답(사진 읽기 2,500 · 찾는 한 차례 2,500 · 코드 쓰기 16,000)보다 넉넉히 둔다. */
+  /**
+   * 원인을 찾는 차례의 답을 받는 도구들. 엔진이 이 틀에 맞는 호출만 내게 하므로 모델마다 적는 모양이 달라도 읽을 수 있다.
+   * 받은 호출은 Moa 가 읽는 줄(메모: · 필요: · 검색: · 질문: · 원인: · 고칠 곳:)로 바꾼다.
+   */
+  public static final AiChat.Tools TOOLS = new AiChat.Tools("""
+      [{"type":"function","function":{"name":"note","description":"읽은 소스에서 확인한 사실을 메모에 남긴다. 「파일 이름과 줄이나 메서드, 사실」 로 적는다. 소스를 읽은 차례마다 다른 도구와 같이 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
+      {"type":"function","function":{"name":"read_file","description":"소스를 읽는다(「필요:」 와 같다). path 는 파일이름.확장자, 클래스이름.메서드이름, 매퍼파일이름.쿼리id 가운데 하나. from · to 는 수천 줄짜리 파일에서 줄 범위로 읽을 때만 준다. 여러 개를 한 번에 부른다.","parameters":{"type":"object","properties":{"path":{"type":"string"},"from":{"type":"integer"},"to":{"type":"integer"}},"required":["path"]}}},
+      {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
+      {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 한 번 묻는다(「질문:」 과 같다).","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
+      {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 는 원인, places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것.","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
+      """.strip(), AiDig::said);
+
+  /** finish 도구가 남기는 줄의 앞머리. */
+  public static final String CAUSE_HEAD = "원인:";
+  /** 읽을 것도 원인도 없이 끝낸 답에 이어 가라고 하는 횟수와 글. */
+  public static final int PUSHES = 2;
+  public static final String GO_ON = "아직 끝나지 않았다. 더 읽어야 하면 read_file · search 를 부르고, 원인을 읽은 줄로 설명할 수 있으면 finish 를 부른다. note 만 부르고 끝내지 않는다.";
+
+  /** 도구 호출들을 Moa 가 읽는 줄로. 원인은 맨 끝에 둔다. */
+  static String said(List<AiChat.Call> calls) {
+    StringBuilder b = new StringBuilder();
+    String end = "";
+    for (AiChat.Call c : calls) {
+      switch (c.name()) {
+        case "note" -> {
+          for (String line : arg(c, "text").split("\\R")) if (!line.isBlank()) b.append("메모: ").append(line.strip()).append('\n');
+        }
+        case "read_file" -> {
+          long from = c.args().get("from") instanceof Number n ? n.longValue() : 0;
+          long to = c.args().get("to") instanceof Number n ? n.longValue() : 0;
+          if (!one(arg(c, "path")).isEmpty()) b.append("필요: ").append(one(arg(c, "path"))).append(from > 0 && to >= from ? " " + from + "~" + to : "").append('\n');
+        }
+        case "search" -> {
+          if (!one(arg(c, "text")).isEmpty()) b.append("검색: ").append(one(arg(c, "text"))).append(one(arg(c, "scope")).isEmpty() ? "" : " @ " + one(arg(c, "scope"))).append('\n');
+        }
+        case "ask_user" -> {
+          if (!one(arg(c, "question")).isEmpty()) b.append("질문: ").append(one(arg(c, "question"))).append('\n');
+        }
+        case "finish" -> {
+          List<String> places = new ArrayList<>();
+          if (c.args().get("places") instanceof List<?> l) for (Object p : l) if (p instanceof String s && !s.isBlank()) places.add(one(s));
+          end = CAUSE_HEAD + " " + arg(c, "cause").strip() + "\n고칠 곳: " + String.join(", ", places) + "\n";
+        }
+        default -> {
+          // 정해 주지 않은 도구는 엔진이 내지 않는다.
+        }
+      }
+    }
+    return b.append(end).toString();
+  }
+
+  private static String arg(AiChat.Call c, String name) { return c.args().get(name) instanceof String s ? s : ""; }
+
+  private static String one(String text) { return text.replaceAll("\\s*\\R\\s*", " ").strip(); }
+
   public static final int PICK_MOST = 6_000;
   public static final int ROUND_MOST = 8_000;
   public static final int ANSWER_MOST = 24_000;

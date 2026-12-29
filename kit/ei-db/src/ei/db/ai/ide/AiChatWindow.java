@@ -1537,6 +1537,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 원인을 찾는 차례인가. 이때의 답은 짧아야 한다. */
   private volatile boolean finding;
+  /** 메모를 고쳐 쓰는 차례인가. */
+  private volatile boolean tidying;
+  /** 엔진이 도구 호출 요청을 거절했는가. */
+  private volatile boolean noTools;
 
   private Reply found(Talk k, AiNote note, String base) throws IOException, InterruptedException {
     boolean checked = false;
@@ -1545,6 +1549,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean answered = false;
     for (AiChat.Message m : k.before()) if (m.role().equals("assistant")) answered = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
     int idle = 0;
+    int pushed = 0;
     int start = used(k);
     noted(note);
     for (int round = 0; ; round++) {
@@ -1569,7 +1574,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (AiDig.full(used(k), start, k.room().more()) && (asks || !checked)) {
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.tidy")));
         k.msgs().add(AiChat.Message.more(AiDig.tidy(note)));
-        Reply tidied = reply(k, true);
+        Reply tidied;
+        tidying = true;
+        try {
+          tidied = reply(k, true);
+        }
+        finally {
+          tidying = false;
+        }
         if (stop.get()) return tidied;
         if (!tidied.stopped()) note.rewrite(tidied.text());
         note.cleared();
@@ -1605,7 +1617,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
         return unfinished(last, note);
       }
+      // 도구로 받는 차례는 원인을 적어야만 끝난다. 메모만 남긴 답은 끝이 아니다.
+      if (!asks && wonder.isEmpty() && !noTools && !r.text().contains(AiDig.CAUSE_HEAD) && pushed < AiDig.PUSHES) {
+        pushed++;
+        k.msgs().add(AiChat.Message.more(AiDig.GO_ON));
+        continue;
+      }
       if (!asks) {
+        // 이어 가라고 해도 원인을 적지 못했으면 찾은 것만 보이고 끝낸다. 원인 없이 코드를 쓰게 하지 않는다.
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.found()).cut();
         if (checked) return r;
         checked = true;
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
@@ -2250,8 +2270,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     StringBuilder thought = new StringBuilder();
     String answer;
     int most = finding ? AiDig.ROUND_MOST : AiDig.ANSWER_MOST;
+    // 원인을 찾는 차례는 도구 호출로만 받는다. 메모를 고쳐 쓰는 차례와 도구를 못 받는 모델은 글로 받는다.
+    AiChat.Tools tools = finding && !tidying && !noTools ? AiDig.TOOLS : null;
     try {
-      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), most, stop, piece -> {
+      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), most, tools, stop, piece -> {
         if (piece.thinking()) {
           thought.append(piece.text());
           if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
@@ -2275,6 +2297,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       if (finding) return new Reply(EiDbBundle.message("ai.runaway", most), true, List.of(), List.of(), List.of(), List.of(), List.of());
       return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
+    }
+    catch (IOException e) {
+      if (tools == null || stop.get() || !String.valueOf(e.getMessage()).startsWith(AiChat.REFUSED)) throw e;
+      // shortcut: 한 번 거절되면 이 창에서는 끝까지 글로 받는다, 거절 까닭(도구를 모르는 모델 · 그 밖의 오류)을 가려야 하면 그때 나눈다.
+      LOG.warn("엔진이 도구 호출 요청을 받지 않아 글로 받습니다: " + e.getMessage());
+      noTools = true;
+      return reply(k, quiet, again);
     }
     answer = AiEdits.headed(answer);
     k.thoughts().put(answer, thought);
