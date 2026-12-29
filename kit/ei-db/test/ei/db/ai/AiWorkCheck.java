@@ -152,6 +152,10 @@ public final class AiWorkCheck {
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
     check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
     check(AiDig.asked(0, 400_000) == 50_000 && AiDig.asked(0, 120_000) == AiDig.read(120_000) && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
+    eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");
+    eq(AiDig.facts("## 다음에 볼 곳\n- C.java"), "", "확인한 사실이 없는 메모");
+    eq(AiDig.places(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java")), List.of("A.java"), "상관없는 파일은 다시 붙이지 않는다");
+    check(AiDig.photo(" 화면 제목: 이슈 ").contains("\n화면 제목: 이슈\n") && AiDig.TOGETHER.contains("8개"), "사진에서 읽은 글 · 묶어 요청 안내");
     check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(55_000, 45_000, 130_000), "비울 때");
   }
 

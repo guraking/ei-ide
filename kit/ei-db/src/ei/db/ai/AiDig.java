@@ -128,9 +128,29 @@ public final class AiDig {
   }
 
   /** 비운 뒤 이어 가게 하는 글. base 는 소스를 뺀 처음 질문. */
-  public static String resume(String base, AiNote note) {
-    return base + "\n\n[메모] 지금까지 찾은 것이다. 읽은 소스는 자리를 비우려고 지웠다. 읽은 파일을 처음부터 다시 읽지 말고 이어서 찾는다.\n" + note.text() + FIND;
+  /** kept 는 메모의 「확인한 사실」 에 적힌 곳의 지금 소스. */
+  public static String resume(String base, AiNote note, String kept) {
+    return base + "\n\n[메모] 지금까지 찾은 것이다. 읽은 소스는 자리를 비우려고 지웠다. 읽은 파일을 처음부터 다시 읽지 말고 이어서 찾는다.\n" + note.text() +
+           (kept.isBlank() ? "" : "\n[메모에 적힌 곳의 지금 소스] 이 소스는 다시 달라고 하지 않는다.\n" + kept) + FIND;
   }
+
+  /** 한 차례에 하나만 달라고 했을 때 붙이는 글. */
+  public static final String TOGETHER = "\n[알림] 이어서 볼 것이 여럿이면 다음에는 「필요:」 · 「검색:」 을 한 번에 여러 줄로 적는다(한 차례에 " + ASK_SHARE + "개까지).";
+
+  private static final String FACTS_HEAD = "확인한 사실";
+  private static final Pattern NEXT_HEAD = Pattern.compile("(?m)^\\s*(?:#+|-)?\\s*「?(?:상관없는 것|다음에 볼 곳|아직 안 본 후보)");
+
+  /** 메모에서 「확인한 사실」 절만. 없으면 빈 글. */
+  public static String facts(String memo) {
+    int at = memo.indexOf(FACTS_HEAD);
+    if (at < 0) return "";
+    String rest = memo.substring(at + FACTS_HEAD.length());
+    Matcher m = NEXT_HEAD.matcher(rest);
+    return (m.find() ? rest.substring(0, m.start()) : rest).strip();
+  }
+
+  /** 사진에서 읽은 글을 질문 앞에 붙이는 모양. */
+  public static String photo(String read) { return "\n[사진에서 읽은 글] 사용자가 붙인 사진을 옮겨 적은 것이다.\n" + read.strip() + "\n"; }
 
   /** 이미 읽은 자리를 또 달라고 했다. */
   public static String known(List<String> again) { return "[알림] " + String.join(", ", again) + ": 이미 읽었다. 다시 보내지 않는다. 위의 소스나 메모에 적은 것으로 판단한다. 아직 안 읽은 곳이 필요하면 그 줄 범위나 메서드 · 쿼리 이름으로 달라고 한다.\n"; }
