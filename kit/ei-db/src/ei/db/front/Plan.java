@@ -498,11 +498,14 @@ public record Plan(List<String> questions, List<Step> steps) {
   }
 
   /** AI 가 찾아 달라고 한 낱말들. 코드 안의 글은 보지 않는다. */
-  public static List<String> searches(String answer) {
+  public static List<String> searches(String answer) { return searches(answer, false); }
+
+  /** @param exact 도구 호출로 받은 검색이다. 꾸밈 글자가 없으니 한 줄을 그대로 한 검색으로 읽는다(정규식의 「*」 · 괄호 · 쉼표를 지우지 않는다) */
+  public static List<String> searches(String answer, boolean exact) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = SEARCH.matcher(FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll(""));
     while (m.find()) {
-      for (String part : m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\([^)]*\\)", " ").split("[,、]")) {
+      for (String part : exact ? new String[] {m.group(1)} : m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\([^)]*\\)", " ").split("[,、]")) {
         String word = part.strip();
         if (word.length() > 1 && !word.equals("없음") && out.size() < NEEDS) out.add(word);
       }

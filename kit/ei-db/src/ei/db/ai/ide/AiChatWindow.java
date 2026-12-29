@@ -1559,7 +1559,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       note.said(r.text());
       noted(note);
       List<String> names = new ArrayList<>(Plan.needs(r.text()));
-      List<String> searches = new ArrayList<>(Plan.searches(r.text()));
+      List<String> searches = new ArrayList<>(Plan.searches(r.text(), !noTools));
       boolean asks = !names.isEmpty() || !searches.isEmpty();
       String wonder = asks ? "" : AiDig.question(r.text());
       if (!wonder.isEmpty() && !answered) {

@@ -100,6 +100,9 @@ public final class PlanCheck {
       new AiChat.Call("search", java.util.Map.of("text", "handleFileUpload"))));
     eq(Plan.needs(tooled), "[OrderService.java, OrderMapper.xml:120~260]");
     eq(Plan.searches(tooled), "[WH_CD | whCd @ Mapper.xml, handleFileUpload]");
+    // 도구로 받은 검색은 정규식 · 괄호 · 쉼표를 그대로 둔다.
+    eq(Plan.searches(tooled, true), "[WH_CD | whCd @ *Mapper.xml, handleFileUpload]");
+    eq(Plan.searches("검색: 이슈.*공유|공유.*이슈\n검색: MAX(SEQ), 1 @ *Mapper.xml", true), "[이슈.*공유|공유.*이슈, MAX(SEQ), 1 @ *Mapper.xml]");
     eq(tooled.startsWith("메모: OrderList.vue 120, 창고 조건이 빠짐\n메모: OrderMapper.xml selectList"), true);
     String done = AiDig.TOOLS.said().apply(List.of(new AiChat.Call("finish", java.util.Map.of("cause", "창고 조건이 쿼리에 없다", "places", List.of("OrderMapper.xml selectList: WH_CD 조건 추가")))));
     eq(done, "원인: 창고 조건이 쿼리에 없다\n고칠 곳: OrderMapper.xml selectList: WH_CD 조건 추가\n");
