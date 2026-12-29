@@ -89,6 +89,9 @@ public final class PlanCheck {
     eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
     eq(AiRules.under("/w/order-api2/A.java", first), false);
     eq(AiRules.first(AiRules.TEMPLATE), "[]");
+    String mixed = "메모: 본 것\n\n필요: 검색: handleFileUpload\n필요: 검색: mapsUseYn\n\n있어야 확정할 수 있다.\n";
+    eq(Plan.searches(mixed), "[handleFileUpload, mapsUseYn]");
+    eq(Plan.needs(mixed), "[]");
     List<String> editable = AiRules.editable("- 먼저 볼 곳: order-api\n- 수정 범위: order-api, order-web/src/modules/order\n");
     eq(editable, "[order-api, order-web/src/modules/order]");
     eq(AiRules.under("C:\\w\\order-web\\src\\modules\\order\\A.vue", editable), true);
