@@ -2290,6 +2290,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
     }
     catch (AiChat.Cut e) {
+      traced(k, "한도를 넘겨 끊긴 답\n" + e.text + "\n[생각]\n" + thought);
       // 찾는 차례가 한도를 넘기면 그 답은 버리고 한 번만 다시 묻는다. 또 넘기면 멈춘다.
       if (finding && !again) {
         onTurn(t -> t.waiting(EiDbBundle.message("ai.runaway.again")));
@@ -2305,11 +2306,36 @@ public final class AiChatWindow extends JPanel implements Disposable {
       noTools = true;
       return reply(k, quiet, again);
     }
+    traced(k, answer);
     answer = AiEdits.headed(answer);
     k.thoughts().put(answer, thought);
     // 고칠 곳만 적은 답은 원본에 끼운 뒤에 본다.
     if (stop.get() || AiEdits.marked(answer)) return new Reply(answer, stop.get(), List.of(), List.of(), List.of(), List.of(), List.of());
     return checked(k, answer);
+  }
+
+  /** 주고받은 글을 남기는 파일(~/.moa-ai 안)과, 이 크기를 넘으면 새로 쓰는 한도. 답이 이상할 때 어느 차례에 무엇을 보내고 받았는지 본다. */
+  private static final String TRACE_FILE = "chat-trace.log";
+  private static final long TRACE_MOST = 16L << 20;
+
+  /** 방금 보낸 글과 받은 답을 기록 파일에 덧붙인다. 못 써도 대화는 이어 간다. */
+  private void traced(Talk k, String answer) {
+    AiChat.Message sent = k.msgs().get(k.msgs().size() - 1);
+    traced("글 " + k.msgs().size() + "개 " + sent.role(), sent.content(), answer);
+  }
+
+  private void traced(String what, String sent, String answer) {
+    try {
+      Path file = Path.of(System.getProperty("user.home"), AiRules.DIR, TRACE_FILE);
+      Files.createDirectories(file.getParent());
+      if (Files.exists(file) && Files.size(file) > TRACE_MOST) Files.delete(file);
+      String text = "\n===== " + java.time.LocalDateTime.now().withNano(0) + " " + what + (finding ? " 찾기" : "") + (tidying ? " 메모 정리" : "") + (noTools ? " 도구 없음" : "") +
+                    "\n----- 보냄\n" + sent + "\n----- 받음\n" + answer + "\n";
+      Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+    }
+    catch (IOException | RuntimeException e) {
+      LOG.info("대화 기록을 쓰지 못했습니다: " + AiChat.why(e));
+    }
   }
 
   /** 답의 메서드 · 테이블 · 칼럼이 실제로 있는지 본다. */
@@ -3077,9 +3103,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
           String line = EiDbBundle.message("ai.pick.photo.took", pictures.size(), AiTranscript.took(all), AiTranscript.took(Math.max(0, all - (long)engine[1])), AiTranscript.took((long)engine[1]));
           onTurn(t -> t.note(line));
         }
+        traced("후보 고르기", text, said);
         return stop.get() ? null : said;
       }
       catch (AiChat.Cut e) {
+        traced("후보 고르기", text, "한도를 넘겨 끊긴 답\n" + e.text);
         // 끝내지 못한 사진 읽기는 쓰지 않는다. 되풀이한 글이 뒤의 요청마다 실린다.
         if (!pictures.isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.runaway.photo")));
         return pictures.isEmpty() ? e.text : "";
