@@ -1904,7 +1904,7 @@ final class SyncPanel extends SimpleToolWindowPanel {
         else if (!busy) showSummary(next, summaryTail);
         // 저장소 순서만 달라졌을 뿐 항목이 같으면 트리를 다시 만들지 않는다. 다시 만들면 고른 줄과 비교 화면이 비워진다.
         if (next.size() == changes.size() && new HashSet<>(next).equals(new HashSet<>(changes))) {
-          tree.repaint();  // 저장소 줄 끝의 역머지 안내만 바뀌었을 수 있다.
+          TreeUtil.invalidateCacheAndRepaint(tree.getUI());  // 저장소 줄 끝의 역머지 안내만 바뀌었을 수 있다.
           updateButtons();  // 커밋 · 푸시 뒤 올릴 커밋 수만 바뀌었을 수 있다.
           return;
         }
@@ -1945,7 +1945,8 @@ final class SyncPanel extends SimpleToolWindowPanel {
     }
     SwingUtilities.invokeLater(() -> {
       showTitle(repos);
-      tree.repaint();
+      // 안내 글이 길어진 만큼 줄 폭도 다시 재야 그 글이 눌린다.
+      TreeUtil.invalidateCacheAndRepaint(tree.getUI());
     });
   }
 
