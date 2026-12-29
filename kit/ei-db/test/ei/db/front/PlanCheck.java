@@ -107,6 +107,7 @@ public final class PlanCheck {
     String done = AiDig.TOOLS.said().apply(List.of(new AiChat.Call("finish", java.util.Map.of("cause", "창고 조건이 쿼리에 없다. a.b 는 그대로다. 그래서 다 나온다.", "places", List.of("OrderMapper.xml selectList: WH_CD 조건 추가", "OrderList.vue search")))));
     eq(done, "원인:\n- 창고 조건이 쿼리에 없다.\n- a.b 는 그대로다.\n- 그래서 다 나온다.\n\n고칠 곳:\n- OrderMapper.xml selectList: WH_CD 조건 추가\n- OrderList.vue search\n");
     eq(AiDig.places(done), "[OrderMapper.xml, OrderList.vue]");
+    eq(AiDig.sentences("서버가 「제출할 수 없습니다. 사양서를 작성해 주세요.」 를 던진다. 화면은 그대로다.").toString(), "[서버가 「제출할 수 없습니다. 사양서를 작성해 주세요.」 를 던진다., 화면은 그대로다.]");
     ei.db.ai.AiNote causeNote = new ei.db.ai.AiNote("q");
     causeNote.said(done);
     eq(causeNote.found().contains("## 찾은 원인\n원인:\n- 창고 조건이 쿼리에 없다.") && causeNote.found().contains("- OrderList.vue search"), true);

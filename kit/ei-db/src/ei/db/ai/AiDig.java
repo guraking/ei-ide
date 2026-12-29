@@ -87,10 +87,34 @@ public final class AiDig {
   }
 
   /** 글을 문장으로 나눈다. 한글로 끝난 마침표 뒤에서만 나눠 a.b 같은 이름은 그대로 둔다. */
-  static List<String> sentences(String text) {
+  public static List<String> sentences(String text) {
     List<String> out = new ArrayList<>();
-    for (String one : text.strip().split("\\s*\\R\\s*|(?<=[가-힣]\\.)\\s+")) if (!one.isBlank()) out.add(one.strip().replaceFirst("^[-•]\\s+", ""));
+    for (String line : text.strip().split("\\s*\\R\\s*")) {
+      String open = "";
+      for (String one : line.split("(?<=[가-힣]\\.)\\s+")) {
+        // 따옴표 안의 마침표에서는 줄을 나누지 않는다.
+        open = open.isEmpty() ? one : open + " " + one;
+        if (quoted(open)) continue;
+        if (!open.isBlank()) out.add(open.strip().replaceFirst("^[-•]\\s+", ""));
+        open = "";
+      }
+      if (!open.isBlank()) out.add(open.strip().replaceFirst("^[-•]\\s+", ""));
+    }
     return out;
+  }
+
+  /** text 가 따옴표를 열고 닫지 않은 채 끝나는가. */
+  private static boolean quoted(String text) {
+    int plain = 0, corner = 0, curly = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '"') plain++;
+      else if (c == '「') corner++;
+      else if (c == '」') corner--;
+      else if (c == '“') curly++;
+      else if (c == '”') curly--;
+    }
+    return plain % 2 == 1 || corner > 0 || curly > 0;
   }
 
   private static String arg(AiChat.Call c, String name) { return c.args().get(name) instanceof String s ? s : ""; }
@@ -226,7 +250,7 @@ public final class AiDig {
   /** 원인을 확인한 뒤 새로 시작해 답을 쓰게 하는 글. places 는 고칠 곳의 지금 소스. */
   public static String write(String base, AiNote note, String places, boolean change) {
     return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다. 요청에 적힌 증상의 원인과 고칠 곳만 쓴다. 읽다가 본 다른 문제는 맨 끝에 「그 밖에 본 것」 으로 한 줄씩만 적는다.\n" +
-           (change ? "「고칠 곳」 만 코드로 고친다. 원인을 두세 문장으로 먼저 쓰고, 고칠 곳을 하나도 빠뜨리지 않는다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
+           (change ? "「고칠 곳」 만 코드로 고친다. 먼저 「## 원인」 아래에 원인을 한 줄에 한 문장씩 「- 」 로 시작해 두세 줄로 쓰고, 「## 고칠 곳」 아래에 파일마다 「- 」 로 시작하는 한 줄씩 쓴 다음 코드를 쓴다. 코드 밖의 설명은 끝까지 모두 한 줄에 한 문장씩 「- 」 로 시작해 쓰고, 문장을 한 문단으로 잇지 않는다. 고칠 곳을 하나도 빠뜨리지 않는다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
   }
 
   private static final Pattern PLACE = Pattern.compile("(?<![\\w$./-])[A-Za-z_$][\\w$/-]*(?:\\.[A-Za-z_$][\\w$]*)*");

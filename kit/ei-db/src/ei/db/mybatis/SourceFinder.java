@@ -162,6 +162,8 @@ public final class SourceFinder {
       pick(name, files, out, notes, Set.of());
       return;
     }
+    // 「매퍼.xml.쿼리id」 처럼 파일 확장자를 끼워 적은 이름은 「매퍼.쿼리id」 로 읽는다.
+    name = name.replaceFirst("\\.(?:xml|java|vue|[mc]?js|jsx|tsx?)(?=\\.[A-Za-z_$][\\w$]*$)", "");
     String[] parts = name.split("\\.+");
     String last = parts[parts.length - 1];
     List<PsiClass> classes = classes(last, name);
