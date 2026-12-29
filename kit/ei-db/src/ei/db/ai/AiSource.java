@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -841,12 +842,71 @@ public final class AiSource {
     return out;
   }
 
-  private record Match(Doc doc, String text, int at, double rank) {}
+  /** hit: 「a | b」 · 정규식으로 찾았으면 그 패턴. */
+  private record Match(Doc doc, String text, int at, double rank, Pattern hit) {}
 
-  /** asked 가 글자 그대로 든 파일들과 처음 나온 자리. 이름이 맞는 파일부터. */
+  private static final Pattern SCOPE = Pattern.compile("\\s+@\\s+");
+  private static final Pattern REGEX_LIKE = Pattern.compile("\\[[^\\]]+]|\\\\[wsdb]|\\.[*+]");
+
+  /** 「글자 @ 파일패턴」 의 패턴에 맞는 경로인가. 패턴은 경로의 어디든 맞으면 되고 「*」 는 아무 글자다. */
+  private static Predicate<String> scoped(String asked) {
+    String[] cut = SCOPE.split(asked.strip(), 2);
+    if (cut.length < 2 || cut[1].isBlank()) return path -> true;
+    List<Pattern> globs = new ArrayList<>();
+    for (String g : cut[1].strip().split("\\s+")) globs.add(Pattern.compile("(?i)" + String.join(".*", List.of(g.replace('\\', '/').split("\\*", -1)).stream().map(Pattern::quote).toList())));
+    return path -> globs.stream().anyMatch(g -> g.matcher(path).find());
+  }
+
+  /** 「a | b | c」 의 어느 하나, 또는 정규식. 정규식으로 읽을 수 없는 것은 글자 그대로. */
+  private static Pattern either(String word) {
+    List<String> each = new ArrayList<>();
+    for (String one : word.split("\\|")) {
+      if (one.isBlank()) continue;
+      String part = one.strip();
+      if (REGEX_LIKE.matcher(part).find()) {
+        try {
+          Pattern.compile(part);
+          each.add(part);
+          continue;
+        }
+        catch (java.util.regex.PatternSyntaxException e) {
+          // 정규식이 아니면 글자 그대로 찾는다.
+        }
+      }
+      each.add(String.join("\\s*", List.of(part.split("\\s+")).stream().map(Pattern::quote).toList()));
+    }
+    return Pattern.compile("(?i)" + String.join("|", each));
+  }
+
+  /** asked 가 글자 그대로 든 파일들과 처음 나온 자리. 이름이 맞는 파일부터. 「a | b」 는 어느 하나, 「글자 @ *Service.java」 는 그 파일들에서만. 글자 그대로는 없고 정규식 모양이면 정규식으로 찾는다. */
   private List<Match> matches(String asked, List<Path> under, Set<String> skip) {
-    String word = asked.strip();
+    Predicate<String> in = scoped(asked);
+    String word = SCOPE.split(asked.strip(), 2)[0].strip();
     if (word.isEmpty()) return List.of();
+    List<Match> found = word.contains("|") ? List.of() : literal(word, under, skip, in);
+    if (!found.isEmpty() || !word.contains("|") && !REGEX_LIKE.matcher(word).find()) return found;
+    Pattern hit = either(word);
+    found = new ArrayList<>();
+    // shortcut: 색인으로 좁히지 않고 범위 안의 파일을 모두 읽는다, 큰 프로젝트에서 검색 하나가 몇 초를 넘으면 낱말별 색인으로 좁힌다.
+    for (Doc d : docs) {
+      if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative()) || !in.test(d.relative())) continue;
+      if (!under.isEmpty() && under.stream().noneMatch(d.path()::startsWith)) continue;
+      String text;
+      try {
+        text = read(d.path());
+      }
+      catch (IOException e) {
+        // 색인한 뒤 지워진 파일.
+        continue;
+      }
+      Matcher m = hit.matcher(text);
+      if (m.find()) found.add(new Match(d, text, m.start(), hit.matcher(baseName(d.path())).find() ? 2 : 0, hit));
+    }
+    found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
+    return found;
+  }
+
+  private List<Match> literal(String word, List<Path> under, Set<String> skip, Predicate<String> in) {
     String[] parts = word.split("\\s+");
     List<Pattern> each = new ArrayList<>();
     for (String p : parts) each.add(Pattern.compile("(?i)" + Pattern.quote(p)));
@@ -855,7 +915,7 @@ public final class AiSource {
     Map<Path, Double> near = holding(word);
     List<Match> found = new ArrayList<>();
     for (Doc d : docs) {
-      if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative())) continue;
+      if (byPath.get(d.path()) == null || docs.get(byPath.get(d.path())) != d || skip.contains(d.relative()) || !in.test(d.relative())) continue;
       if (!under.isEmpty() && under.stream().noneMatch(d.path()::startsWith)) continue;
       if (!near.isEmpty() && near.getOrDefault(d.path(), 0.0) < 1) continue;
       String text;
@@ -880,7 +940,7 @@ public final class AiSource {
       if (!all) continue;
       String base = baseName(d.path());
       double rank = (base.equalsIgnoreCase(word) ? 4 : together.matcher(base).find() ? 2 : 0) + (defines(d.path(), word) ? 2 : 0) + (m.reset().find() ? 1 : 0);
-      found.add(new Match(d, text, at, rank));
+      found.add(new Match(d, text, at, rank, null));
     }
     found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
     return found;
@@ -894,7 +954,7 @@ public final class AiSource {
   /** asked 가 든 줄들: 파일마다 「줄 번호 [든 메서드 · 쿼리] 글」. limit 글자까지 적고 남은 파일 수를 알린다. 없으면 빈 글. */
   public synchronized String lines(String asked, int limit, List<Path> under) {
     List<Match> found = matches(asked, under, Set.of());
-    String[] parts = asked.strip().split("\\s+");
+    String[] parts = SCOPE.split(asked.strip(), 2)[0].strip().split("\\s+");
     List<String> each = new ArrayList<>();
     for (String p : parts) each.add(Pattern.quote(p));
     Pattern together = Pattern.compile("(?i)" + String.join("\\s*", each));
@@ -902,7 +962,7 @@ public final class AiSource {
     StringBuilder b = new StringBuilder();
     int files = 0;
     for (Match m : found) {
-      Pattern p = together.matcher(m.text()).find() ? together : any;
+      Pattern p = m.hit() != null ? m.hit() : together.matcher(m.text()).find() ? together : any;
       List<AiMethods.Method> methods = AiMethods.all(m.text());
       StringBuilder one = new StringBuilder(m.doc().relative()).append('\n');
       Set<Integer> seen = new HashSet<>();
