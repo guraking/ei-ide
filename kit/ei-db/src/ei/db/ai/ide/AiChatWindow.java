@@ -1566,7 +1566,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (full) {
         if (!asks) return r;
         // 마지막으로 달라고 한 것은 자리가 있으면 주고 끝낸다.
-        int room = left < SourceShare.LEAST ? 0 : Math.min(left, AiDig.room(used(k), k.room().more()));
+        int room = left < SourceShare.LEAST ? 0 : Math.min(left, AiDig.asked(used(k), k.room().more()));
         SourceShare.Shared asked = room == 0 ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
         note.sent(asked.text());
         read(k, asked);
@@ -1606,7 +1606,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       names.replaceAll(note::rest);
       boolean none = names.isEmpty() && searches.isEmpty();
       Set<String> had = Set.copyOf(k.already());
-      int room = Math.min(left, AiDig.room(used(k), k.room().more()));
+      int room = Math.min(left, AiDig.asked(used(k), k.room().more()));
       SourceShare.Shared more = none ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
       StringBuilder text = new StringBuilder(more.text());
       if (!again.isEmpty()) text.append(AiDig.known(again));

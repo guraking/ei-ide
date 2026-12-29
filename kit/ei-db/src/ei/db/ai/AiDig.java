@@ -21,6 +21,8 @@ public final class AiDig {
   /** 작은 엔진에서는 처음에 채우는 길이와 한 번에 보내는 길이를 자리의 이만큼으로 줄인다. */
   private static final int FIRST_SHARE = 3;
   private static final int READ_SHARE = 6;
+  /** AI 가 짚어 달라고 한 것은 자리의 이만큼까지 한 번에 보낸다. */
+  private static final int ASK_SHARE = 8;
   /** 이만큼 차면 읽은 소스를 비우고 메모만 다시 읽는다. */
   private static final double FULL = 0.4;
   /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
@@ -112,6 +114,9 @@ public final class AiDig {
 
   /** used 글자를 쓴 지금 더 보낼 수 있는 소스의 길이. 작은 엔진에서도 한 번에 자리를 다 채우지 않는다. */
   public static int room(int used, int more) { return Math.min(read(more), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
+
+  /** AI 가 이름을 짚어 달라고 한 소스 · 검색에 한 번에 보낼 길이. 자리가 넓은 엔진일수록 길고, 비운 뒤에도 같은 식으로 다시 센다. */
+  public static int asked(int used, int more) { return Math.min(Math.max(read(more), more / ASK_SHARE), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
 
   /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
   public static String tidy(AiNote note) {
