@@ -1550,6 +1550,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (AiChat.Message m : k.before()) if (m.role().equals("assistant")) answered = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
     int idle = 0;
     int pushed = 0;
+    // 마지막으로 원인을 적은 답. 되짚은 뒤 원인을 다시 적지 않고 끝내면 이것으로 답한다.
+    Reply caused = null;
     int start = used(k);
     noted(note);
     for (int round = 0; ; round++) {
@@ -1561,6 +1563,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       List<String> names = new ArrayList<>(Plan.needs(r.text()));
       List<String> searches = new ArrayList<>(Plan.searches(r.text(), !noTools));
       boolean asks = !names.isEmpty() || !searches.isEmpty();
+      if (r.text().contains(AiDig.CAUSE_HEAD)) caused = r;
       String wonder = asks ? "" : AiDig.question(r.text());
       if (!wonder.isEmpty() && !answered) {
         // 소스로 정할 수 없는 것은 사용자에게 한 번 묻고 멈춘다. 찾은 것은 답에 남겨 다음 질문이 이어 받는다.
@@ -1625,6 +1628,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       if (!asks) {
         // 이어 가라고 해도 원인을 적지 못했으면 찾은 것만 보이고 끝낸다. 원인 없이 코드를 쓰게 하지 않는다.
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && caused != null) return caused;
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.found()).cut();
         if (checked) return r;
         checked = true;

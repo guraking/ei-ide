@@ -75,7 +75,8 @@ public final class AiDig {
         case "finish" -> {
           List<String> places = new ArrayList<>();
           if (c.args().get("places") instanceof List<?> l) for (Object p : l) if (p instanceof String s && !s.isBlank()) places.add(one(s));
-          end = CAUSE_HEAD + " " + arg(c, "cause").strip() + "\n고칠 곳: " + String.join(", ", places) + "\n";
+          // 읽기 쉽게 원인은 문장마다, 고칠 곳은 하나마다 한 줄로 적는다.
+          end = CAUSE_HEAD + "\n- " + String.join("\n- ", sentences(arg(c, "cause"))) + "\n\n고칠 곳:\n- " + String.join("\n- ", places) + "\n";
         }
         default -> {
           // 정해 주지 않은 도구는 엔진이 내지 않는다.
@@ -83,6 +84,13 @@ public final class AiDig {
       }
     }
     return b.append(end).toString();
+  }
+
+  /** 글을 문장으로 나눈다. 한글로 끝난 마침표 뒤에서만 나눠 a.b 같은 이름은 그대로 둔다. */
+  static List<String> sentences(String text) {
+    List<String> out = new ArrayList<>();
+    for (String one : text.strip().split("\\s*\\R\\s*|(?<=[가-힣]\\.)\\s+")) if (!one.isBlank()) out.add(one.strip().replaceFirst("^[-•]\\s+", ""));
+    return out;
   }
 
   private static String arg(AiChat.Call c, String name) { return c.args().get(name) instanceof String s ? s : ""; }
@@ -180,7 +188,7 @@ public final class AiDig {
 
   /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
   public static String tidy(AiNote note) {
-    return "자리가 차서 지금까지 읽은 소스를 모두 지운다. 다음에는 [질문] 과 아래 메모만 보고 이어 간다. 메모를 고쳐 처음부터 다시 쓴다.\n" +
+    return "자리가 차서 지금까지 읽은 소스를 모두 지운다. 다음에는 [질문] 과 아래 메모만 보고 이어 간다. 메모를 고쳐 처음부터 끝까지 다시 쓴다. 바뀐 것만 적으면 적지 않은 사실은 사라진다.\n" +
            "- 「## 확인한 사실」: 답에 쓸 사실만. 파일 이름 · 줄 번호 · 메서드나 쿼리 id 와 함께 적고, 조건식 · 칼럼은 소스에 적힌 그대로 옮긴다. 틀린 메모는 지운다.\n" +
            "- 「## 상관없는 것」: 읽어 보니 상관없던 파일과 까닭을 한 줄씩.\n" +
            "- 「## 다음에 볼 곳」: 원인을 확정하려면 무엇을 더 봐야 하는지.\n" +

@@ -18,7 +18,8 @@ public final class AiNote {
   private static final double SAME = 0.8;
   /** 파일 하나를 이만큼 보냈으면 읽은 줄은 다시 보내지 않는다. */
   private static final int AGAIN = 2;
-  /** 메모를 적지 않은 답에서 남기는 글(글자). */
+  /** 고쳐 쓴 메모가 앞의 메모를 이 수로 나눈 것보다 짧으면 전체를 다시 쓴 것이 아니라 바뀐 것만 적은 것이다. */
+  private static final int SHRUNK = 2;
   private static final Pattern HEAD = Pattern.compile("(?m)^── (.+?) ──\\n(?:\\(전체 (\\d+)줄 가운데 (\\d+)~(\\d+)줄)?");
   private static final Pattern NOTE = Pattern.compile("(?m)^[\\s>*#-]*메모[*\\s]*[::][*\\s]*(\\S.*)$");
   private static final Pattern CAUSE = Pattern.compile("(?ms)^[\\s>*#-]*원인[*\\s]*[::].*");
@@ -64,7 +65,7 @@ public final class AiNote {
   /** AI 의 답에서 메모와 원인을 옮겨 적는다. 「메모:」 가 없는 말(하려는 일)은 사실이 아니므로 적지 않는다. */
   public void said(String reply) {
     String text = THINK.matcher(reply).replaceAll("");
-    for (Matcher m = NOTE.matcher(text); m.find(); ) facts.add(m.group(1).replace("**", "").strip());
+    for (Matcher m = NOTE.matcher(text); m.find(); ) facts.add(m.group(1).replace("**", "").strip().replaceFirst("^[-•]\\s+", ""));
     Matcher c = CAUSE.matcher(text);
     if (c.find()) cause = c.group().strip();
   }
@@ -73,6 +74,11 @@ public final class AiNote {
   public void rewrite(String text) {
     String made = ASKING.matcher(FENCE.matcher(THINK.matcher(text).replaceAll("")).replaceAll("")).replaceAll("").strip();
     if (made.isEmpty()) return;
+    // 바뀐 것만 적은 글로 메모 전체를 바꾸면 앞서 확인한 사실이 사라진다. 그때는 적어 둔 것 뒤에 덧붙인다.
+    if (made.length() * SHRUNK < body.length()) {
+      body = body + "\n\n## 덧붙인 메모\n" + made;
+      return;
+    }
     body = made;
     facts.clear();
   }

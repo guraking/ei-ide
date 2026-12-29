@@ -47,6 +47,12 @@ public final class AiWorkCheck {
   public static void main(String[] args) throws Exception {
     eq(AiPick.plain("<!-- <div class=\"node-info\"> 문서분류 <strong class=\"info\" v-if=\"selectedNod"), "문서분류", "주석으로 막아 둔 태그는 설명에서 뺀다");
     eq(AiPick.plain("<!-- 양산 외주 PPAP 승인서 - 산출물 그리드 -->"), "양산 외주 PPAP 승인서 - 산출물 그리드", "주석 기호는 뺀다");
+    AiNote memo = new AiNote("질문");
+    memo.said("메모: - A.java 10, 조건이 반대");
+    eq(memo.found().contains("- A.java 10, 조건이 반대") && !memo.found().contains("- - "), true, "메모 줄의 앞머리 표시는 한 번만");
+    memo.rewrite("## 확인한 사실\n- A.java 10 조건이 반대\n- B.xml selectList 는 WH_CD 를 안 본다\n- C.vue 120 은 값을 그대로 넘긴다\n## 상관없는 것\n- D.java");
+    memo.rewrite("메모 갱신:\n- 다음에 볼 곳: E.java");
+    eq(memo.found().contains("B.xml selectList") && memo.found().contains("E.java"), true, "바뀐 것만 적은 메모는 덧붙인다");
     root = Files.createTempDirectory("ai-work");
     vueMapper();
     reactJpa();

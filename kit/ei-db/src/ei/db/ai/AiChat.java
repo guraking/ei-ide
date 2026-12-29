@@ -49,6 +49,9 @@ public final class AiChat {
   /** 답을 이 도구들의 호출로만 받는다. json 은 OpenAI 방식 tools 배열, said 는 받은 호출들을 답 글로 바꾼다. */
   public record Tools(String json, Function<List<Call>, String> said) {}
 
+  /** 한 답에서 받는 도구 호출 수. 이보다 많이 늘어놓으면 거기서 그만 받고 앞의 것만 쓴다(같은 검색을 경로만 바꿔 수백 줄 쏟는 모델이 있다). */
+  static final int CALLS = 16;
+
   /** 엔진이 요청을 받지 않았을 때 오류 글의 앞머리. */
   public static final String REFUSED = "엔진이 오류로 답했습니다(";
 
@@ -181,7 +184,7 @@ public final class AiChat {
       }
     });
     StringBuilder answer = new StringBuilder();
-    Map<Integer, String[]> calling = new TreeMap<>();
+    TreeMap<Integer, String[]> calling = new TreeMap<>();
     boolean full = false;
     boolean ended = false;
     try {
@@ -211,6 +214,12 @@ public final class AiChat {
             full |= full(line);
             ended |= line.contains("\"finish_reason\":\"");
             if (tools != null) calls(line, calling);
+            if (calling.size() > CALLS) {
+              // 마지막 것은 아직 다 오지 않았다.
+              calling.remove(calling.lastKey());
+              ended = true;
+              break;
+            }
             p = piece(line);
           }
           catch (IllegalArgumentException | IllegalStateException e) {
