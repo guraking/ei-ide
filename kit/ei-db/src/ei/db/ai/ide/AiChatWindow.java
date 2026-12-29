@@ -1803,7 +1803,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
         Map<String, List<Path>> unread = (k.planning() || k.change()) && !k.quiet() ? called(k, r.text()) : Map.of();
         List<String> all = new ArrayList<>(names);
         for (List<Path> in : unread.values()) for (Path p : in) all.add(AiSourceService.get(project).source().relative(p));
-        SourceShare.Shared gap = all.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, all, unread.keySet(), near, k.already(), left, k.scope()));
+        SourceShare.Shared fresh = all.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, all, unread.keySet(), near, k.already(), left, k.scope()));
+        // 일부만 받은 파일의 다른 줄을 「필요:」 로 달라고 한 답은 그 줄을 보내고 이어 쓰게 한다.
+        List<String> wants = Plan.needs(r.text());
+        SourceShare.Shared gap = (fresh == null || fresh.sent().isEmpty()) && !wants.isEmpty()
+                                 ? whileNotStopped(() -> SourceShare.share(project, wants, List.of(), Map.of(), near, Set.of(), k.already(), k.db(), left, k.scope())) : fresh;
         if (gap == null || gap.sent().isEmpty()) return r;
         List<String> read = new ArrayList<>();
         for (String name : unread.keySet()) if (gap.text().contains(name)) read.add(name);
