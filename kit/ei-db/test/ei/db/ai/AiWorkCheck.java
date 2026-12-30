@@ -131,6 +131,10 @@ public final class AiWorkCheck {
 
   /** 찾는 동안 고쳐 쓰는 메모. */
   private static void note() {
+    eq(AiLinks.brief("<li>app/src/main/A.java</li><a href=\"moa:app/src/main/A.java\"><code>app/src/main/A.java</code></a> x/y/B.vue z/w/B.vue src/C.js 1/2/3"), "<li>A.java</li><a href=\"moa:app/src/main/A.java\"><code>A.java</code></a> x/…/B.vue z/…/B.vue src/C.js 1/2/3", "긴 경로는 이름만, 같은 이름은 앞 폴더를 남긴다");
+    eq(AiLines.folds(List.of(new int[] {10, 12}, new int[] {40, 41}), 60, 3, 4).stream().map(java.util.Arrays::toString).toList(), List.of("[1, 7]", "[15, 37]", "[44, 60]"), "안 바뀐 줄 접기");
+    eq(AiLines.folds(List.of(new int[] {2, 3}), 8, 3, 4).size(), 0, "짧은 코드는 접지 않는다");
+    eq(AiLines.folds(List.of(), 80, 3, 4).size(), 0, "바뀐 줄을 모르면 접지 않는다");
     AiNote asked = new AiNote("주문 삭제하면\nORA-01427");
     asked.rewrite("## 확인한 사실\n- A.java 10: 초기값이 빈 목록");
     asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");

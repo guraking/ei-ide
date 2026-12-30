@@ -19,6 +19,22 @@ public final class AiLines {
     @Override public String toString() { return lines == null ? name : name + ":" + lines; }
   }
 
+  /**
+   * 바뀐 줄들(changed, 0부터 · to 는 안 들어감) 사이에서 접어 둘 안 바뀐 줄 범위(0부터 · to 는 안 들어감).
+   * 바뀐 줄 앞뒤 keep 줄과 맨 첫 줄은 남기고, least 줄보다 짧은 곳은 접지 않는다.
+   */
+  public static List<int[]> folds(List<int[]> changed, int lines, int keep, int least) {
+    List<int[]> out = new java.util.ArrayList<>();
+    if (changed.isEmpty()) return out;
+    int from = 1;
+    for (int k = 0; k <= changed.size(); k++) {
+      int to = k < changed.size() ? changed.get(k)[0] - keep : lines;
+      if (to - from >= least) out.add(new int[] {from, to});
+      if (k < changed.size()) from = Math.max(from, changed.get(k)[1] + keep);
+    }
+    return out;
+  }
+
   /** 함수들을 감싼 것(화면의 useOrder)이 이보다 길면(글자) 안의 함수들을 적는다. */
   private static final int WRAPPER = 6_000;
   /** 「120~260」 · 「L120-L260」 · 「120줄~260줄」 · 「120」. */

@@ -3,6 +3,9 @@ package ei.db.ai;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -60,6 +63,17 @@ public final class AiLinks {
     }
     bare(html.substring(last), href, b);
     return b.toString();
+  }
+
+  /** 폴더가 둘 넘게 붙은 경로. 링크 주소 안의 것은 앞 글자로 걸러진다. */
+  private static final Pattern LONG_PATH = Pattern.compile("(?<![\\w/.\"=:$@-])([\\w$@.가-힣-]+)/(?:[\\w$@.가-힣-]+/)+([\\w$@가-힣-]+(?:\\.[\\w-]+)+)(?![\\w/])");
+
+  /** 화면에 보일 글(HTML)의 긴 경로를 파일 이름으로 줄인다. 같은 이름이 다른 경로로 또 나오면 맨 앞 폴더를 남긴다(a/…/X.java). */
+  public static String brief(String html) {
+    Map<String, Set<String>> paths = new HashMap<>();
+    for (Matcher m = LONG_PATH.matcher(html); m.find(); ) paths.computeIfAbsent(m.group(2), x -> new HashSet<>()).add(m.group());
+    if (paths.isEmpty()) return html;
+    return LONG_PATH.matcher(html).replaceAll(m -> Matcher.quoteReplacement(paths.get(m.group(2)).size() > 1 ? m.group(1) + "/…/" + m.group(2) : m.group(2)));
   }
 
   private static void bare(String text, Function<String, String> href, StringBuilder b) {

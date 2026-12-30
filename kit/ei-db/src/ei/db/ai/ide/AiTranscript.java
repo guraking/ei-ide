@@ -41,6 +41,8 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.DbSettings;
 import ei.db.EiDbBundle;
+import ei.db.ai.AiLines;
+import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
@@ -635,7 +637,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       show(b);
     }
 
-    private void link() { pane.show(turn.linker == null ? html : turn.linker.apply(html)); }
+    // 긴 경로는 줄 끝에서 잘려 파일 이름이 안 보인다. 링크를 단 뒤에 이름만 남긴다.
+    private void link() { pane.show(AiLinks.brief(turn.linker == null ? html : turn.linker.apply(html))); }
 
     @Override public JComponent component() { return pane; }
     @Override public boolean accepts(AiMarkdown.Block b) { return !b.code(); }
@@ -748,7 +751,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         Dimension content = editor.getContentComponent().getPreferredSize();
         Insets in = getInsets();
         boolean wide = getWidth() > 0 && content.width > getWidth() - in.left - in.right;
-        return new Dimension(content.width, editor.getLineHeight() * Math.max(1, editor.getDocument().getLineCount()) + in.top + in.bottom
+        return new Dimension(content.width, editor.getLineHeight() * Math.max(1, editor.offsetToVisualPosition(editor.getDocument().getTextLength()).line + 1) + in.top + in.bottom
                                             + (wide ? bar.getPreferredSize().height : 0));
       }
     };
@@ -834,6 +837,31 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       for (int k = c.fromB(); k < Math.min(c.toB(), editor.getDocument().getLineCount()); k++) editor.getMarkupModel().addLineHighlighter(DiffColors.DIFF_INSERTED, k, HighlighterLayer.CARET_ROW - 1);
     }
     return was.isBlank() || all.isEmpty() ? lang : EiDbBundle.message("ai.code.changed", lang, plus, minus);
+  }
+
+  /** 바뀐 줄 앞뒤로 남길 줄 수, 이보다 짧은 안 바뀐 곳은 접지 않는다. */
+  private static final int FOLD_KEEP = 3;
+  private static final int FOLD_LEAST = 6;
+
+  /** 대화의 코드 카드에서 안 바뀐 줄을 접어 바뀐 줄이 바로 보이게 한다. 접힌 곳을 누르면 펴진다. 「복사」 · 「교체」 는 전체 코드 그대로다. */
+  private static void fold(EditorEx editor, String was, JComponent card) {
+    if (was.isBlank() || editor.getFoldingModel().getAllFoldRegions().length > 0) return;
+    Document doc = editor.getDocument();
+    List<int[]> changed = new ArrayList<>();
+    for (Hunks.Change c : PlanRun.changes(stripped(was), stripped(doc.getText()))) changed.add(new int[] {c.fromB(), Math.max(c.toB(), c.fromB() + 1)});
+    List<int[]> folds = AiLines.folds(changed, doc.getLineCount(), FOLD_KEEP, FOLD_LEAST);
+    if (folds.isEmpty()) return;
+    editor.getFoldingModel().runBatchFoldingOperation(() -> {
+      for (int[] f : folds) {
+        var region = editor.getFoldingModel().addFoldRegion(doc.getLineStartOffset(f[0]), doc.getLineEndOffset(f[1] - 1), EiDbBundle.message("ai.code.same", f[1] - f[0]));
+        if (region != null) region.setExpanded(false);
+      }
+    });
+    // 접고 펴면 카드 높이가 달라진다.
+    editor.getFoldingModel().addListener(new com.intellij.openapi.editor.ex.FoldingListener() {
+      @Override public void onFoldProcessingEnd() { card.revalidate(); }
+    }, ((com.intellij.openapi.editor.impl.EditorImpl)editor).getDisposable());
+    card.revalidate();
   }
 
   private static String stripped(String text) {
@@ -942,6 +970,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       editor.getMarkupModel().removeAllHighlighters();
       boolean fresh = s != null && s.created != null;
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
+      if (s != null) fold(editor, s.was, panel);
       links.setVisible(true);
       links.revalidate();
       links.repaint();
