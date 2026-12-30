@@ -45,8 +45,8 @@ public final class AiLinesCheck {
     AiCuts.note("규칙 3개", "a.xml 의\n  2곳");
     eq(AiCuts.drain(), List.of("[규칙 3개] a.xml 의 2곳"), "기록 한 줄");
     eq(AiCuts.drain(), List.of(), "꺼낸 기록은 비운다");
-    eq(AiLinks.listed(List.of("검색 「a|b」", "back/src/npp/NppPartMapper.xml", "back/src/npp/NppPartMapper.xml (23~102줄)", "back/src/A.java", "front/src/A.java", "검색 「a|b」", "검색 「c」")),
-       "NppPartMapper.xml (2번)\nback/…/A.java\nfront/…/A.java\n\n검색 「a|b」 (2번)\n검색 「c」", "보낸 목록: 같은 파일은 한 줄에 횟수, 이름만, 검색은 따로");
+    eq(AiLinks.listed(List.of("검색 「a|b」", "back/src/order/OrderPartMapper.xml", "back/src/order/OrderPartMapper.xml (23~102줄)", "back/src/A.java", "front/src/A.java", "검색 「a|b」", "검색 「c」")),
+       "OrderPartMapper.xml (2번)\nback/…/A.java\nfront/…/A.java\n\n검색 「a|b」 (2번)\n검색 「c」", "보낸 목록: 같은 파일은 한 줄에 횟수, 이름만, 검색은 따로");
     String whole = "a\n  void run() {\n\tint x = 1;\n    return;\n  }\nz\n";
     eq(AiLines.at(whole, "void run() {\n  int x = 1;\n  return;\n}"), 1, "조각이 원본에서 시작하는 줄: 들여쓰기는 보지 않는다");
     eq(AiLines.at("x\ny\nx\ny\n", "x\ny"), -1, "여러 곳이면 모른다");
