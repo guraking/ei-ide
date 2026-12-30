@@ -86,8 +86,8 @@ public final class AiEngine {
   private static final String COPY_TYPE = "ngram-mod";
   /** 엔진이 COPY_TYPE 을 몰라 켜지지 않았다. IDE 를 다시 켤 때까지 빼고 켠다. */
   private static boolean copyRefused;
-  /** 한 번에 미리 짐작하는 토큰 수. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
-  private static final int DRAFT_MAX = 15;
+  /** 보조 모델이 한 번에 미리 짐작하는 토큰 수. 더 길게 짐작하면 뒤쪽이 거의 버려져 느려진다. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
+  private static final int DRAFT_MAX = 7;
   /** 같이 켜지 못한 보조 모델과 까닭. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
   private static Map.Entry<Path, String> draftFailed;
   private static volatile Drafted drafted;
