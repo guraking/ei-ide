@@ -94,7 +94,10 @@ public final class SourceShare {
       int left = Math.min(SEARCH, room - b.length());
       if (lines) {
         String where = left < LEAST ? "" : source.lines(word, left, scope);
-        if (where.isEmpty()) notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "그 글자가 든 파일이 없다."));
+        if (where.isEmpty()) {
+          String other = left < LEAST ? "" : source.elsewhere(word, scope);
+          notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : other.isEmpty() ? "그 글자가 든 파일이 없다." : other));
+        }
         else {
           b.append(searched(word)).append(where).append('\n');
           sent.add(new Sent("검색 「" + word + "」", null));

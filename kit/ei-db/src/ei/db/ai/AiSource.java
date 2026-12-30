@@ -956,6 +956,22 @@ public final class AiSource {
   private static final int LINES = 6;
   private static final int LINE = 180;
 
+  private static final int ELSEWHERE = 5;
+
+  /** 범위(「@ 파일」 · under)를 건 검색이 하나도 못 찾았을 때, 범위 밖에서 그 글자가 든 파일들을 알리는 글. 범위가 없었거나 밖에도 없으면 빈 글. */
+  public synchronized String elsewhere(String asked, List<Path> under) {
+    String[] split = SCOPE.split(asked.strip(), 2);
+    if (split.length < 2 && under.isEmpty()) return "";
+    List<Match> found = matches(split[0].strip(), List.of(), Set.of());
+    if (found.isEmpty()) return "";
+    List<String> names = new ArrayList<>();
+    for (Match m : found) {
+      if (names.size() == ELSEWHERE) break;
+      names.add(m.doc().relative());
+    }
+    return "그 범위에는 없지만 범위 밖 " + found.size() + "개 파일에 있다: " + String.join(", ", names) + (found.size() > names.size() ? " …" : "");
+  }
+
   /** asked 가 든 줄들: 파일마다 「줄 번호 [든 메서드 · 쿼리] 글」. limit 글자까지 적고 남은 파일 수를 알린다. 없으면 빈 글. */
   public synchronized String lines(String asked, int limit, List<Path> under) {
     List<Match> found = matches(asked, under, Set.of());
