@@ -1779,6 +1779,10 @@ public final class AnswerWholeCheck {
     String missing = change("  int deleteShop(Long no);\n}", "  }");
     AnswerWhole.Result failed = new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(change("    log.info(\"start\");\n    int cnt = 0;", "")));
     has(AnswerWhole.again(failed, List.of(file("Other.java", "package a;\nclass Other { void a() { log.info(\"start\", 1); } }\n"), impl)), "ShopServiceImpl.java 에서 비슷한 줄이다");
+    String runs = "class T {\n  void a() {\n    run();\n  }\n  void b() {\n    run();\n  }\n}\n";
+    has(AnswerWhole.why("<<<<<<< SEARCH\n  run();\n=======\n  runAll();\n>>>>>>> REPLACE", List.of(file("T.java", runs))), "T.java 의 2곳(3, 6줄)에 맞는다");
+    has(AnswerWhole.why("<<<<<<< SEARCH\n    go();\n=======\n    run();\n  }\n  void b() {\n>>>>>>> REPLACE", List.of(file("T.java", runs))), "T.java 의 3줄에 이미 그대로 있다");
+    if (!AnswerWhole.why("<<<<<<< SEARCH\n    go();\n=======\n    stop();\n>>>>>>> REPLACE", List.of(file("T.java", runs))).isEmpty()) throw new AssertionError("까닭을 모르면 적지 않는다");
     has(AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(missing)), layers), "ShopMapper.java 에서 비슷한 줄이다");
     // 통째로 쓴 쿼리들과 새 조각은 코드 블록이 나뉘어 있어도 함께 견준다. 묶음으로 고친 쿼리도 같다.
     String cols = "```xml\n<sql id=\"shopCols\">SHOP_NO, SHOP_NM</sql>\n```\n";

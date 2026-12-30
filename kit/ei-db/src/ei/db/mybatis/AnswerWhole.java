@@ -1126,6 +1126,7 @@ public final class AnswerWhole {
           b.append(s.name()).append(" 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near).append("---\n");
           break;
         }
+        b.append(why(f, sources));
       }
     }
     List<String> lost = new ArrayList<>(r.lost());
@@ -1135,6 +1136,34 @@ public final class AnswerWhole {
     if (!lost.isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", lost)).append('\n');
     if (!wrong.isEmpty()) b.append("프로젝트의 소스 · DTO 와 맞지 않는다. 이름을 지어내지 말고 받은 소스에 있는 이름으로 고친다. 새로 필요한 것이면 그 파일도 같이 고친다.\n- ").append(String.join("\n- ", wrong)).append('\n');
     return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다. 앞 답에 새 파일이 있었으면 「새 파일: 경로」 와 코드 블록으로 모두 다시 쓴다.\n").append(CHANGE).toString();
+  }
+
+  /** 자리를 찾지 못한 묶음의 까닭: REPLACE 의 줄이 이미 원본에 있거나, SEARCH 가 여러 곳에 맞는다. 알 수 없으면 빈 글. */
+  static String why(String block, List<Source> sources) {
+    Matcher m = PARTS.matcher(block.strip());
+    if (!m.matches()) return "";
+    for (Source s : sources) {
+      List<Integer> search = spots(s.text(), m.group(1));
+      if (search.size() > 1) return "SEARCH 가 " + s.name() + " 의 " + search.size() + "곳(" + search.toString().replaceAll("[\\[\\]]", "") + "줄)에 맞는다. 앞뒤 줄을 더 적어 한 곳만 맞게 한다.\n---\n";
+      List<Integer> done = search.isEmpty() ? spots(s.text(), m.group(2)) : List.of();
+      if (!done.isEmpty()) return "REPLACE 에 적은 줄이 " + s.name() + " 의 " + done.get(0) + "줄에 이미 그대로 있다. 이미 고쳐져 있으면 이 묶음은 다시 쓰지 않는다.\n---\n";
+    }
+    return "";
+  }
+
+  /** part 의 줄들(앞뒤 빈칸은 보지 않음)이 text 에 그대로 이어져 있는 자리의 줄 번호들. part 가 비었으면 없다. */
+  static List<Integer> spots(String text, String part) {
+    List<String> want = new ArrayList<>();
+    for (String l : part.strip().split("\n")) want.add(l.strip());
+    List<Integer> out = new ArrayList<>();
+    if (part.isBlank()) return out;
+    String[] lines = text.split("\n", -1);
+    for (int k = 0; k + want.size() <= lines.length; k++) {
+      boolean same = true;
+      for (int i = 0; i < want.size() && same; i++) same = lines[k + i].strip().equals(want.get(i));
+      if (same) out.add(k + 1);
+    }
+    return out;
   }
 
   /** 있는 코드를 고쳐 달라는 질문 뒤에 붙이는, 답의 모양. */
