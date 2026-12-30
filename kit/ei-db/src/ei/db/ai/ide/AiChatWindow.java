@@ -3067,7 +3067,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!scope.isEmpty()) opened.parts().removeIf(p -> p.rank() != AiParts.Rank.ASKED && !SourceShare.inside(p.path(), scope));
     Attached attached = opened;
     Batch asking = batch;
-    AiPick.Result pick = trace && (asking == null || !asking.reviewed || lastPick.files().isEmpty()) ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
+    // Moa 가 물은 것에 답하는 차례는 앞 차례에서 고른 파일로 이어 간다. 답 글(「추천대로」)로 후보를 다시 고르지 않는다.
+    boolean resumed = trace && answering(past) && !lastPick.files().isEmpty();
+    AiPick.Result pick = resumed ? lastPick : trace && (asking == null || !asking.reviewed || lastPick.files().isEmpty()) ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
     // 나눠 묻는 중에는 되묻지 않고 후보 화면을 모두 보낸다.
     if (pick != null && !pick.screens().isEmpty() && batch != null) pick = new AiPick.Result(pick.screens(), List.of(), pick.open(), pick.photo(), pick.found());
     if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens(), false, null, "");
