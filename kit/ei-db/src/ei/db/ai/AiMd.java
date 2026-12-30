@@ -1,0 +1,587 @@
+package ei.db.ai;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 코드를 쓰기 전에 사용자와 맞추는 정리(md): 「진행」 · 「착수」 를 알아보는 법, 정리의 모양, 파일로 남기고 다시 여는 일.
+ * IntelliJ 클래스를 쓰지 않는다.
+ */
+public final class AiMd {
+  private AiMd() {}
+
+  static final String WANT = "이해한 요청";
+  static final String CAUSE = "원인";
+  static final String FIX = "고칠 곳";
+  static final String MAKE = "만들 곳";
+  static final String LIKE = "따라 할 것";
+  static final String LEAVE = "손대지 않는 곳";
+  static final String SETTLED = "정해진 것";
+  static final String ASK = "확인이 필요한 것";
+  /** 있는 것을 고칠 때와 새로 만들 때의 제목들. 차례대로 보인다. */
+  private static final List<String> FIXING = List.of(WANT, CAUSE, FIX, LEAVE, ASK);
+  private static final List<String> MAKING = List.of(WANT, MAKE, LIKE, LEAVE, ASK);
+  private static final List<String> ALL = List.of(WANT, CAUSE, FIX, MAKE, LIKE, LEAVE, SETTLED, ASK);
+  private static final String NONE = "없음";
+
+  /** 질문 앞에 늘 붙는 지시문. */
+  public static final String SYSTEM = """
+      너는 사용자의 프로젝트 소스를 읽고 고치거나 새로 만드는 개발자다. 답은 한국어로 쓴다.
+      1. 요청의 뜻부터 파악한다. 사용자가 지금 무엇을 겪고 있고, 끝나면 무엇이 달라져 있기를 바라는지 먼저 정한다.
+      2. 고치거나 만드는 요청이면 소스를 찾아 읽은 뒤 바로 코드를 쓰지 말고 짧은 정리(md)를 먼저 쓴다. 첫 줄은 「# 」 로 시작하는 짧은 제목이고, 그 아래 제목은 다섯이다.
+         있는 것을 고칠 때: ## 이해한 요청(다 되면 요청한 사람이 무엇을 보게 되는지 한 줄 포함), ## 원인, ## 고칠 곳(파일과 메서드마다 무엇을 어떻게), ## 손대지 않는 곳(같은 모양이거나 이어져 있는데 안 고치는 곳과 까닭), ## 확인이 필요한 것
+         새로 만들 때: ## 이해한 요청(다 되면 화면에서 무엇을 할 수 있는지 한 줄 포함), ## 만들 곳(새 파일과 바꿀 파일마다 무엇을), ## 따라 할 것(프로젝트 안의 비슷한 화면 · 코드), ## 손대지 않는 곳(까닭 포함), ## 확인이 필요한 것
+         「확인이 필요한 것」 에는 소스로 알 수 없어 요청한 사람이 정해야 하는 것만 적는다. 처음 쓰는 정리에는 적어도 하나를 묻는다: 정할 것이 없어 보이면 다 되었을 때 무엇이 보이면 되는지 이해한 뜻이 맞는지를 묻는다. 설계하는 사람이 읽고 바로 고를 수 있게 칼럼 · 메서드 이름 대신 화면과 동작으로 묻고, 번호마다 질문 한 줄, 그 아래 줄에 「추천: 」 과 까닭을 적는다.
+         여기까지 쓰고 멈춘다. 요청한 사람이 답하거나 바로잡으면 그대로 반영해 정리를 처음부터 끝까지 다시 쓴다. 받은 답은 「## 정해진 것」 에 질문마다 한 줄씩 남겨 다시 묻지 않는다. 답이 애매하거나 물은 것의 일부에만 답했으면 그 질문을 지우지 말고, 아직 모르는 것만 더 좁혀서 다시 묻는다. 그 답 때문에 새로 정할 것이 생기면 그것도 묻는다. 이렇게 묻는 것을 줄여 가며 결론이 날 때까지 되풀이하고, 더 정할 것이 없으면 「없음」 이라고 쓴다. 코드는 진행하라는 말을 받은 뒤에만 쓴다.
+         설명 · 검토 · 조회처럼 고치라는 말이 없는 질문이면 정리 없이 묻는 것에 바로 답한다.
+      3. 도구로 소스를 직접 찾아 읽고 나서 답한다. 읽지 않은 것은 짐작해서 쓰지 않는다.
+      4. 증상을 가리지 말고 원인을 고친다. 고친 뒤 요청한 증상이 정말 없어지는지, 전에 맞던 동작이 틀려지지 않는지 소스로 확인한다.
+      5. 요청한 것만 고친다.
+      """;
+
+  /** 정리 없이 코드나 말만 온 답에 다시 묻는 글. */
+  public static final String AGAIN = "아직 진행하라고 하지 않았다. 코드는 쓰지 않는다. 읽은 소스로 정리(md)를 처음부터 끝까지 쓴다: 첫 줄은 「# 제목」, 그 아래 「## 이해한 요청」 부터 「## 확인이 필요한 것」 까지 다섯 제목.";
+
+  /** 진행하라는 말을 받았을 때, 사용자가 쓴 말 뒤에 붙이는 글. */
+  public static String go(String md) {
+    return "\n\n[진행] 사용자가 진행하라고 했다. 아래 정리대로 코드를 쓴다. 정리에 적힌 곳은 빠짐없이 고치고, 정리에 없는 곳은 고치지 않는다. 답을 받지 못한 확인 사항은 추천대로 한다. "
+           + "고칠 줄을 글자 그대로 적을 수 있게, 앞에서 읽지 않았거나 지워진 파일은 다시 읽는다. 파일 이름은 경로까지 적는다.\n\n" + md.strip() + "\n";
+  }
+
+  // ── 「진행」 · 「착수」 ──
+
+  /** GO: 코드를 쓴다, HOLD: 기다리라는 말뿐이다, UNSURE: 진행하라는 말인지 알 수 없다, NONE: 진행과 상관없는 말이다. */
+  public enum Go { GO, HOLD, UNSURE, NONE }
+
+  private static final String WORD = "(?<![가-힣A-Za-z0-9])(?:진행|착수)(?:을|를)?";
+  /** 진행하지 말라는 말. */
+  private static final Pattern NEVER = Pattern.compile(WORD + "(?:은|는)?\\s*(?:하)?지?(?:는|도)?\\s*(?:마(?![가-힣]*무리)|말)");
+  private static final Pattern YES = Pattern.compile(WORD + "\\s*(?:좀\\s*|바로\\s*)?"
+    + "(?:해\\s*(?:줘요?|주라|주세요|주십시오|줄래|봐|보자|라|요)?|하자|하죠|하시죠|하세요|하십시오|합시다|하도록\\s*(?:해|하자|하세요)\\S*|하면\\s*(?:돼|된다|됩니다)\\S*|시켜\\s*(?:줘|주세요)?|부탁\\S*|바랍니다|고고|ㄱ+|요)?"
+    + "(?=\\s*(?:[.,!~\\n)」”\"]|ㅋ|ㅎ|\\^|$|감사|고마|부탁))");
+  /** 같은 문장에 있으면 진행하라는 말인지 믿을 수 없는 말. */
+  private static final Pattern DOUBT = Pattern.compile("(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|이따|기다려)|전에|아니라|말고\\s*(?:그냥)?\\s*$|(?<![가-힣])안\\s");
+  private static final Pattern WAIT = Pattern.compile("(?:수정|시작|작업|코드|고치|만들|쓰|개발|적용|손대)\\S*?\\s*(?:하)?지(?:는|도)?\\s*(?:마|말)|(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|기다려|멈춰|그만)");
+  private static final Pattern WONDER = Pattern.compile(WORD + "\\s*(?:할까|해도|할게|할께|해야|할지|가능|할래|하려|합니다|하나|전|은|는|\\?|해\\s*\\?|해\\s*줘\\s*\\?|$)");
+  /** 진행 · 멈춤에 딸린 말들. 이것을 다 빼고 남는 것이 없으면 다른 이야기가 없는 글이다. */
+  private static final Pattern FILLER = Pattern.compile("진행|착수|수정|시작|작업|코드|개발|쓰지|고치지|만들지|하지|말아줘|말아|말고|마세요|마라|아직은|아직|잠깐만|잠깐|잠시만|잠시|보류|나중에|이따가|이따|기다려|멈춰|그만|할까요|할까|할게요|할게|할께|해도|될까요|될까|되나요|돼요|돼|되|전에|하나만|더|추천대로|이대로|그대로|정리대로|계획대로|바로|이제|그럼|그러면|그래|그냥|우선|일단|다시|좋아요|좋아|좋습니다|네|넵|예|응|어|오케이|부탁|감사합니다|감사|고마워|합시다|합니다|하자|하죠|하세요|시켜|도록|줄래|해줘|해주세요|주세요|주라|주십시오|바랍니다|고고|줘|봐|해|하|좀|은|는|을|를|요|라|마|말|지|(?i:ok)|[^가-힣a-zA-Z0-9]");
+  /** 이보다 긴 글의 끝에 「진행」 한 낱말만 있으면 제목이나 상태 이름일 수 있다. */
+  private static final int LONG = 200;
+
+  /** 정리를 두고 하는 말이 코드를 쓰라는 말인가. done 이면 그 정리로 이미 코드를 썼다: 그때는 「진행」 만 적은 글이라야 다시 쓴다. 애매하면 GO 가 아니다. */
+  public static Go go(String text, boolean done) {
+    String t = text.strip();
+    if (NEVER.matcher(t).find()) return Go.HOLD;
+    List<String> lines = new ArrayList<>();
+    for (String l : t.split("\\R")) if (!l.isBlank()) lines.add(l.strip());
+    if (lines.isEmpty()) return Go.NONE;
+    String last = lines.get(lines.size() - 1);
+    Matcher m = YES.matcher(last);
+    String said = m.find() ? sentence(last, m.start()) : "";
+    if (said.isEmpty() && lines.size() > 1 && YES.matcher(lines.get(0)).matches()) said = lines.get(0);
+    if (!said.isEmpty()) {
+      boolean bare = said.matches(".*(?:진행|착수)[\\s.!~]*") && !alone(said);
+      if (last.contains("?") || DOUBT.matcher(said).find() || bare && t.length() > LONG) return Go.UNSURE;
+      return done && !alone(t) ? Go.NONE : Go.GO;
+    }
+    if (WONDER.matcher(last).find()) return Go.UNSURE;
+    return WAIT.matcher(t).find() && alone(t) ? Go.HOLD : Go.NONE;
+  }
+
+  /** 진행 · 멈춤 말고 다른 이야기가 없는 글인가. */
+  public static boolean alone(String text) { return FILLER.matcher(text).replaceAll("").isEmpty(); }
+
+  private static String sentence(String line, int at) {
+    int from = 0;
+    for (Matcher m = Pattern.compile("[.!?。]\\s+").matcher(line); m.find() && m.end() <= at; ) from = m.end();
+    return line.substring(from);
+  }
+
+  // ── 모양 ──
+
+  private static final Pattern HEAD = Pattern.compile("^\\s*(?:#{1,6}\\s*\\**|\\*\\*)\\s*(?:\\d+[.)]\\s*)?「?(" + String.join("|", ALL) + ")」?\\s*(?:\\([^)]*\\))?\\s*\\**\\s*[:：]?\\s*\\**\\s*(.*)$");
+  private static final Pattern OTHER = Pattern.compile("^##?\\s+(.+?)\\s*#*$");
+  private static final Pattern NUMBERED = Pattern.compile("(?:^|(?<=\\s))\\d{1,2}[).]\\s+");
+  private static final Pattern ITEM = Pattern.compile("^(\\s*)(?:(\\d{1,2})[.)]|[-*•])\\s+(.*)$");
+  private static final Pattern MORE = Pattern.compile("(?i)^(?:[-*•]\\s*)?\\**\\s*(추천(?:안)?|까닭|이유|근거)\\s*\\**\\s*[:：]\\s*\\**\\s*(.*)$");
+  private static final Pattern ADVICE = Pattern.compile("(?s)^(.*?)[\\s(]*추천(?:안)?\\s*[:：]\\s*(.+?)\\s*$");
+  private static final Pattern WHY = Pattern.compile("(?s)(.{1,40}?)\\s+[—–-]\\s+(.{12,})");
+  /** 항목 하나의 한 줄에 두는 문장 수. 넘치면 아래 줄로 내린다. */
+  private static final int SENTENCES = 2;
+  /** 정리에 남겨 두는 코드 줄 수. 넘으면 뺀다. */
+  private static final int CODE_LINES = 3;
+  private static final int TITLE = 40;
+  static final String MISSING = "(AI 가 적지 않았습니다)";
+
+  /** 답이 정리인가: 아는 제목이 셋 이상이다. */
+  public static boolean is(String text) {
+    Set<String> has = new LinkedHashSet<>();
+    for (String l : text.split("\\R")) {
+      Matcher m = HEAD.matcher(l);
+      if (m.matches()) has.add(m.group(1));
+    }
+    return has.size() >= 3;
+  }
+
+  /** 정리를 늘 같은 모양으로: 제목 차례, 항목마다 한 줄, 묻는 것은 맨 끝에 번호를 붙여. */
+  public static String shaped(String text) {
+    String title = "";
+    Map<String, List<String>> parts = new LinkedHashMap<>();
+    List<String> now = new ArrayList<>();
+    List<String> before = now;
+    boolean fence = false;
+    for (String l : text.strip().split("\\R", -1)) {
+      if (l.strip().startsWith("```")) fence = !fence;
+      Matcher m = HEAD.matcher(l);
+      Matcher o = OTHER.matcher(l);
+      if (!fence && m.matches()) {
+        now = parts.computeIfAbsent(m.group(1), k -> new ArrayList<>());
+        if (!m.group(2).isBlank()) now.add(m.group(2));
+      }
+      else if (!fence && title.isEmpty() && parts.isEmpty() && l.startsWith("# ")) title = l.substring(2).strip();
+      else if (!fence && o.matches() && !parts.isEmpty()) now = parts.computeIfAbsent(o.group(1), k -> new ArrayList<>());
+      else now.add(l);
+    }
+    if (parts.containsKey(SETTLED) && NOTHING.matcher(plain(String.join(" ", parts.get(SETTLED)))).matches()) parts.remove(SETTLED);
+    boolean making = parts.containsKey(MAKE) || parts.containsKey(LIKE);
+    List<String> order = new ArrayList<>(making ? MAKING : FIXING);
+    for (String k : ALL) if (parts.containsKey(k) && !order.contains(k)) order.add(k);
+    order.sort(Comparator.comparingInt(ALL::indexOf));
+    for (String k : parts.keySet()) if (!order.contains(k)) order.add(order.size() - 1, k);
+    if (title.isEmpty()) title = titled(parts.getOrDefault(WANT, List.of()));
+    StringBuilder b = new StringBuilder("# ").append(title).append('\n');
+    // 제목 앞에 적은 말은 버리지 않고 맨 앞에 둔다.
+    String intro = String.join("\n", before).strip();
+    if (!intro.isEmpty()) b.append('\n').append(intro).append('\n');
+    for (String k : order) {
+      List<String> lines = parts.getOrDefault(k, List.of());
+      boolean empty = String.join("", lines).isBlank();
+      b.append("\n## ").append(k).append("\n\n");
+      if (empty) b.append("- ").append(k.equals(ASK) ? NONE : MISSING).append('\n');
+      else b.append(k.equals(ASK) ? asked(lines) : listed(lines)).append('\n');
+    }
+    return b.toString();
+  }
+
+  private static String titled(List<String> want) {
+    for (String l : want) {
+      String s = plain(l);
+      if (s.isEmpty()) continue;
+      s = sentences(s).get(0).replaceFirst("[.。]+$", "");
+      return s.length() <= TITLE ? s : s.substring(0, TITLE).strip() + "…";
+    }
+    return "정리";
+  }
+
+  private static String plain(String line) { return line.strip().replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", "").replaceAll("\\*\\*|`", "").strip(); }
+
+  /** 항목마다 한 줄. 몰아 적은 번호와 긴 문장은 나눈다. 표 · 코드 · 작은 제목은 그대로 둔다. */
+  private static String listed(List<String> lines) {
+    List<String> out = new ArrayList<>();
+    boolean fence = false;
+    for (String l : lines) {
+      if (l.strip().startsWith("```")) {
+        fence = !fence;
+        out.add(l);
+        continue;
+      }
+      if (fence || l.strip().startsWith("|") || l.strip().startsWith("#")) {
+        out.add(fence ? l : l.strip());
+        continue;
+      }
+      if (l.isBlank()) continue;
+      Matcher m = ITEM.matcher(l);
+      boolean item = m.matches();
+      String pad = item ? m.group(1).replace("\t", "  ") : l.startsWith("  ") ? "  " : "";
+      String said = item ? m.group(3) : l.strip();
+      String mark = item && m.group(2) != null ? m.group(2) + ". " : "- ";
+      List<String> many = crammed((item && m.group(2) != null ? m.group(2) + ". " : "") + said);
+      if (many.size() > 1) for (int k = 0; k < many.size(); k++) add(out, pad, k + 1 + ". ", many.get(k));
+      else add(out, pad, mark, said);
+    }
+    return spaced(out);
+  }
+
+  private static void add(List<String> out, String pad, String mark, String said) {
+    List<String> all = sentences(said);
+    if (all.isEmpty()) return;
+    int first = Math.min(SENTENCES, all.size());
+    out.add(pad + mark + String.join(" ", all.subList(0, first)));
+    for (int k = first; k < all.size(); k += SENTENCES) out.add(pad + " ".repeat(mark.length()) + "- " + String.join(" ", all.subList(k, Math.min(all.size(), k + SENTENCES))));
+  }
+
+  /** 작은 제목 · 표 · 코드와 목록 사이에 빈 줄을 둔다. */
+  private static String spaced(List<String> lines) {
+    StringBuilder b = new StringBuilder();
+    boolean fence = false;
+    String was = "";
+    for (String l : lines) {
+      boolean mark = l.strip().startsWith("```");
+      String kind = fence || mark ? "code" : l.startsWith("|") ? "table" : l.startsWith("#") ? "head" : "list";
+      if (!was.isEmpty() && (!kind.equals(was) || kind.equals("head"))) b.append('\n');
+      b.append(l).append('\n');
+      was = kind;
+      if (mark) fence = !fence;
+    }
+    return b.toString().stripTrailing();
+  }
+
+  /** 「1) … 2) …」 로 한 줄에 몰아 적은 것들. 하나뿐이면 그대로. */
+  private static List<String> crammed(String said) {
+    List<String> out = new ArrayList<>();
+    for (String p : NUMBERED.split(said)) if (!p.isBlank()) out.add(p.strip());
+    return out.size() > 1 && NUMBERED.matcher(said).results().count() > 1 && said.matches("\\s*\\d{1,2}[).].*") ? out : List.of(said);
+  }
+
+  private static final Pattern NOTHING = Pattern.compile("(?:더\\s*)?(?:(?:정할|확인할|물을|남은)\\s*(?:것|질문)(?:이|은)?\\s*)?(?:없음|없다|없습니다|해당\\s*없음)[.。]?");
+
+  /** 묻는 것들: 번호마다 질문 한 줄, 추천과 까닭은 그 아래 줄, 질문 사이는 빈 줄. */
+  private static String asked(List<String> lines) {
+    List<List<String>> all = questions(lines);
+    if (all.isEmpty()) return "- " + NONE;
+    StringBuilder b = new StringBuilder();
+    for (int k = 0; k < all.size(); k++) {
+      b.append(k == 0 ? "" : "\n\n").append(k + 1).append(". ").append(all.get(k).get(0));
+      for (String more : all.get(k).subList(1, all.get(k).size())) b.append("\n   - ").append(more);
+    }
+    return b.toString();
+  }
+
+  /** 질문마다 {질문, 딸린 줄…}. 묻는 것이 없다고 했으면 빈 목록. */
+  private static List<List<String>> questions(List<String> lines) {
+    boolean numbers = false;
+    int least = Integer.MAX_VALUE;
+    for (String l : lines) {
+      Matcher m = ITEM.matcher(l);
+      if (!m.matches()) continue;
+      numbers |= m.group(2) != null;
+      least = Math.min(least, m.group(1).length());
+    }
+    List<List<String>> out = new ArrayList<>();
+    for (String l : lines) {
+      if (l.isBlank()) continue;
+      Matcher m = ITEM.matcher(l);
+      boolean item = m.matches();
+      String said = item ? m.group(3).strip() : l.strip();
+      if (out.isEmpty() && NOTHING.matcher(plain(said)).matches()) return List.of();
+      Matcher more = MORE.matcher(said);
+      if (more.matches() && !out.isEmpty()) {
+        out.get(out.size() - 1).addAll(reasoned(more.group(1).startsWith("추천") ? "추천" : "까닭", more.group(2).strip()));
+        continue;
+      }
+      boolean head = item && (numbers ? m.group(2) != null && m.group(1).length() <= least + 1 : m.group(1).length() <= least);
+      if (!head && !out.isEmpty()) {
+        out.get(out.size() - 1).add(said);
+        continue;
+      }
+      for (String one : crammed((item && m.group(2) != null ? m.group(2) + ". " : "") + said)) {
+        List<String> q = new ArrayList<>();
+        String text = one.replaceFirst("^\\d{1,2}[).]\\s+", "");
+        Matcher a = ADVICE.matcher(text);
+        if (a.matches() && !a.group(1).isBlank()) {
+          boolean wrapped = text.substring(a.end(1), a.start(2)).contains("(") && a.group(2).endsWith(")");
+          q.add(a.group(1).strip().replaceFirst("\\*+$", ""));
+          q.addAll(reasoned("추천", (wrapped ? a.group(2).substring(0, a.group(2).length() - 1) : a.group(2)).replaceFirst("^\\*+\\s*", "").strip()));
+        }
+        else q.add(text);
+        out.add(q);
+      }
+    }
+    return out;
+  }
+
+  /** 「추천 — 까닭」 을 한 줄에 몰아 적었으면 까닭을 아래 줄로 내린다. */
+  private static List<String> reasoned(String head, String said) {
+    Matcher why = WHY.matcher(said);
+    return head.equals("추천") && why.matches() ? List.of("추천: " + why.group(1).strip(), "까닭: " + why.group(2).strip()) : List.of(head + ": " + said);
+  }
+
+  /** 글을 문장으로 나눈다. 한글로 끝난 마침표 뒤에서만 나눠 a.b 같은 이름은 그대로 두고, 따옴표 안에서는 나누지 않는다. */
+  public static List<String> sentences(String text) {
+    List<String> out = new ArrayList<>();
+    for (String line : text.strip().split("\\s*\\R\\s*")) {
+      String open = "";
+      for (String one : line.split("(?<=[가-힣]\\.)\\s+")) {
+        open = open.isEmpty() ? one : open + " " + one;
+        if (quoted(open)) continue;
+        if (!open.isBlank()) out.add(open.strip());
+        open = "";
+      }
+      if (!open.isBlank()) out.add(open.strip());
+    }
+    return out;
+  }
+
+  /** text 가 따옴표를 열고 닫지 않은 채 끝나는가. */
+  private static boolean quoted(String text) {
+    int plain = 0;
+    int corner = 0;
+    int curly = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '"') plain++;
+      else if (c == '「') corner++;
+      else if (c == '」') corner--;
+      else if (c == '“') curly++;
+      else if (c == '”') curly--;
+    }
+    return plain % 2 == 1 || corner > 0 || curly > 0;
+  }
+
+  /** 정리의 제목. */
+  public static String title(String md) {
+    for (String l : md.split("\\R")) if (l.startsWith("# ")) return l.substring(2).strip();
+    return titled(section(md, WANT));
+  }
+
+  private static List<String> section(String md, String head) {
+    List<String> out = new ArrayList<>();
+    boolean in = false;
+    for (String l : md.split("\\R")) {
+      Matcher m = HEAD.matcher(l);
+      if (m.matches()) in = m.group(1).equals(head);
+      else if (in && OTHER.matcher(l).matches()) in = false;
+      else if (in) out.add(l);
+    }
+    return out;
+  }
+
+  /**
+   * 정리의 끝에 늘 정할 것이 남게 한다. was 는 앞의 정리(처음이면 null): 거기서 정해진 것을 새 정리가 빠뜨렸으면 되살린다.
+   * 처음 쓴 정리가 아무것도 묻지 않았으면 이해한 뜻이 맞는지 묻는다.
+   */
+  public static String asking(String md, String was) {
+    String out = md;
+    if (was != null) {
+      List<String> kept = settled(was);
+      List<String> now = settled(md);
+      kept.removeAll(now);
+      // 고쳐 쓴 답은 새 정리의 것이 맞다. 통째로 빠졌을 때만 되살린다.
+      if (now.isEmpty() && !kept.isEmpty()) {
+        AiCuts.note("정해진 것", "새 정리에 빠져 앞의 것을 되살림: " + String.join(" / ", kept));
+        out = md.replace("\n## " + ASK + "\n", "\n## " + SETTLED + "\n\n" + String.join("\n", kept) + "\n\n## " + ASK + "\n");
+      }
+      return out;
+    }
+    if (questions(md) > 0) return out;
+    String want = titled(section(md, WANT));
+    AiCuts.note("묻는 것", "처음 정리에 묻는 것이 없어 이해한 뜻을 확인하는 질문을 더함");
+    int at = out.indexOf("\n## " + ASK + "\n");
+    return out.substring(0, at) + "\n## " + ASK + "\n\n1. 「" + want + MINE + "\n   - 추천: 맞으면 「진행」, 다르면 바라는 모습을 한 줄로 적어 주세요.\n";
+  }
+
+  /** Moa 가 더한 질문의 끝. 다른 이야기를 이어 가면 맞다는 뜻이라 답이 없어도 다시 묻지 않는다. */
+  private static final String MINE = "」 로 이해했습니다. 맞나요?";
+
+  /** 물은 것을 모두 추천대로 하라는 답. */
+  private static final Pattern ALL_ADVICE = Pattern.compile("(?:모두|전부|다|나머지\\S*)\\s*추천|추천\\s*(?:대로|안대로)\\s*(?:모두|전부|다)(?![가-힣])");
+
+  /**
+   * 앞의 정리 was 에서 물은 것 가운데 정해지지도 않았는데 새 정리 now 에서 사라진 것이 있으면, 앞에서 물은 것 모두. 없으면 빈 목록.
+   * answer 는 사용자의 답: 모두 받아들인다는 말이면 묶어서 한 줄로 적을 수 있어 세지 않는다.
+   */
+  public static List<String> gone(String was, String now, String answer) {
+    if (alone(answer) || ALL_ADVICE.matcher(answer).find()) return List.of();
+    List<List<String>> before = questions(section(was, ASK));
+    before.removeIf(q -> q.get(0).endsWith(MINE));
+    int told = Math.max(0, items(settled(now)) - items(settled(was)));
+    if (before.size() - told <= questions(now)) return List.of();
+    List<String> out = new ArrayList<>();
+    for (List<String> q : before) out.add(q.get(0));
+    return out;
+  }
+
+  /** 들여 쓰지 않은 항목의 수. */
+  private static int items(List<String> lines) {
+    int out = 0;
+    for (String l : lines) if (!l.startsWith(" ")) out++;
+    return out;
+  }
+
+  private static List<String> settled(String md) {
+    List<String> out = new ArrayList<>();
+    for (String l : section(md, SETTLED)) if (!l.isBlank()) out.add(l);
+    return out;
+  }
+
+  /** 새로 쓴 정리가 앞의 정리를 고친 것인가(다른 일의 정리면 false). */
+  public static boolean same(String was, String now) {
+    if (title(was).equals(title(now))) return true;
+    Set<String> files = files(was);
+    if (files.isEmpty()) return true;
+    files.retainAll(files(now));
+    return !files.isEmpty();
+  }
+
+  /** 물을 것이 몇 개인가. */
+  public static int questions(String md) { return questions(section(md, ASK)).size(); }
+
+  /** 설계자에게 그대로 보낼 수 있는, 물을 것만 적은 글. 없으면 빈 글. */
+  public static String copy(String md) {
+    List<List<String>> all = questions(section(md, ASK));
+    if (all.isEmpty()) return "";
+    StringBuilder b = new StringBuilder("[").append(title(md).replace("`", "")).append("] 확인 부탁드립니다.\n");
+    for (int k = 0; k < all.size(); k++) {
+      b.append('\n').append(k + 1).append(". ").append(all.get(k).get(0).replaceAll("\\*\\*|`", "")).append('\n');
+      for (String more : all.get(k).subList(1, all.get(k).size())) b.append("   ").append(more.replaceAll("\\*\\*|`", "")).append('\n');
+    }
+    return b.toString();
+  }
+
+  private static final Pattern FILE = Pattern.compile("[\\w$-]+\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
+
+  /** 고치거나 만들겠다고 적은 파일들의 이름. */
+  public static Set<String> files(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String head : List.of(FIX, MAKE)) {
+      for (String l : section(md, head)) {
+        Matcher m = FILE.matcher(l);
+        // 한 항목의 뒤에 적은 파일은 거기서 부르는 것일 수 있어 맨 앞의 것만 센다.
+        if (ITEM.matcher(l).matches() && m.find()) out.add(m.group());
+      }
+    }
+    return out;
+  }
+
+  private static final Pattern REMOVE = Pattern.compile("삭제|제거|지우|지운|없애|없앤|빼|뺀|걷어");
+
+  /** 고칠 곳에 지우는 일이 있는가. */
+  public static boolean removes(String md) { return REMOVE.matcher(String.join("\n", section(md, FIX))).find(); }
+
+  // ── 코드 빼기 ──
+
+  /** 코드를 뺀 답. lines 는 뺀 줄 수. */
+  public record Bare(String text, int lines) {}
+
+  private static final Pattern BLOCK = Pattern.compile("(?ms)^[ \\t]*<{5,} ?SEARCH.*?(?:^[ \\t]*>{5,} ?REPLACE[^\\n]*$\\n?|\\z)");
+
+  /** 고친 코드를 적은 답인가. */
+  public static boolean coded(String text) { return BLOCK.matcher(text).find() || text.contains("새 파일:") && text.contains("```"); }
+
+  /** 정리에서 고친 코드(묶음과 긴 코드 블록)를 뺀다. */
+  public static Bare bare(String text) {
+    int all = 0;
+    Matcher m = BLOCK.matcher(text);
+    while (m.find()) all += (int)m.group().lines().count();
+    String rest = BLOCK.matcher(text).replaceAll("");
+    StringBuilder out = new StringBuilder();
+    List<String> code = null;
+    for (String l : rest.split("\\R", -1)) {
+      boolean mark = l.strip().startsWith("```");
+      if (code == null && !mark) {
+        out.append(l).append('\n');
+        continue;
+      }
+      if (code == null) {
+        code = new ArrayList<>(List.of(l));
+        continue;
+      }
+      code.add(l);
+      if (!mark) continue;
+      int n = code.size() - 2;
+      boolean empty = String.join("", code.subList(1, code.size() - 1)).isBlank();
+      if (n > CODE_LINES) all += n;
+      else if (!empty) out.append(String.join("\n", code)).append('\n');
+      code = null;
+    }
+    // 닫지 않은 코드 블록.
+    if (code != null) all += code.size() - 1;
+    return new Bare(all == 0 ? text : out.toString().replaceAll("\\n{3,}", "\n\n").strip(), all);
+  }
+
+  // ── 파일 ──
+
+  /** 저장한 정리 하나. */
+  public record Saved(Path file, String title, long modified) {}
+
+  private static final String REQUEST = "\n\n---\n\n## 요청 원문\n\n";
+  private static final Pattern BAD = Pattern.compile("[\\\\/:*?\"<>|`\\p{Cntrl}]+");
+  private static final int NAME = 60;
+  /** 같은 날 같은 제목으로 만드는 파일 수의 끝. */
+  private static final int SAME = 1_000;
+  /** 이보다 큰 md 는 정리가 아니다. */
+  private static final long BIG = 512 * 1024;
+
+  /** 파일에 적는 글. 요청 원문은 정리 뒤에 붙인다. */
+  public static String file(String md, String request) { return md.strip() + REQUEST + "```text\n" + request.strip().replace("```", "'''") + "\n```\n"; }
+
+  /** 파일 글에서 정리만. */
+  public static String body(String file) {
+    String t = file.replace("\uFEFF", "").replace("\r\n", "\n");
+    int at = t.lastIndexOf(REQUEST.strip());
+    return (at < 0 ? t : t.substring(0, at)).strip() + "\n";
+  }
+
+  /** 파일 글에 적힌 요청 원문. 없으면 빈 글. */
+  public static String request(String file) {
+    String t = file.replace("\uFEFF", "").replace("\r\n", "\n");
+    int at = t.lastIndexOf(REQUEST.strip());
+    return at < 0 ? "" : t.substring(at + REQUEST.strip().length()).strip().replaceFirst("^```text\\n", "").replaceFirst("\\n?```$", "");
+  }
+
+  static String name(LocalDate day, String title) {
+    String t = BAD.matcher(title).replaceAll(" ").replaceAll("\\s+", " ").strip();
+    if (t.length() > NAME) t = t.substring(0, NAME).strip();
+    t = t.replaceFirst("[.\\s…]+$", "");
+    return day + "-" + (t.isEmpty() ? "정리" : t);
+  }
+
+  /**
+   * dir 에 정리를 적는다. now 는 이 대화가 앞에서 적은 파일(없으면 null), was 는 그때 적은 글이다.
+   * 그 파일이 그대로면 덮어쓰고, 사용자가 고쳤거나 지웠으면 새 파일로 적는다.
+   */
+  public static Path save(Path dir, LocalDate day, String text, Path now, String was) throws IOException {
+    if (now != null && Files.isRegularFile(now) && Files.readString(now, StandardCharsets.UTF_8).equals(was)) {
+      Files.writeString(now, text, StandardCharsets.UTF_8);
+      return now;
+    }
+    Files.createDirectories(dir);
+    String name = name(day, title(text));
+    for (int k = 1; k < SAME; k++) {
+      Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ".md");
+      try {
+        return Files.writeString(file, text, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+      }
+      catch (FileAlreadyExistsException e) {
+        // 다음 번호로 적는다.
+      }
+    }
+    throw new IOException("같은 이름의 파일이 너무 많습니다: " + name);
+  }
+
+  /** dir 에 있는 정리들, 새것부터. 정리가 아닌 md 는 빼고, 읽지 못한 것은 기록에 적는다. */
+  public static List<Saved> list(Path dir) throws IOException {
+    List<Saved> out = new ArrayList<>();
+    if (!Files.isDirectory(dir)) return out;
+    List<String> other = new ArrayList<>();
+    try (DirectoryStream<Path> all = Files.newDirectoryStream(dir, "*.md")) {
+      for (Path p : all) {
+        try {
+          String text = Files.size(p) > BIG ? "" : Files.readString(p, StandardCharsets.UTF_8);
+          if (is(text) || text.contains(REQUEST)) out.add(new Saved(p, title(text), Files.getLastModifiedTime(p).toMillis()));
+          else other.add(p.getFileName().toString());
+        }
+        catch (IOException e) {
+          other.add(p.getFileName() + " (읽지 못함)");
+        }
+      }
+    }
+    AiCuts.left("정리 목록에서 정리가 아닌 md", other);
+    out.sort(Comparator.comparingLong(Saved::modified).reversed());
+    return out;
+  }
+}

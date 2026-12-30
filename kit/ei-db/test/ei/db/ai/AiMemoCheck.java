@@ -1,0 +1,237 @@
+package ei.db.ai;
+
+import com.sun.net.httpserver.HttpServer;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** AiMemo 점검: 엔진인 척하는 서버와 「찾아 읽기 → 정리 → 답 → 진행 → 코드」 를 끝까지 주고받는다. */
+public final class AiMemoCheck {
+  private static final String MD = """
+      # 주문 저장 오류
+
+      ## 이해한 요청
+      - 저장을 두 번 누르면 두 건이 들어간다. 한 건만 들어가야 한다.
+
+      ## 원인
+      - 저장 중인지 보지 않는다.
+
+      ## 고칠 곳
+      - src/OrderService.java save: 저장 중이면 멈춘다.
+      - src/Order.vue save: 저장 버튼을 잠근다.
+
+      ## 손대지 않는 곳
+      - 조회 화면
+
+      ## 확인이 필요한 것
+      1. 저장 중에 버튼을 잠글까요?
+         추천: 잠근다
+      2. 이미 두 번 들어간 주문은 지울까요?
+         추천: 그대로 둔다
+      """;
+  private static final String CODE = "src/OrderService.java\n<<<<<<< SEARCH\nvoid save() {}\n=======\nvoid save() { lock(); }\n>>>>>>> REPLACE\n";
+  private static final String VUE = "src/Order.vue\n<<<<<<< SEARCH\nsave()\n=======\nsave(true)\n>>>>>>> REPLACE\n";
+
+  /** 차례로 돌려줄 답들. 「도구 이름 {인자}」 로 시작하면 도구를 부른다. */
+  private static final Deque<String> SAY = new ArrayDeque<>();
+  private static final List<String> GOT = new ArrayList<>();
+  private static final AtomicBoolean STOP = new AtomicBoolean();
+  private static final List<String> SEEN = new ArrayList<>();
+  private static int port;
+  private static int bad;
+
+  public static void main(String[] args) throws Exception {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/", x -> {
+      byte[] asked = x.getRequestBody().readAllBytes();
+      if (!x.getRequestURI().getPath().endsWith("/chat/completions")) {
+        x.sendResponseHeaders(404, -1);
+        x.close();
+        return;
+      }
+      GOT.add(new String(asked, StandardCharsets.UTF_8));
+      String say = SAY.isEmpty() ? "더 할 말이 없다" : SAY.poll();
+      boolean over = say.equals("OVER");
+      byte[] out = (over ? "{\"error\":{\"type\":\"exceed_context_size_error\",\"message\":\"too long\"}}" : stream(say)).getBytes(StandardCharsets.UTF_8);
+      x.sendResponseHeaders(over ? 400 : 200, out.length);
+      x.getResponseBody().write(out);
+      x.close();
+    });
+    server.start();
+    port = server.getAddress().getPort();
+    try {
+      run();
+    }
+    finally {
+      server.stop(0);
+    }
+    if (bad > 0) throw new AssertionError(bad + "개 실패");
+    System.out.println("AiMemoCheck OK");
+  }
+
+  private static void run() throws Exception {
+    Path root = Files.createTempDirectory("aimemo");
+    Files.createDirectories(root.resolve("src"));
+    Files.writeString(root.resolve("src/OrderService.java"), "class OrderService {\n  void save() {}\n}\n");
+    AiTools tools = new AiTools(Map.of("src/OrderService.java", root.resolve("src/OrderService.java")), Map.of(), null, 0, STOP::get);
+
+    // 찾아 읽고, 정리를 쓰고 멈춘다.
+    String asked = "저장을 두 번 누르면 두 건이 들어가요. 고쳐 주세요.";
+    AiMemo m = memo(tools, asked, "search {\"pattern\":\"save\"}", "read {\"path\":\"src/OrderService.java\"}", MD);
+    AiMemo.Settled s = m.settle(asked, true, null);
+    has(s.md(), "# 주문 저장 오류", "1. 저장 중에 버튼을 잠글까요?\n   - 추천: 잠근다\n\n2. 이미");
+    eq(s.notices(), List.of());
+    eq(m.files().size(), 1);
+    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]"));
+    has(GOT.get(2), "\"role\":\"tool\"", "\"tool_calls\"", "void save() {}");
+    eq(m.msgs().getLast().content(), s.md());
+
+    // 하나만 답하면 다른 하나를 다시 묻게 한다.
+    AiMemo.Paper p = AiMemo.saved(null, s.md(), asked, root.resolve("정리"), LocalDate.of(2026, 12, 31));
+    eq(p.file().getFileName().toString(), "2026-12-31-주문 저장 오류.md");
+    String one = MD.replaceAll("(?s)## 확인이.*", "## 정해진 것\n- 저장 중에 버튼을 잠근다\n\n## 확인이 필요한 것\n- 없음\n");
+    String kept = MD.replaceAll("(?s)## 확인이.*", "## 정해진 것\n- 저장 중에 버튼을 잠근다\n\n## 확인이 필요한 것\n1. 두 번 들어간 주문은 화면에서 어떻게 보이면 되나요?\n");
+    s = memo(tools, "1번은 잠가 주세요", one, kept).settle("1번은 잠가 주세요", true, p);
+    eq(AiMd.questions(s.md()), 1);
+    eq(s.notices(), List.of());
+    has(GOT.getLast(), "앞에서 물은 것이 답도 없이 사라졌다");
+    // 다시 물어도 지우면 알린다.
+    s = memo(tools, "1번은 잠가 주세요", one, one).settle("1번은 잠가 주세요", true, p);
+    has(s.notices().toString(), "앞에서 물은 것 가운데", "이미 두 번 들어간");
+    AiMemo.Paper q = AiMemo.saved(p, s.md(), "1번은 잠가 주세요", root.resolve("정리"), LocalDate.of(2026, 12, 31));
+    eq(q.file(), p.file());
+    has(q.request(), asked, "[답] 1번은 잠가 주세요");
+    eq(AiMemo.opened(q.file()), new AiMemo.Paper(q.md(), q.file(), q.written(), q.request(), false));
+    eq(q.fresh(), q);
+    Files.writeString(q.file(), Files.readString(q.file()).replace("조회 화면", "조회 화면과 엑셀"));
+    has(q.fresh().md(), "조회 화면과 엑셀");
+
+    // 진행 전의 코드는 빼고 정리를 다시 받는다.
+    s = memo(tools, asked, CODE, MD).settle(asked, true, null);
+    has(s.md(), "## 고칠 곳");
+    s = memo(tools, asked, CODE, CODE).settle(asked, true, null);
+    eq(s.md(), null);
+    no(s.said().text(), "SEARCH", "lock()");
+    has(s.notices().toString(), "진행하라고 하지 않아", "말로만 답했습니다");
+    s = memo(tools, asked, MD + "\n" + CODE).settle(asked, true, null);
+    no(s.md(), "SEARCH");
+
+    // 묻는 것이 없는 첫 정리에는 Moa 가 하나를 묻는다.
+    s = memo(tools, asked, MD.replaceAll("(?s)1\\. 저장 중에.*", "없음\n")).settle(asked, true, null);
+    eq(AiMd.questions(s.md()), 1);
+
+    for (String t : List.of("네", "2번은 그대로 둬도 돼", "주석은 고치지 마", "1. 잠가 주세요 2. 그대로", "모두 추천대로")) if (!AiMemo.wants(t, p)) eq("정리를 고쳐 써야 하는 말: " + t, "");
+    for (String t : List.of("왜 두 건이 들어가?", "2번이 무슨 뜻이야", "원인을 설명해줘")) if (AiMemo.wants(t, p)) eq("묻는 말: " + t, "");
+    eq(AiMemo.wants("이 메서드 설명해줘", null), false);
+    eq(AiMemo.wants(asked, null), true);
+    // 설명만 묻는 말은 정리 없이 답한다.
+    s = memo(tools, "이 메서드 설명해줘", "저장하는 메서드입니다.").settle("이 메서드 설명해줘", false, null);
+    eq(s.md(), null);
+    eq(s.said().text(), "저장하는 메서드입니다.");
+    eq(s.notices(), List.of());
+
+    // 코드: 빠진 파일을 한 번 더 받는다.
+    m = memo(tools, "진행", CODE, VUE);
+    AiMemo.Said c = m.code(MD);
+    has(c.text(), "lock()", "save(true)");
+    has(GOT.getLast(), "코드가 답에 없다: Order.vue");
+    eq(m.msgs().getLast().content(), c.text());
+    c = memo(tools, "진행", "네, 고치겠습니다.", CODE + VUE).code(MD);
+    has(c.text(), "lock()", "save(true)");
+    eq(AiMemo.left(MD, c.text()), List.of());
+    c = memo(tools, "진행", "고칠 것이 없습니다.", "정말 없습니다.").code(MD);
+    eq(c.text(), "고칠 것이 없습니다.");
+
+    // 빈 답 · 끊긴 답 · 너무 긴 글은 한 번 다시 한다.
+    eq(memo(tools, "a", "", "b").say().text(), "b");
+    fails(() -> memo(tools, "a", "", "").say(), "빈 답");
+    eq(memo(tools, "a", "CUT ", "b").say(), new AiMemo.Said("b", false));
+    eq(memo(tools, "a", "CUT 반쯤 쓴 답").say().stopped(), true);
+    eq(memo(tools, "a", "OVER", "b").say().text(), "b");
+    fails(() -> memo(tools, "a", "OVER", "OVER").say(), "길이를 넘었습니다");
+
+    // 같은 호출만 되풀이하면 그만 찾게 한다.
+    String same = "read {\"path\":\"src/OrderService.java\"}";
+    eq(memo(tools, "a", same, same, same, same, "b").say().text(), "b");
+    has(GOT.getLast(), "더 찾지 않는다");
+    no(GOT.getLast(), "\"tool_choice\"");
+
+    // 도구가 없으면 받은 글로만 답한다.
+    eq(memo(null, "a", "b").say().text(), "b");
+    no(GOT.getLast(), "\"tools\"");
+
+    // 멈추면 거기까지다.
+    m = memo(tools, "a", "b");
+    STOP.set(true);
+    eq(m.say().stopped(), true);
+    STOP.set(false);
+  }
+
+  private static AiMemo memo(AiTools tools, String question, String... say) {
+    SAY.clear();
+    SAY.addAll(List.of(say));
+    GOT.clear();
+    SEEN.clear();
+    List<AiChat.Message> msgs = new ArrayList<>(List.of(AiChat.Message.system(AiMd.SYSTEM), AiChat.Message.user(question)));
+    return new AiMemo(port, AiChat.OFF, 0, tools, STOP, new AiMemo.View() {
+      @Override public void piece(AiChat.Piece piece) {}
+      @Override public void read(int percent) {}
+      @Override public void timings(Object timings, List<AiChat.Message> sent) {}
+      @Override public void found(List<String> labels) { SEEN.add(labels.toString()); }
+      @Override public void again(String why) {}
+      @Override public void traced(String what, String sent, String received) {
+        if (sent.isBlank() && !received.isBlank()) eq("보낸 글이 기록에 없음: " + received, "");
+      }
+    }, msgs);
+  }
+
+  private static String stream(String say) {
+    boolean cut = say.startsWith("CUT ");
+    String text = cut ? say.substring(4) : say;
+    String delta = text.matches("(?s)[a-z]+ \\{.*")
+                   ? "\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"" + text.substring(0, text.indexOf(' ')) + "\",\"arguments\":" + Json.quote(text.substring(text.indexOf(' ') + 1)) + "}}]"
+                   : "\"content\":" + Json.quote(text);
+    return "data: {\"choices\":[{\"index\":0,\"delta\":{" + delta + "}}]}\n\n"
+           + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" + (cut ? "length" : "stop") + "\"}]}\n\ndata: [DONE]\n\n";
+  }
+
+  private interface Work { void run() throws Exception; }
+
+  private static void fails(Work work, String why) {
+    try {
+      work.run();
+      eq("실패해야 함", why);
+    }
+    catch (Exception e) {
+      has(String.valueOf(e.getMessage()), why);
+    }
+  }
+
+  private static void has(String text, String... parts) {
+    for (String p : parts) if (text == null || !text.contains(p)) fail("없음: " + p + "\n    " + text);
+  }
+
+  private static void no(String text, String... parts) {
+    for (String p : parts) if (text.contains(p)) fail("있으면 안 됨: " + p + "\n    " + text);
+  }
+
+  private static void eq(Object got, Object want) {
+    if (!String.valueOf(got).equals(String.valueOf(want))) fail("받은 것: " + got + "\n    바란 것: " + want);
+  }
+
+  private static void fail(String why) {
+    bad++;
+    StackTraceElement at = null;
+    for (StackTraceElement e : Thread.currentThread().getStackTrace()) if (e.getMethodName().equals("run") && e.getClassName().endsWith("AiMemoCheck")) at = e;
+    System.out.println("실패 " + (at == null ? "" : at.getLineNumber()) + ": " + why);
+  }
+}

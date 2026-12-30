@@ -2,11 +2,11 @@ package ei.db.ai.ide;
 
 import com.intellij.codeInsight.daemon.impl.DaemonCodeAnalyzerEx;
 import com.intellij.icons.AllIcons;
-import com.intellij.lang.annotation.HighlightSeverity;
-import com.intellij.openapi.vcs.changes.ChangeListManager;
 import com.intellij.ide.AppLifecycleListener;
 import com.intellij.ide.DataManager;
+import com.intellij.ide.actions.RevealFileAction;
 import com.intellij.ide.util.PropertiesComponent;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.actionSystem.ActionGroup;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
@@ -31,8 +31,9 @@ import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.ide.CopyPasteManager;
-import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -40,7 +41,6 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
-import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.Messages;
@@ -62,6 +62,7 @@ import com.intellij.psi.PsiManager;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.ui.AnimatedIcon;
 import com.intellij.ui.DocumentAdapter;
+import com.intellij.ui.JBColor;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
@@ -70,6 +71,7 @@ import com.intellij.ui.components.TextComponentEmptyText;
 import com.intellij.ui.components.panels.NonOpaquePanel;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
+import com.intellij.ui.scale.JBUIScale;
 import com.intellij.util.ThrowableRunnable;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.intellij.util.ui.ColorIcon;
@@ -80,8 +82,6 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import com.intellij.util.ui.update.Activatable;
 import com.intellij.util.ui.update.UiNotifyConnector;
-import com.intellij.ui.JBColor;
-import com.intellij.ui.scale.JBUIScale;
 import ei.db.DbConfig;
 import ei.db.DbKind;
 import ei.db.DbSessions;
@@ -89,37 +89,29 @@ import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.AiChat;
-import ei.db.ai.AiColumns;
 import ei.db.ai.AiCuts;
-import ei.db.ai.AiDig;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiGpus;
-import ei.db.ai.AiGaps;
-import ei.db.ai.AiItems;
 import ei.db.ai.AiImages;
-import ei.db.ai.AiLines;
-import ei.db.ai.AiKeep;
+import ei.db.ai.AiItems;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
+import ei.db.ai.AiMd;
+import ei.db.ai.AiMemo;
 import ei.db.ai.AiParts;
-import ei.db.ai.AiPick;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiRetry;
-import ei.db.ai.AiReuse;
 import ei.db.ai.AiRules;
-import ei.db.ai.AiNames;
-import ei.db.ai.AiNote;
 import ei.db.ai.AiSource;
-import ei.db.ai.AiSpots;
 import ei.db.ai.AiSql;
-import ei.db.ai.AiSuspects;
 import ei.db.ai.AiThoughts;
 import ei.db.ai.AiTokens;
-import ei.db.ai.AiWork;
+import ei.db.ai.AiTools;
 import ei.db.ai.app.WrapFlow;
 import ei.db.bench.DbErrors;
 import ei.db.console.ConsoleRun;
 import ei.db.front.AiEdits;
+import ei.db.front.FixRank;
 import ei.db.front.FrontLinks;
 import ei.db.front.Plan;
 import ei.db.front.PullLog;
@@ -130,7 +122,6 @@ import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.AnswerNew;
 import ei.db.mybatis.AnswerNulls;
 import ei.db.mybatis.AnswerWhole;
-import ei.db.mybatis.ChatFlow;
 import ei.db.mybatis.ChatTables;
 import ei.db.mybatis.MapperDoc;
 import ei.db.mybatis.MapperFiles;
@@ -138,19 +129,18 @@ import ei.db.mybatis.MapperPart;
 import ei.db.mybatis.MyBatisRunDialog;
 import ei.db.mybatis.PlanRun;
 import ei.db.mybatis.SourceFinder;
-import ei.db.mybatis.SourceShare;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.concurrency.CancellablePromise;
 
-import javax.swing.*;
-import javax.swing.text.DefaultEditorKit;
 import java.awt.*;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -172,13 +162,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
+import javax.swing.*;
+import javax.swing.text.DefaultEditorKit;
 
 /**
  * 「AI 대화」 도구 창: AI 도우미 폴더의 엔진(llama-server)과 대화한다. 엔진은 도우미 프로그램과 같이 쓴다.
- * 「현재 파일」을 켜면 보고 있는 파일(고른 글이 있으면 그것)과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML,
- * Vue · JS · TS 면 import 한 프로젝트 안 파일을 질문에 붙인다.
- * 「소스 찾기」를 켜면 프로젝트 소스 색인(AiSourceService)에서 질문과 관련 있는 조각을 찾아 같이 보내고, 보낸 파일을 대화에 적는다.
+ * 「메모리식 설계」(AiMemo): AI 가 도구로 소스를 찾아 읽고 정리(md)를 먼저 쓴다. 정할 것을 하나씩 정하고, 「진행」 · 「착수」 라고 한 뒤에만 코드를 쓴다.
+ * 「소스 찾기」를 끄면 도구 없이 보고 있는 파일과, 자바면 import 한 프로젝트 클래스 · 짝 매퍼 XML, Vue · JS · TS 면 import 한 파일만 붙여 묻는다.
  * 규칙 파일(AiRules: 공통 · 이 프로젝트)은 매번 지시문 뒤에 붙인다.
  * 다른 화면(오류 설명 · 충돌 설명 · 매퍼 점검)은 askExternal 로 정해진 글과 질문을 보낸다.
  * 창을 열어도 엔진을 켜지 않는다(보내기 · ▶ 를 눌렀거나, 켜진 채 모델을 바꿨을 때만).
@@ -193,46 +183,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final String[] RULES_EXTENSIONS = {"md", "txt"};
   static final String MODEL_KEY = "ei.db.ai.model";
   private static final String SOURCE_KEY = "ei.db.ai.source";
-  private static final String PLAN_KEY = "ei.db.ai.plan";
   /** 「지금 상태」 로 보내는 에러 · 파일 이름 수. */
   private static final int STATE_ERRORS = 10;
-  private static final int STATE_FILES = 12;
-  /** 계획을 세울 때 이름을 알려 주는 파일 수. */
-  private static final int FAMILY = 30;
-  /** 찾아 보내는 소스 글 길이(글자): 현재 파일 · 고른 글을 같이 보낼 때와 아닐 때. 엔진 글 칸(64k 토큰) 안에 들게. */
-  private static final int SOURCE_LIMIT = 40_000;
-  private static final int SOURCE_LIMIT_WITH_FILE = 20_000;
-  /** 소스 찾기 낱말로 쓰는 붙인 글(오류 · 충돌)의 앞부분 길이(글자). */
-  private static final int SEARCH_HEAD = 6_000;
-  /** 없던 화면 · 기능을 만들어 달라는 말. */
-  private static final String NEW_SCREEN = "(?:새|신규) (?:화면|기능|테이블|메뉴|API)|(?:화면|기능|메뉴|페이지|API|CRUD|게시판)(?:을|를|도)?\\s*(?:하나\\s*)?(?:만들|개발|생성)|CRUD";
-  private static final Pattern NEW_FEATURE = Pattern.compile("새로(?!\\s*고침|\\s*\\S*지\\s*(?:말|않))|신규|" + NEW_SCREEN);
-  private static final String PLAN_AGAIN = "계획에 맞지 않는 곳이 있다.";
   /** 소스 색인을 다시 훑는 간격(바뀐 파일만 다시 읽는다). */
   private static final long SOURCE_REFRESH_MILLIS = 60_000;
   /** 현재 파일이 import 한(같은 패키지에서 쓰는) 파일을 보내는 수. */
   private static final int CLASS_COUNT = 20;
-  /** 자바 · 매퍼를 보며 물어도 화면까지 봐야 하는 말. */
-  private static final Pattern SCREEN = Pattern.compile("(?i)화면|프론트|프런트|vue|react|칼럼|컬럼|필드|항목|추가|그리드|버튼|팝업|흐름|나오|보이|보여");
-  /** 새 기능이 본뜰 것으로 따라가 보는 화면 수. */
-  private static final int SAMPLES = 3;
+  /** 원본과 다른 곳을 다시 물으려면 남아 있어야 하는 자리(글자). */
+  private static final int AGAIN_LEAST = 2_000;
   /** 답에 적힌 이름의 파일이 이보다 많으면 원본으로 보지 않는다. */
   private static final int SAME_NAME = 5;
-  /** 이어지는 파일을 따라가는 물어본 파일 수. */
-  private static final int FLOW_STARTS = 3;
-  /** AI 가 고른 파일에서 따라가는 것의 수와, 거기서 이어지는 파일을 보내는 수. 나머지는 이름만 알려 AI 가 달라고 한다. */
-  private static final int PICK_STARTS = 8;
-  private static final int FLOW_FILES = 12;
-  /** AI 가 고른 파일들을 처음 보낼 때 적어도 쓰는 자리(글자). */
-  private static final int CHOSEN_LEAST = 50_000;
-  /** 거기에 더해, 고른 화면이 쓰는 그리드 · 팝업을 보내는 수. */
-  private static final int SCREEN_PARTS = 6;
   /** 원본과 달라진 답을 다시 고치게 하는 수. */
   private static final int FIXES = 2;
-  /** 관련된 소스를 다 보라고 하면 요청이 이만큼인 것처럼 넉넉히 따라간다. */
-  private static final int WIDE = 4;
-  /** 알림에 이름을 적는 파일 수. */
-  private static final int NOTICE_FILES = 3;
   /** 답의 이름을 프로젝트 전체에서 찾아보는 수. */
   private static final int LINK_LOOKUPS = 40;
   /** 같이 보낼 프런트 파일 확장자. 확장자 없는 import 경로에 이 차례로 붙여 본다. */
@@ -290,8 +252,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final JBLabel draftInfo = new JBLabel(EiDbBundle.message("ai.draft"));
   private final AiChip engineButton = AiChip.button("", AllIcons.Actions.Execute, EiDbBundle.message("ai.engine.on"), this::switchEngine);
   private final AiChip.Send send = new AiChip.Send();
-  private final AiChip planMode = AiChip.toggle(EiDbBundle.message("ai.with.plan"), EiDbBundle.message("ai.with.plan.tip"), PropertiesComponent.getInstance().getBoolean(PLAN_KEY));
-  private final AiChip actMode = AiChip.toggle(EiDbBundle.message("ai.with.act"), EiDbBundle.message("ai.with.act.tip"), !planMode.isSelected());
   /** 상태 한 줄. 비었을 때도 자리를 지켜 질문 상자가 움직이지 않는다. */
   private final JBLabel status = new JBLabel(" ");
   private final AiTranscript transcript;
@@ -309,20 +269,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 답을 받는 중. */
   private boolean busy;
   private final List<AiChat.Message> history = new ArrayList<>();
-  /** history 의 질문 → 소스를 붙여 보낸 그대로의 글. */
-  private final Map<AiChat.Message, String> withSources = Collections.synchronizedMap(new IdentityHashMap<>());
-  /** 지금 묻는 질문을 보낸 그대로의 글. 끝에 붙이는 답하는 방법은 뺀다. */
-  private volatile String asked = "";
+  /** 지시문을 뺀, 엔진과 주고받은 글 모두(질문 · 도구 호출과 결과 · 답). 다음 질문이 그대로 잇는다. 화면 스레드에서만 읽고 쓴다. */
+  private List<AiChat.Message> live = new ArrayList<>();
+  /** 지금 이야기하는 정리. 없으면 null. 화면 스레드에서만 읽고 쓴다. */
+  private AiMemo.Paper paper;
+  /** 이 대화에서 AI 가 읽은 파일들. */
+  private Set<Path> readFiles = Set.of();
+  /** 다음 질문 앞에 붙여 AI 에게 알릴 것(빌드해 본 결과). */
+  private String aside = "";
   /** history 의 앞 memoTo 개를 요약한 글. */
   private String memo = "";
   private int memoTo;
-  /** 앞 답의 쿼리가 쓴 테이블(쿼리가 없었으면 앞 질문에 보낸 것). 「거기에 납기일도」 처럼 테이블을 말하지 않은 다음 질문에 쓴다. 화면 스레드에서만 읽고 쓴다. */
-  private List<String> lastTables = List.of();
   /** 앞 답으로 고쳤지만 아직 파일에 넣지 않은 글들. */
   private volatile List<Draft> drafts = List.of();
   /** 앞 답들이 새로 만든다고 한 파일들. */
   private volatile List<AnswerApply.Made> created = List.of();
-  /** 다음 질문에 붙일 그림. 보낸 뒤 비운다(대화 기록에는 글만 남긴다). */
+  /** 다음 질문에 붙일 그림. 보낸 뒤 비운다. */
   private final List<String> images = new ArrayList<>();
   private final AiPics picsRow = new AiPics(FlowLayout.LEFT);
   private final AtomicBoolean stop = new AtomicBoolean();
@@ -332,62 +294,25 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private volatile List<String> rulesNotices = List.of();
   /** 답을 받는 중인 차례. 화면 스레드에서만 읽고 쓴다. 없으면 null. */
   private AiTranscript.Turn turn;
-  /** 실행할 수 있는 마지막 계획. 없으면 null. 아래 셋은 화면 스레드에서만 읽고 쓴다. */
-  private PlanCard card;
-  private final ChatFlow chatFlow;
-  /** 그 계획이 history 에 있는 자리. */
-  private int cardAt;
-  /** 그 계획대로 고쳐 적용한 파일을 AI 에게 알리는 글. 적용한 것이 없으면 빈 글. */
-  private String cardApplied = "";
-  /** 계획을 실행하기 전에 끝났을 때(엔진을 못 켬) 카드를 돌려놓는 일. */
-  private Runnable afterPlan;
-  /** 답이 끝나면 이어서 바뀔 코드를 만들 카드. */
-  private PlanCard autoRun;
-  /** 계획을 세우며 주고받은 말. 계획을 실행할 때 같이 보낸다. */
-  private final List<String> planTalk = new ArrayList<>();
-  /** 앞 질문에서 고른 파일들과 찾은 차례. 「진행」 처럼 이어서 하는 말에 다시 쓴다. */
-  private volatile AiPick.Result lastPick = AiPick.Result.NONE;
-  /** lastPick 이 AI 가 직접 찾아 읽은 파일들인가. 그러면 이어지는 파일을 더 붙이지 않는다. */
-  private volatile boolean dug;
-  /** 「공통 …」 이라고 한 대화가 끝날 때까지 이 폴더들 안에서만 찾는다. 비었으면 모두. */
-  private volatile List<Path> scope = List.of();
-  /** 어느 화면인지 되물은 질문. 답을 받으면 비운다. */
-  private volatile Choice choice;
 
-  /** 한 건씩 나눠 묻고 있는 요청들과, 마지막으로 나눠 물은 것(「2번 다시」 · 「진행」 에 쓴다). */
-  private volatile Batch batch;
-  private Batch batched;
+  /** AUTO: 질문을 보고 정한다. EXPLAIN: 말로만 답한다. CODE: 정리 없이 바로 코드를 쓴다. */
+  private enum Want { AUTO, EXPLAIN, CODE }
 
-  /** picks: 건마다 고른 파일들, reviewed: 앞에서 검토한 것을 고치는 차례인가, end: 다 묻고 난 대화의 길이. */
-  private static final class Batch {
-    final List<AiItems.Ask> asks;
-    final List<String> pics;
-    final boolean source;
-    final boolean planning;
-    final boolean reviewed;
-    final List<AiPick.Result> picks = new ArrayList<>();
-    int at;
-    /** 첫 건을 묻기 전의 대화 길이. */
-    int from;
-    /** 이번 건을 묻기 전의 대화 길이. 늘지 않았으면 답을 받지 못한 것이다. */
-    int asked;
-    int end = -1;
-
-    Batch(List<AiItems.Ask> asks, List<String> pics, boolean source, boolean planning, boolean reviewed) {
-      this.asks = asks;
-      this.pics = pics;
-      this.source = source;
-      this.planning = planning;
-      this.reviewed = reviewed;
-    }
+  /**
+   * 질문 하나. given: 다른 화면에서 준 글(없으면 null), go: 정리대로 코드를 쓰라는 말인가, pics: 그림,
+   * live · past · old: 앞에서 주고받은 글 · 화면에 보인 앞 대화 · 그보다 앞의 요약, aside: 먼저 알릴 것, paper: 이야기하는 정리(없으면 null).
+   */
+  private record Ask(String shown, String question, String given, Want want, boolean go, List<String> pics, List<AiChat.Message> live, List<AiChat.Message> past, String old, String aside,
+                     AiMemo.Paper paper, Set<Path> read, String effort, DbConfig db, boolean aboutDb, boolean source) {
+    /** 코드를 받는 차례인가. */
+    boolean code() { return go || want == Want.CODE; }
+    /** 정리 파일에 남길 요청 글. */
+    String asked() { return given == null ? question : shown; }
   }
-
-  private record Choice(String question, List<AiPick.File> screens, List<String> pics, boolean planning) {}
 
   private AiChatWindow(Project project) {
     super(new BorderLayout());
     this.project = project;
-    chatFlow = new ChatFlow(project);
     transcript = new AiTranscript(project, this::put, this::runSelects, suggestions());
     Disposer.register(this, transcript);
     add(transcript.component(), BorderLayout.CENTER);
@@ -412,12 +337,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     JBLabel title = new JBLabel(EiDbBundle.message("ai.empty.title"), SwingConstants.CENTER);
     title.setFont(JBFont.h3());
     JPanel row = new NonOpaquePanel(new WrapFlow(FlowLayout.CENTER, JBUI.scale(6), JBUI.scale(6)));
-    row.add(suggestion("ai.ask.explain", AiPrompt.FILE_EXPLAIN_QUESTION));
-    row.add(suggestion("ai.ask.bug", AiPrompt.FILE_BUG_QUESTION));
-    row.add(suggestion("ai.ask.query", AiPrompt.FILE_QUERY_QUESTION));
-    row.add(suggestion("ai.ask.comment", AiPrompt.FILE_COMMENT_QUESTION));
+    row.add(suggestion("ai.ask.explain", AiPrompt.FILE_EXPLAIN_QUESTION, Want.EXPLAIN));
+    row.add(suggestion("ai.ask.bug", AiPrompt.FILE_BUG_QUESTION, Want.EXPLAIN));
+    row.add(suggestion("ai.ask.query", AiPrompt.FILE_QUERY_QUESTION, Want.AUTO));
+    row.add(suggestion("ai.ask.comment", AiPrompt.FILE_COMMENT_QUESTION, Want.CODE));
     row.add(AiChip.outlined(EiDbBundle.message("ai.ask.pull"), () -> {
-      if (!busy) start(EiDbBundle.message("ai.ask.pull"), AiPrompt.PULL_QUESTION, null, false, false);
+      if (!busy) start(EiDbBundle.message("ai.ask.pull"), AiPrompt.PULL_QUESTION, null, Want.EXPLAIN);
     }));
     JPanel p = new NonOpaquePanel(new BorderLayout(0, JBUI.scale(10)));
     p.setBorder(JBUI.Borders.emptyTop(40));
@@ -426,7 +351,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return p;
   }
 
-  private AiChip suggestion(String key, String question) {
+  private AiChip suggestion(String key, String question, Want want) {
     String label = EiDbBundle.message(key);
     return AiChip.outlined(label, () -> {
       if (busy) return;
@@ -435,7 +360,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         return;
       }
       withFile.setSelected(true);
-      start(label, question, null, false, false);
+      start(label, question, null, want);
     });
   }
 
@@ -466,12 +391,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     effortButton.setHorizontalTextPosition(SwingConstants.LEADING);
     dbButton.setHorizontalTextPosition(SwingConstants.LEADING);
     withSource.addActionListener(e -> PropertiesComponent.getInstance().setValue(SOURCE_KEY, withSource.isSelected(), true));
-    ButtonGroup modes = new ButtonGroup();
-    modes.add(planMode);
-    modes.add(actMode);
-    planMode.addActionListener(e -> modeChanged());
-    actMode.addActionListener(e -> modeChanged());
-    modeChanged();
+    input.getEmptyText().setText(EiDbBundle.message("ai.input.hint"));
     // 글이 자주 바뀌는 파일 이름을 뒤에 두어 앞의 버튼 자리가 움직이지 않는다.
     JPanel sends = new AiChip.Row(4);
     sends.add(AiChip.button("", AllIcons.General.Add, EiDbBundle.message("ai.image.tip"), this::pickImage));
@@ -479,8 +399,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     sends.add(dbButton);
     sends.add(withFile);
     AiChip.Row runs = new AiChip.Row(4);
-    runs.add(planMode);
-    runs.add(actMode);
     runs.add(modelButton);
     runs.add(tokens.chip());
     draftInfo.setBorder(JBUI.Borders.emptyRight(4));
@@ -533,12 +451,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return p;
   }
 
-  private void modeChanged() {
-    PropertiesComponent.getInstance().setValue(PLAN_KEY, planMode.isSelected());
-    input.getEmptyText().setText(EiDbBundle.message(planMode.isSelected() ? "ai.input.hint.plan" : "ai.input.hint"));
-    input.repaint();
-  }
-
   private void bind(KeyStroke key, String name, Runnable run) {
     input.getInputMap().put(key, name);
     input.getActionMap().put(name, new AbstractAction() {
@@ -562,24 +474,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
     halt();
     turn = null;
     history.clear();
-    withSources.clear();
+    live = new ArrayList<>();
+    paper = null;
+    readFiles = Set.of();
+    aside = "";
     memo = "";
     memoTo = 0;
-    if (card != null) card.retire();
-    card = null;
-    planTalk.clear();
     tokens.show(AiTokens.NONE);
     sentParts = List.of();
-    lastPick = AiPick.Result.NONE;
-    batch = null;
-    transcript.part("");
-    batched = null;
-    dug = false;
-    scope = List.of();
-    choice = null;
     drafts = List.of();
     created = List.of();
-    lastTables = List.of();
     images.clear();
     updateImageInfo();
     transcript.clear();
@@ -618,7 +522,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     engineButton.setEnabled(!switching && (on || !busy && model != null));
     updateDb();
     send.showStop(busy, EiDbBundle.message(busy ? "ai.stop" : "ai.send"));
-    if (card != null) card.refresh();
     revalidate();
   }
 
@@ -1149,136 +1052,65 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String question = input.getText().strip();
     if (question.isEmpty() || busy) return;
     input.setText("");
-    start(question, question, null, withSource.isSelected(), planMode.isSelected());
+    start(question, question, null, Want.AUTO);
   }
 
   /**
    * 다른 화면에서 정해진 글(context)과 질문을 보낸다. shown 은 대화에 질문으로 보이는 짧은 글.
-   * search 가 false 면 context 에 소스가 다 들어 있어 「소스 찾기」가 켜져 있어도 더 찾지 않는다.
    * 이미 답을 받는 중이면 보내지 않고 알린다. 화면 스레드에서 부른다.
    */
-  void askExternal(String shown, String question, String context, boolean search) {
+  void askExternal(String shown, String question, String context) {
     if (busy) {
       setStatus(EiDbBundle.message("ai.busy"));
       return;
     }
-    start(shown, question, context, search && withSource.isSelected(), false);
+    start(shown, question, context, question.equals(FixRank.FIX_QUESTION) ? Want.AUTO : Want.EXPLAIN);
   }
 
-  /** given 이 null 이면 「현재 파일」 버튼에 따라 편집기 글을 붙이고, 아니면 given 을 붙인다. planning 이면 고쳐 달라는 말에 코드를 쓰지 않고 계획을 세운다. */
-  private void start(String shown, String question, String given, boolean source, boolean planning) {
-    Choice asked = choice;
-    choice = null;
-    List<AiPick.File> screens = asked == null || given != null ? List.of() : AiPick.answered(question, asked.screens);
-    if (!screens.isEmpty()) {
-      List<String> paths = new ArrayList<>();
-      for (AiPick.File f : screens) paths.add(f.relative());
-      if (images.isEmpty()) images.addAll(asked.pics);
-      // 고른 화면을 파일 이름으로 적은 질문이 된다.
-      begin(shown, asked.question + "\n대상 화면: " + String.join(", ", paths), null, source, asked.planning);
-    }
-    else if (given != null || !source || !batched(question, planning)) begin(shown, question, given, source, planning);
-  }
-
-  /** 저마다 다른 잘못을 여러 건 적었으면 한 건씩 묻기 시작한다. 한 번에 물을 질문이면 false. */
-  private boolean batched(String question, boolean planning) {
-    // 질문에 번호로 답한 글을 여러 건의 요청으로 나누지 않는다.
-    if (answering(history)) return false;
-    Batch old = batched != null && batched.end <= history.size() ? batched : null;
-    if (old != null && Plan.goes(question) && old.end == history.size()) {
-      boolean reviewed = true;
-      for (AiItems.Ask a : old.asks) reviewed &= Plan.explains(a.question(), true);
-      if (reviewed && !planning) {
-        List<AiItems.Ask> fixes = new ArrayList<>();
-        for (AiItems.Ask a : old.asks) fixes.add(new AiItems.Ask(a.no(), a.text(), a.text() + "\n" + REVIEWED));
-        batch = new Batch(List.copyOf(fixes), old.pics, old.source, false, true);
-        batch.picks.addAll(old.picks);
-      }
-      else lastPick = joined(old.picks);
-    }
+  /** 정리가 있을 때 「진행」 · 「착수」 라고 하면 코드를 쓴다. 기다리라는 말 · 진행하라는 말인지 알 수 없는 말에는 AI 에게 묻지 않고 답한다. */
+  private void start(String shown, String question, String given, Want want) {
+    boolean talking = want == Want.AUTO && given == null;
+    AiMd.Go go = talking ? AiMd.go(question, paper != null && paper.done()) : AiMd.Go.NONE;
+    String said = !talking || !images.isEmpty() ? "" : held(question, go);
+    if (said.isEmpty()) begin(shown, question, given, want, paper != null && go == AiMd.Go.GO);
     else {
-      List<AiItems.Ask> asks = planning && !Plan.explains(question, false) ? List.of() : AiItems.apart(question);
-      if (!asks.isEmpty()) batch = new Batch(asks, List.copyOf(images), true, planning, false);
-      else if (old != null) {
-        List<AiPick.Result> told = new ArrayList<>();
-        for (int no : AiItems.told(question)) if (no >= 1 && no <= old.picks.size()) told.add(old.picks.get(no - 1));
-        if (!told.isEmpty()) lastPick = joined(told);
-      }
-    }
-    if (batch == null) return false;
-    next();
-    return true;
-  }
-
-  private static final String REVIEWED = "앞에서 검토한 대로 고쳐줘";
-
-  /** 나눠 물을 다음 한 건을 묻는다. 앞 건의 소스는 자리를 비우려고 뺀다. */
-  private void next() {
-    Batch b = batch;
-    AiItems.Ask a = b.asks.get(b.at);
-    b.asked = history.size();
-    if (b.at == 0) b.from = history.size();
-    lastPick = b.reviewed ? b.picks.get(b.at) : AiPick.Result.NONE;
-    withSources.clear();
-    // 답을 기다리며 새로 붙인 사진은 다음 질문의 것이다.
-    List<String> mine = List.copyOf(images);
-    images.clear();
-    images.addAll(b.pics);
-    transcript.part(EiDbBundle.message("ai.batch.part", b.at + 1, b.asks.size()));
-    begin(EiDbBundle.message("ai.batch", b.at + 1, b.asks.size(), a.text()), a.question(), null, b.source, b.planning);
-    if (b.at > 0) images.addAll(mine);
-    updateImageInfo();
-  }
-
-  /** 한 건이 끝났다. 멈췄거나 답을 받지 못했으면 남은 것을 입력 칸에 돌려놓는다. */
-  private void stepped() {
-    Batch b = batch;
-    if (b == null) return;
-    if (history.size() > b.asked) {
-      if (b.reviewed) b.picks.set(b.at, lastPick);
-      else b.picks.add(lastPick);
-      b.at++;
-    }
-    boolean go = history.size() > b.asked && !stop.get();
-    if (go && b.at < b.asks.size()) {
-      next();
-      return;
-    }
-    batch = null;
-    transcript.part("");
-    b.end = history.size();
-    if (b.at == b.asks.size()) batched = b;
-    else if (input.getText().isBlank()) {
-      input.setText(AiItems.joined(b.asks.subList(b.at, b.asks.size())));
-      setStatus(EiDbBundle.message("ai.batch.left", b.asks.size() - b.at));
+      AiCuts.note("진행 여부", go + ": 「" + question + "」 에 AI 를 부르지 않고 Moa 가 답함");
+      AiTranscript.Turn t = transcript.ask(shown, List.of());
+      t.settle(said);
+      t.finish();
+      if (paper != null && go != AiMd.Go.HOLD) t.action(goButton(paper.md()));
+      told(question, said);
     }
   }
 
-  private static AiPick.Result joined(List<AiPick.Result> picks) {
-    Map<Path, AiPick.File> files = new LinkedHashMap<>();
-    List<AiWork.Found> found = List.of();
-    for (AiPick.Result p : picks) {
-      for (AiPick.File f : p.files()) files.putIfAbsent(f.path(), f);
-      found = AiPick.merged(found, p.found());
-    }
-    return new AiPick.Result(List.copyOf(files.values()), List.of(), false, "", found);
+  /** 진행 · 멈춤 말고 다른 이야기가 없는 글에 Moa 가 바로 할 답. AI 에게 물을 말이면 빈 글. */
+  private String held(String question, AiMd.Go go) {
+    if (!AiMd.alone(question)) return "";
+    // 앞에서 한 이야기가 있으면 그것을 진행하라는 말일 수 있다.
+    if (paper == null) return go == AiMd.Go.GO && history.isEmpty() ? EiDbBundle.message("ai.md.none") : "";
+    if (go == AiMd.Go.GO) return "";
+    int left = AiMd.questions(paper.md());
+    return switch (go) {
+      case HOLD -> EiDbBundle.message("ai.md.hold");
+      case UNSURE -> EiDbBundle.message("ai.md.unsure");
+      default -> left == 0 && !paper.done() ? EiDbBundle.message("ai.md.word") : "";
+    };
   }
 
-  private void begin(String shown, String question, String given, boolean source, boolean planning) {
-    // 사용자가 카드에서 고친 계획을 두고 이야기한다.
-    if (card != null && cardAt < history.size()) history.set(cardAt, AiChat.Message.assistant(card.plan.text() + cardApplied));
-    // 고쳐 달라는 말이 없으면 Plan 이어도 글로만 답한다.
-    boolean explain = given == null && Plan.explains(question, !planning || !planTalk.isEmpty());
-    boolean plan = planning && !explain;
-    if (!planning || explain && Plan.onlyLook(question)) {
-      planTalk.clear();
-      if (explain && card != null) card.retire();
+  /** AI 를 거치지 않은 말과 답을 대화에 남긴다. */
+  private void told(String question, String answer) {
+    for (AiChat.Message m : List.of(AiChat.Message.user(question), AiChat.Message.assistant(answer))) {
+      history.add(m);
+      live.add(m);
     }
-    String request = plan ? String.join("\n", planTalk) + (planTalk.isEmpty() ? "" : "\n") + question : "";
+  }
+
+  /** given 이 null 이면 「현재 파일」 버튼에 따라 보고 있는 파일을 알리고, 아니면 given 을 붙인다. go 면 정리대로 코드를 쓴다. */
+  private void begin(String shown, String question, String given, Want want, boolean go) {
     boolean attach = given == null && withFile.isSelected();
-    boolean aboutDb = AiSql.aboutDb(question) || given == null && !lastTables.isEmpty() || attach && sqlOpen();
+    boolean source = withSource.isSelected();
+    boolean aboutDb = AiSql.aboutDb(question) || attach && sqlOpen();
     DbConfig db = aboutDb && dbUndecided() ? askDb(true) : db();
-    List<String> tables = given == null ? lastTables : List.of();
     WriteIntentReadAction.run(this::saveRules);
     List<String> pics = List.copyOf(images);
     images.clear();
@@ -1286,39 +1118,27 @@ public final class AiChatWindow extends JPanel implements Disposable {
     busy = true;
     updateButtons();
     stop.set(false);
-    String effort = effort();
-    // 「전체 소스 보여줘」 처럼 이름이 없으면 앞에서 부른 이름을 따른다. 다른 화면에서 온 질문은 붙인 글만 본다.
-    String naming = given == null ? AiParts.naming(question, history) : "";
-    Set<String> names = AiSource.names(naming);
+    tracedAt = 0;
     AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())), pics);
     turn = mine;
+    Ask a = new Ask(shown, question, given, want, go, pics, List.copyOf(live), List.copyOf(history.subList(memoTo, history.size())), memo, aside, given == null ? paper : null, readFiles, effort(), db, aboutDb, source);
     CancellablePromise<Attached> read = ReadAction.nonBlocking(() -> {
-        Attached a = new Attached(new ArrayList<>(), new StringBuilder(), new StringBuilder(), new ArrayList<>(), currentFile());
+        Attached x = new Attached(new ArrayList<>(), new StringBuilder(), new StringBuilder(), new ArrayList<>(), currentFile());
         try {
-          if (attach) {
-            context(names, a);
-            state(a);
-          }
+          // 도구로 소스를 읽을 수 있으면 보고 있는 파일이 어느 것인지와 고른 부분만 알린다.
+          if (attach) context(!source, AiSource.names(question), x);
+          if (attach) state(x);
         }
         catch (IndexNotReadyException e) {
           // 인덱싱이 막 시작됐으면 그때까지 붙인 것만 보낸다.
           AiCuts.note("건너뜀", "인덱싱 중이라 소스를 일부만 붙임");
         }
-        // 유틸 · 빌더의 메서드를 지어내지 않게, 소스가 라이브러리(jar)에 있어도 실제 메서드를 보낸다.
-        if (given == null) a.real().append(RealMethods.describe(project, attach ? a.current() : null, naming.equals(question) ? question : naming + "\n" + question, a.surelyWhole(), RealMethods.LIMIT));
-        return a;
+        if (!source && given == null) x.real().append(RealMethods.describe(project, attach ? x.current() : null, question, x.surelyWhole(), RealMethods.LIMIT));
+        return x;
       })
       .expireWith(this)
-      .finishOnUiThread(com.intellij.openapi.application.ModalityState.any(), attached -> {
-        String search = given == null ? question : question + "\n" + cut(given, SEARCH_HEAD);
-        // 나눠 묻는 건은 앞 건의 답을 끌고 가지 않는다.
-        int to = batch == null ? history.size() : Math.max(memoTo, Math.min(batch.from, history.size()));
-        List<AiChat.Message> past = List.copyOf(history.subList(memoTo, to));
-        String old = memo;
-        boolean trace = given == null && withSource.isSelected();
-        startEngine(() -> chat(mine, shown, question, given, attached, pics, past, old, effort, source ? search : null, naming, db, aboutDb, tables, plan ? request : null, plan || trace, trace, explain, explain && planning));
-      })
-      .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService());
+      .finishOnUiThread(ModalityState.any(), attached -> startEngine(() -> chat(mine, a, attached, attach)))
+      .submit(AppExecutorUtil.getAppExecutorService());
     reading = read;
     read.onError(e -> {
         onTurn(t -> {
@@ -1329,222 +1149,43 @@ public final class AiChatWindow extends JPanel implements Disposable {
       });
   }
 
-  /**
-   * 백그라운드에서: 엔진에 묻고 (past: 화면 스레드에서 떠 둔 앞 대화, old: 그보다 앞 대화의 요약) 답을 조각마다 붙인다.
-   * request 가 있으면 계획을 세우는 질문이다(지금까지의 요청). share 면 AI 가 달라고 한 소스를 찾아 이어 보내고, trace 면 이어지는 파일을 따라간다.
-   * explain 이면 분석 · 설명만 하는 질문이고, hint 면 답 뒤에 고치는 법을 알린다.
-   * 질문 앞에 붙이는 것: 소스 색인에서 찾은 조각(search 가 있을 때) · 이름을 부른 파일과 현재 파일(attached) · 다른 화면에서 준 글(given) · 실제 테이블(aboutDb 일 때 db 에서).
-   */
-  private void chat(AiTranscript.Turn mine, String shown, String question, String given, Attached opened, List<String> pics,
-                    List<AiChat.Message> past, String old, String effort, String search, String naming, DbConfig db, boolean aboutDb, List<String> tables, String request, boolean share, boolean trace, boolean explain, boolean hint) {
+  /** 백그라운드에서: AI 가 도구로 소스를 찾아 읽게 하고, 정리나 말로 답을 받는다. 진행하라는 말이면 코드를 받는다. */
+  private void chat(AiTranscript.Turn mine, Ask asked, Attached attached, boolean attach) {
     try {
       AiEngine.Running engine = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status")));
+      boolean eyes = readsImages(engine);
+      if (!asked.pics().isEmpty() && !eyes) throw new IOException(EiDbBundle.message("ai.image.none"));
+      Ask a = fresh(asked);
       int port = engine.port();
-      if (!pics.isEmpty() && !readsImages(engine)) {
-        throw new IOException(EiDbBundle.message("ai.image.none"));
-      }
-      List<AiChat.Message> before = remembered(mine, port, past, old);
-      List<String> folded = new ArrayList<>();
-      Gathered gathered = (search != null || trace) && indexed() ? gather(port, effort, question, given, naming, opened, pics, past, trace, explain, request != null, db) : new Gathered(opened, "", false, List.of(), false, null, "");
-      if (!gathered.screens().isEmpty()) {
-        String which = AiPick.which(gathered.screens());
-        ApplicationManager.getApplication().invokeLater(() -> {
-          if (turn != mine) return;
-          mine.settle(which);
-          mine.finish();
-          choice = new Choice(question, gathered.screens(), pics, request != null);
-          history.add(AiChat.Message.user(shown));
-          history.add(AiChat.Message.assistant(which));
-        });
-        return;
-      }
-      Attached attached = gathered.attached();
-      String broken = gathered.notes();
-      boolean picked = gathered.picked();
+      int context = AiEngine.context(port);
+      AiSource src = a.source() && indexed() ? AiSourceService.get(project).source() : null;
+      Map<String, Path> all = src == null ? Map.of() : src.all();
+      AiTools tools = src == null ? null : new AiTools(all, unsaved(), a.db() == null ? null : name -> table(a.db(), name), context, stop::get);
       AiRules.Loaded rules = AiRules.load(AiSourceService.baseDir(project));
-      StringBuilder texts = new StringBuilder();
-      for (AiParts.Part p : attached.parts()) texts.append(p.text());
-      AiParts.Room whole = AiEngine.room(port, rules.text() + texts);
-      boolean dig = gathered.dig();
-      AiParts.Part main = explain && !dig ? main(attached) : null;
-      // 자리가 넉넉하면 모든 파일에, 아니면 물어본 파일에만 줄 번호를 붙인다.
-      List<AiParts.Part> numbered = new ArrayList<>();
-      if (explain && !dig) for (AiParts.Part p : attached.parts()) if (p == main || wholeFile(p)) numbered.add(p);
-      int numbers = 0;
-      for (AiParts.Part p : numbered) numbers += AiParts.numbers(p.text());
-      if (texts.length() + numbers > whole.total() / 2) {
-        numbered = main == null ? List.of() : List.of(main);
-        numbers = main == null ? 0 : AiParts.numbers(main.text());
-      }
-      int room = whole.total() - rules.text().length() - question.length() - numbers - (given == null ? 0 : given.length());
-      for (AiChat.Message m : before) room -= m.content().length();
-      // 사용자가 적은 파일이 아니면 반만 채운다. 나머지는 AI 가 읽어 보고 필요한 곳을 달라고 할 자리다.
-      if (gathered.chosen()) room = Math.min(room, dig ? AiDig.first(whole.total()) : Math.max(whole.total() / 2, CHOSEN_LEAST));
-      room -= attached.real().length() + attached.state().length();
-      ChatTables.Found schema = db == null || !aboutDb ? null : tables(db, question, tables, given, attached);
-      if (schema != null) room -= schema.schema().length();
-      List<String> sent = new ArrayList<>();
-      PullChanges.Shared pulled = given == null ? pulled(question, attached) : new PullChanges.Shared("", List.of());
-      room -= pulled.text().length();
-      Set<String> names = AiSource.names(naming);
-      String found = "";
-      // 고른 파일이 있으면 낱말이 스치기만 한 조각은 보내지 않는다.
-      if (search != null && !picked && !dig && (given != null || attached.parts().stream().noneMatch(p -> p.rank() == AiParts.Rank.ASKED) && scope.isEmpty())) {
-        // 통째로 보낼 파일은 또 찾지 않는다.
-        int limit = Math.min(given != null || !attached.parts().isEmpty() ? SOURCE_LIMIT_WITH_FILE : SOURCE_LIMIT, room);
-        found = sources(search, naming, given != null, limit, AiParts.fit(attached.parts(), names, naming, room - limit).whole(), AiRules.first(rules.text()), sent);
-      }
-      // 찾아 읽을 때 처음에는 위 후보부터 통째로 들어가는 만큼만 보낸다. 나머지는 이름만 메모에 남긴다.
-      List<AiParts.Part> lead = dig ? AiParts.wholeOnly(attached.parts(), room - found.length()) : attached.parts();
-      if (dig) {
-        for (AiParts.Part p : attached.parts()) {
-          if (lead.contains(p) || p.path() == null) continue;
-          String path = AiSourceService.get(project).source().relative(p.path());
-          gathered.note().candidate(path, "고른 파일인데 길어서 아직 보내지 않았다. 먼저 read_file 로 읽는다", Set.of());
-          gathered.note().unread(path, "고른 파일인데 길어서 보내지 못함");
-          AiCuts.note("처음 보내는 길이 " + (room - found.length()) + "자", "고른 파일이 다 들어가지 않아 이름만 알림: " + path + " " + p.text().length() + "자");
-        }
-      }
-      AiParts.Fitted files = AiParts.fit(lead, names, naming, room - found.length());
-      if (!files.cut().isEmpty() || !files.dropped().isEmpty()) AiCuts.note("보내는 길이 " + (room - found.length()) + "자", "일부만 보냄: " + String.join(", ", files.cut()) + " / 보내지 못함: " + String.join(", ", files.dropped()));
-      List<String> title = new ArrayList<>();
-      int pieces = sent.size();
-      if (!attached.real().isEmpty()) sent.add(EiDbBundle.message("ai.sent.real"));
-      sent.addAll(attached.sent());
-      sent.addAll(pulled.sent());
-      folded.addAll(sent);
-      if (schema != null && !schema.names().isEmpty()) {
-        title.add(EiDbBundle.message("ai.sent.tables", schema.names().size()));
-        folded.add(EiDbBundle.message("ai.db.sent", db.name, String.join(", ", schema.names())));
-      }
-      if (!files.cut().isEmpty()) {
-        title.add(EiDbBundle.message("ai.sent.cut", files.cut().size()));
-        folded.add(EiDbBundle.message("ai.files.cut", String.join(", ", files.cut())));
-      }
-      if (!files.dropped().isEmpty()) {
-        title.add(EiDbBundle.message("ai.sent.dropped", files.dropped().size()));
-        folded.add(EiDbBundle.message("ai.files.dropped", String.join(", ", files.dropped())));
-      }
-      String family = request == null ? "" : family(attached.current());
-      // 질문마다 달라지는 것은 뒤에 둔다. 엔진은 앞에서부터 같은 글을 다시 읽지 않는다.
-      String ctx = family + AiParts.numbered(files, numbered) + found + (share ? AiParts.left(files) + broken : "") + attached.state() + pulled.text() + attached.real() + (given == null ? "" : given) + (schema == null || schema.schema().isEmpty() ? "" : "\n" + schema.schema());
-      List<AiSpots.Spot> spots = given == null && !dig && AiSpots.wanted(question) ? spots(files.sent()) : List.of();
-      String lines = main == null ? null : main.path().toString().replace('\\', '/');
-      ctx += AiSpots.text(spots, lines);
-      // 소스를 비운 뒤에도 남는 글.
-      // 찾아 읽을 때 사진은 한 번만 읽는다. 뒤에는 사진에서 읽은 글만 보낸다.
-      String seen = dig && !gathered.photo().isBlank() ? AiDig.photo(gathered.photo()) : "";
-      String lean = broken + attached.state() + pulled.text() + (schema == null || schema.schema().isEmpty() ? "" : "\n" + schema.schema()) + meaning(question) + seen + "\n[질문]\n" + question;
-      AiSource.Absent none = request == null ? new AiSource.Absent(List.of(), false) : AiSourceService.get(project).source().absent(question);
-      List<String> absent = new ArrayList<>(none.words());
-      absent.removeIf(ctx::contains);
-      boolean other = none.all() && absent.size() == none.words().size();
-      List<AiChat.Message> msgs = new ArrayList<>();
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
       rulesNotices = rules.notices();
       // 이름을 적어 주지 않으면 생각을 덜 하는 모델이 있다.
-      String named = runningModel == null ? "" : "\n- 지금 답하는 모델은 " + AiEngine.shortName(runningModel) + " 이다.";
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind) + named, rules.text())));
-      List<String> blocks = AiParts.blocks(files, numbered);
-      AiReuse.Result reuse = dig ? null : AiReuse.of(before, withSources::get, ctx, blocks, whole.total() - rules.text().length() - question.length());
-      if (reuse == null) withSources.clear();
-      else ctx = reuse.text();
-      msgs.addAll(reuse == null ? before : reuse.before());
-      List<String> labels = AiParts.labels(files.sent());
-      List<String> again = new ArrayList<>();
-      List<String> added = new ArrayList<>();
-      for (int k = 0; k < labels.size(); k++) (reuse != null && reuse.places().containsKey(blocks.get(k)) ? again : added).add(labels.get(k));
-      folded.addAll(0, added);
-      if (added.size() + pieces > 0) title.add(0, EiDbBundle.message("ai.sent.files", added.size() + pieces));
-      onTurn(t -> {
-        t.fold(EiDbBundle.message("ai.sent.again", again.size()), again);
-        t.fold(String.join(" · ", title), folded);
-        sentParts = files.sent();
-      });
-      boolean change = request == null && !explain && given == null;
-      // 찾아 읽는 질문의 소스는 다음 질문에 끌고 가지 않는다. 답에 쓴 파일은 dug 가 다시 붙인다.
-      asked = dig ? shown : ctx.isEmpty() ? question : ctx + "\n[질문]\n" + question;
-      String form = (request != null ? Plan.ASK : explain ? AiPrompt.EXPLAIN + (AiItems.of(question).isEmpty() ? "" : AiPrompt.EACH) : change ? AnswerWhole.CHANGE : "") + (share ? "\n" + Plan.NEED_RULE : "");
-      AiNote note = gathered.note();
-      if (dig) for (String path : sentPaths(files)) note.whole(path);
-      msgs.add(AiChat.Message.user(dig ? AiParts.numbered(files, numbered) + found + AiParts.left(files) + lean + note.candidates() + AiDig.FIND : asked + form, seen.isEmpty() ? pics : List.of()));
-      Talk talk = new Talk(port, msgs, effort, db, attached.current(), before, whole, sentPaths(files), request != null, new ArrayList<>(), new AiKeep(msgs.size() - 1), new AiThoughts(whole), near(attached), change, given == null ? scope : List.of(), dig);
-      // 자리가 모자라면 import 한 것부터, 흐름은 뒤의 것부터 뺀다. 물어본 파일은 남긴다.
-      List<AiParts.Part> last = new ArrayList<>(files.sent());
-      Collections.reverse(last);
-      last.sort(Comparator.comparing(AiParts.Part::rank).reversed());
-      for (AiParts.Part p : last) {
-        if (p.rank().compareTo(AiParts.Rank.CURRENT) <= 0 || p.path() == null || !files.whole().contains(p.path())) continue;
-        String block = AiParts.block(p, numbered.contains(p));
-        AiReuse.Place place = reuse == null ? null : reuse.places().get(block);
-        // 앞 대화에 있는 것은 시스템 글 다음부터 센 차례다.
-        talk.keep().add(place == null ? msgs.size() - 1 : place.at() + 1, p.name(), place == null ? block : place.text(), Set.of(SourceFinder.path(project, p.path().toString().replace('\\', '/'))));
+      String system = AiPrompt.withRules(AiMd.SYSTEM + AiPrompt.sqlStyle(a.db() == null ? null : a.db().kind) + "- 지금 답하는 모델은 " + AiEngine.shortName(engine.model()) + " 이다.", rules.text()) + AiRules.editableNote(AiRules.editable(rules.text()));
+      phase = a.code() ? "코드" : a.want() == Want.EXPLAIN ? "설명" : "정리";
+      List<AiChat.Message> msgs = new ArrayList<>();
+      msgs.add(AiChat.Message.system(system));
+      msgs.addAll(a.live());
+      int size = AiMemo.limit(context);
+      msgs.add(AiChat.Message.user(message(a, attached, attach, all, tools != null, size), a.pics()));
+      if (!a.live().isEmpty() && AiTools.forget(msgs, 1, AiTools.tokens(msgs), size) > AiTools.brim(size)) {
+        // 도구 결과를 비워도 넘치면 앞 대화를 줄여 새로 잇는다.
+        AiCuts.note("앞 대화", "비워도 넘쳐서 앞 대화를 요약과 최근 글로 바꿈");
+        AiChat.Message last = msgs.get(msgs.size() - 1);
+        msgs.clear();
+        msgs.add(AiChat.Message.system(system));
+        msgs.addAll(remembered(mine, port, a.past(), a.old()));
+        msgs.add(last);
       }
-      Reply cause = dig ? dig(talk, note, lean) : null;
-      if (cause != null && !cause.stopped()) {
-        onTurn(t -> t.restart(EiDbBundle.message("ai.dig.write")));
-        // 고칠 곳의 소스만 새로 읽고 처음부터 시작한다.
-        talk.already().clear();
-        int most = Math.min(AiDig.PLACES, whole.total() / 2);
-        SourceShare.Shared places = whileNotStopped(() -> SourceShare.places(project, AiDig.places(cause.text()), AiSource.names(cause.text()), talk.near(), talk.already(), most, talk.scope()));
-        read(talk, places);
-        renew(talk, AiDig.write(lean, note, places.text(), change) + AiRules.editableNote(AiRules.editable(rules.text())) + form);
-      }
-      Reply first = cause != null && cause.stopped() ? cause : share ? shared(talk) : reply(talk);
-      if (request != null && !first.stopped()) {
-        plan(mine, talk, first, question, request, absent, other, note);
-        return;
-      }
-      if (change && !first.stopped()) first = items(talk, first, Plan.goes(question) ? listed(past, question) : question, false);
-      if (change && dig && !first.stopped()) first = missed(talk, first, note);
-      if (change && !first.stopped()) first = matched(talk, first, question);
-      if (explain && !first.stopped()) first = items(talk, first, question, true);
-      if (explain && AiSpots.sweep(question) && !first.stopped()) first = rest(talk, first, spots, lines);
-      if (lines != null) first = first.with(AiSpots.placed(first.text(), spots, lines));
-      // 설명만 달라는 질문에도 고칠 묶음을 적는 AI 가 있다.
-      Fixed fixed = change || explain && AiEdits.marked(first.text()) ? whole(talk, first, question, files.sent()) : new Fixed(first);
-      // 끝내 확인하지 못한 것은 AI 가 적지 않아도 답 끝에 그대로 보인다.
-      Reply answer = dig && !fixed.reply().stopped() ? fixed.reply().with(fixed.reply().text().stripTrailing() + note.left(fixed.reply().text(), first.text(), change)) : fixed.reply();
-      if (dig && !answer.stopped()) dug(talk.read(), cause.text() + "\n" + first.text());
-      Links links = links(answer.text(), files.sent(), talk.read(), main);
-      StringBuilder said = new StringBuilder(question);
-      for (AiChat.Message m : before) if (m.role().equals("user")) said.append('\n').append(m.content());
-      String fix = answer.stopped() ? "" : AiRetry.ask(said.toString(), answer.inventedNames(), answer.invented(), answer.wrong(), answer.columns());
-      ApplicationManager.getApplication().invokeLater(() -> {
-        // 「새 대화」 로 지웠으면 남기지 않는다.
-        if (turn != mine) return;
-        mine.changed(fixed.shown());
-        show(mine, answer, db, !fix.isEmpty(), links);
-        if (!fixed.left().isEmpty()) mine.error(fixed.left());
-        kept(fixed);
-        if (hint && !answer.stopped()) mine.note(EiDbBundle.message("ai.explain.hint"));
-        if (answer.used().isEmpty() && schema != null && !schema.names().isEmpty()) lastTables = schema.names();
-        remember(shown);
-        history.add(AiChat.Message.assistant(answer.noted()));
-        // 계획 대신 되묻고 멈췄으면 그 요청을 이어 받는다. 사용자의 다음 글은 대답이다.
-        if (request != null && dig && answer.stopped() && !stop.get()) planTalk.add(question);
-        tokens.soon(AiParts.old(history.subList(memoTo, history.size())) > 0);
-        if (!fix.isEmpty()) turn = transcript.again();
-        else if (fixed.edited()) buildable(mine, question);
-      });
-      if (fix.isEmpty()) return;
-
-      // 앞에 보낸 것을 그대로 두고 이어 물어, 엔진이 소스 · 테이블을 다시 읽지 않는다.
-      msgs.add(AiChat.Message.assistant(answer.text()));
-      msgs.add(AiChat.Message.user(fix));
-      before.add(AiChat.Message.assistant(answer.text()));
-      Fixed redone = change ? whole(talk, reply(talk), question, files.sent()) : new Fixed(reply(talk));
-      Reply second = redone.reply();
-      Links relinked = links(second.text(), files.sent(), talk.read(), main);
-      ApplicationManager.getApplication().invokeLater(() -> {
-        if (turn == null) return;
-        turn.changed(redone.shown());
-        show(turn, second, db, false, relinked);
-        if (!redone.left().isEmpty()) turn.error(redone.left());
-        kept(redone);
-        if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(answer.noted() + "\n\n" + second.noted()));
-        if (fixed.edited() || redone.edited()) buildable(turn, question);
-      });
+      if (!eyes) msgs.replaceAll(AiChat.Message::bare);
+      AiMemo line = new AiMemo(port, a.effort(), context, tools, stop, view(context, msgs.size() - 2), msgs);
+      Talk talk = new Talk(line, a.db(), attached.current(), a.past(), a.read());
+      if (a.code()) coded(mine, a, talk);
+      else settled(mine, a, talk);
     }
     catch (IOException | RuntimeException | StackOverflowError e) {
       if (!(e instanceof IOException || e instanceof ProcessCanceledException)) LOG.warn("AI 에게 묻지 못했습니다", e);
@@ -1560,318 +1201,328 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** AI 가 검색하고 읽으며 원인을 찾게 한다. 처음 말한 원인은 한 번 되짚게 한다. msgs 의 마지막은 찾은 원인이다. 답이 멈췄으면 stopped 다. */
-  private Reply dig(Talk k, AiNote note, String base) throws IOException, InterruptedException {
-    finding = true;
+  /** 사용자가 정리 파일을 고쳤으면 고친 글로 이어 간다. */
+  private Ask fresh(Ask a) {
+    AiMemo.Paper now = a.paper() == null ? null : a.paper().fresh();
+    if (now == a.paper()) return a;
+    onTurn(t -> t.notice(EiDbBundle.message("ai.md.edited", now.file().getFileName().toString())));
+    return new Ask(a.shown(), a.question(), a.given(), a.want(), a.go(), a.pics(), a.live(), a.past(), a.old(),
+                   a.aside() + (a.go() ? "" : "[사용자가 직접 고친 정리] 앞의 정리 대신 이것을 쓴다.\n" + now.md() + "\n"), now, a.read(), a.effort(), a.db(), a.aboutDb(), a.source());
+  }
+
+  /** 에디터에서 고치고 아직 저장하지 않은 파일의 지금 글. */
+  private static Map<Path, String> unsaved() {
+    return ReadAction.compute(() -> {
+      Map<Path, String> out = new HashMap<>();
+      FileDocumentManager files = FileDocumentManager.getInstance();
+      for (Document d : files.getUnsavedDocuments()) {
+        VirtualFile f = files.getFile(d);
+        if (f != null && f.isInLocalFileSystem()) out.put(f.toNioPath(), d.getText());
+      }
+      return out;
+    });
+  }
+
+  /** AI 가 부른 테이블의 구조. 읽지 못하면 까닭을 AI 와 사용자에게 알린다. */
+  private String table(DbConfig db, String name) {
+    ProgressIndicator indicator = new EmptyProgressIndicator();
+    String why;
     try {
-      return found(k, note, base);
+      ChatTables.Found f = whileNotStopped(() -> ChatTables.read(project, indicator, db, name, List.of(), List.of()));
+      if (f.error() == null) return f.schema();
+      why = f.error();
     }
-    finally {
-      finding = false;
+    catch (IOException e) {
+      why = AiChat.why(e);
     }
+    catch (ProcessCanceledException e) {
+      indicator.cancel();
+      return "멈췄다.";
+    }
+    catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return "멈췄다.";
+    }
+    String said = why;
+    onTurn(t -> t.notice(EiDbBundle.message("ai.db.failed", db.name, said)));
+    return "DB 를 읽지 못했다(" + said + "). 이 도구를 다시 부르지 말고 소스로 확인한다.";
   }
 
-  /** 원인을 찾는 차례인가. 이때의 답은 짧아야 한다. */
-  private volatile boolean finding;
-  /** 메모를 고쳐 쓰는 차례인가. */
-  private volatile boolean tidying;
-  /** 엔진이 도구 호출 요청을 거절했는가. */
-  private volatile boolean noTools;
+  /** 엔진에 보내는 이번 질문의 글. 질문마다 달라지는 것만 담는다. */
+  private String message(Ask a, Attached x, boolean attach, Map<String, Path> all, boolean tools, int limit) throws IOException, InterruptedException {
+    StringBuilder b = new StringBuilder(a.aside());
+    VirtualFile current = attach ? x.current() : null;
+    List<AiParts.Part> parts = new ArrayList<>(x.parts());
+    Path open = current == null || !current.isInLocalFileSystem() ? null : current.toNioPath();
+    boolean known = tools && open != null && all.containsValue(open);
+    if (known) {
+      // 도구로 읽을 수 있는 파일은 글을 붙이지 않는다.
+      parts.removeIf(p -> !AiParts.selection(p));
+      b.append("[사용자가 보고 있는 파일. 질문과 상관없는 파일일 수 있다] ").append(AiSourceService.get(project).source().relative(open)).append('\n');
+    }
+    int room = (int)(AiTools.full(limit) * AiTools.PER_TOKEN / 2);
+    AiParts.Fitted files = AiParts.fit(parts, AiSource.names(a.question()), a.question(), room);
+    if (!files.cut().isEmpty() || !files.dropped().isEmpty()) AiCuts.note("보내는 길이 " + room + "자", "일부만 보냄: " + String.join(", ", files.cut()) + " / 보내지 못함: " + String.join(", ", files.dropped()));
+    b.append(files.text()).append(AiParts.left(files)).append(x.state()).append(x.real());
+    PullChanges.Shared pulled = a.given() == null && PullLog.about(a.question()) ? pulled(a.question(), parts, current) : new PullChanges.Shared("", List.of());
+    b.append(pulled.text());
+    if (a.given() != null) b.append(a.given()).append('\n');
+    if (!tools && a.db() != null && a.aboutDb()) b.append(tables(a.db(), a.question(), a.given(), parts));
+    List<String> sent = new ArrayList<>(AiParts.labels(files.sent()));
+    sent.addAll(x.sent());
+    sent.addAll(pulled.sent());
+    List<String> cut = new ArrayList<>(files.cut());
+    cut.addAll(files.dropped());
+    if (!cut.isEmpty()) sent.add(EiDbBundle.message("ai.files.cut", String.join(", ", cut)));
+    onTurn(t -> {
+      if (!sent.isEmpty()) t.fold(EiDbBundle.message("ai.sent.files", sent.size()), sent);
+      sentParts = files.sent();
+    });
+    b.append(meaning(a.question()));
+    if (!b.isEmpty()) b.append("\n[질문]\n");
+    b.append(a.question());
+    if (a.go()) b.append(AiMd.go(a.paper().md())).append(AnswerWhole.CHANGE);
+    else if (a.want() == Want.CODE) b.append("\n\n[진행] 이 일은 정리 없이 바로 코드를 쓴다.").append(AnswerWhole.CHANGE);
+    else if (explains(a)) b.append(AiPrompt.EXPLAIN).append(AiItems.of(a.question()).isEmpty() ? "" : AiPrompt.EACH);
+    return b.toString();
+  }
 
-  private Reply found(Talk k, AiNote note, String base) throws IOException, InterruptedException {
-    boolean checked = false;
-    boolean told = false;
-    // 새로 나오는 소스가 없어 원인을 쓰라고 한 번 말했는가.
-    boolean enough = false;
-    // 바로 앞 답이 Moa 의 질문이었으면 지금 글이 그 대답이다. 다시 묻지 않는다.
-    boolean answered = answering(k.before());
-    int idle = 0;
-    int pushed = 0;
-    // 판정하라고 다시 물은 횟수와, 그때 남아 있던 수. 하나라도 판정했으면 다시 센다.
-    int judged = 0;
-    int waiting = 0;
-    int low = Math.min(SourceShare.LOW, AiDig.read(k.room().more()));
-    // 마지막으로 원인을 적은 답. 되짚은 뒤 원인을 다시 적지 않고 끝내면 이것으로 답한다.
-    Reply caused = null;
-    int start = used(k);
-    noted(note);
-    for (int round = 0; ; round++) {
-      Reply r = reply(k, true);
-      if (r.stopped()) return r;
-      r = r.with(AiDig.heads(r.text()));
-      k.msgs().add(AiChat.Message.assistant(r.text()));
-      note.said(r.text());
-      noted(note);
-      Set<String> wanted = new LinkedHashSet<>();
-      for (String n : Plan.needs(r.text())) wanted.add(AiDig.wider(n));
-      List<String> names = new ArrayList<>(wanted);
-      List<String> searches = new ArrayList<>(Plan.searches(r.text(), !noTools));
-      boolean asks = !names.isEmpty() || !searches.isEmpty();
-      if (r.text().contains(AiDig.CAUSE_HEAD)) caused = r;
-      String wonder = asks ? "" : AiDig.question(r.text());
-      if (!wonder.isEmpty() && !answered) {
-        // 소스로 정할 수 없는 것은 사용자에게 한 번 묻고 멈춘다. 찾은 것은 답에 남겨 다음 질문이 이어 받는다.
-        // 답할 것이 눈에 띄게, 찾은 것을 먼저 적고 질문은 맨 끝에 둔다.
-        return r.with((note.asking() + "\n\n").stripLeading() + EiDbBundle.message("ai.dig.ask", wonder.startsWith("\n") ? wonder : "\n" + wonder)).cut();
+  /** 정리 없이 말로만 답할 질문인가. 정리를 두고 이야기하는 중에 되묻는 말은 정리를 고쳐 쓰게 될 수 있어 여기 들지 않는다. */
+  private static boolean explains(Ask a) { return a.want() == Want.EXPLAIN || !a.code() && a.given() == null && (a.paper() == null || a.paper().done()) && !AiMemo.wants(a.question(), a.paper()); }
+
+  /** 답이 오는 것을 화면과 기록에 남긴다. past 는 앞 대화의 글 수. */
+  private AiMemo.View view(int context, int past) {
+    int size = AiMemo.limit(context);
+    return new AiMemo.View() {
+      private boolean thinking;
+
+      @Override
+      public void piece(AiChat.Piece piece) {
+        if (!piece.thinking()) onTurn(t -> t.append(piece.text()));
+        else if (!thinking) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
+        thinking = piece.thinking();
       }
-      if (!wonder.isEmpty() && !told) {
-        told = true;
-        k.msgs().add(AiChat.Message.more(AiDig.NO_MORE_QUESTIONS));
-        continue;
+
+      @Override public void read(int percent) { onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))); }
+
+      @Override
+      public void timings(Object timings, List<AiChat.Message> sent) {
+        AiTokens now = AiTokens.of(timings, size, sent, past);
+        if (now != null) tracedTokens = now;
+        onTurn(t -> {
+          t.speed.add(timings);
+          if (now == null) return;
+          tokens.show(now);
+          tokens.soon(now.used() > AiTools.full(size));
+        });
       }
-      if (AiDig.full(used(k), start, k.room().more()) && (asks || !checked)) {
-        onTurn(t -> t.restart(EiDbBundle.message("ai.dig.tidy")));
-        int talked = k.msgs().size();
-        k.msgs().add(AiChat.Message.more(AiDig.tidy(note)));
-        Reply tidied;
-        tidying = true;
-        try {
-          tidied = reply(k, true);
-        }
-        finally {
-          tidying = false;
-        }
-        if (stop.get()) return tidied;
-        if (!tidied.stopped() && !AiDig.memo(tidied.text())) {
-          // 절이 빠진 메모는 한 번만 다시 쓰게 한다. 그래도 빠지면 적어 둔 것에 덧붙이거나 그대로 둔다.
-          k.msgs().add(AiChat.Message.assistant(tidied.text()));
-          k.msgs().add(AiChat.Message.more(AiDig.MEMO_AGAIN));
-          tidying = true;
-          try {
-            Reply again = reply(k, true);
-            if (stop.get()) return again;
-            if (!again.stopped() && AiDig.memo(again.text())) tidied = again;
-          }
-          finally {
-            tidying = false;
-          }
-        }
-        if (!tidied.stopped() && AiDig.memo(tidied.text())) {
-          // 고쳐 쓰며 말없이 빠뜨린 「다음에 볼 곳」 도 남긴다.
-          note.follow(AiSourceService.get(project).source(), k.scope(), note.found());
-          note.follow(AiSourceService.get(project).source(), k.scope(), tidied.text());
-          note.rewrite(tidied.text());
-        }
-        else AiCuts.note("메모 정리", "고쳐 쓴 메모에 「확인한 사실」 절이 없거나 끊겨, 적어 둔 메모를 그대로 씀");
-        List<AiChat.Message> tail = AiDig.tail(k.msgs().subList(0, talked), 1 + k.before().size(), k.room().more());
-        AiCuts.note("메모 정리", "주고받은 글 " + (talked - 2 - k.before().size()) + "개 가운데 맨 뒤 " + tail.size() + "개만 남기고 " + used(k) + "자에서 비움");
-        String seen = tail.stream().map(AiChat.Message::content).collect(java.util.stream.Collectors.joining("\n"));
-        note.cleared();
-        note.sent(seen);
-        noted(note);
-        k.already().removeIf(a -> a.indexOf('\0') < 0 || !seen.contains(a.substring(a.indexOf('\0') + 1).stripTrailing()));
-        // 메모의 「확인한 사실」 에 적힌 파일은 그 메서드 · 쿼리를 다시 붙여, 같은 곳을 또 달라고 하지 않게 한다.
-        String facts = AiDig.facts(note.text());
-        int most = AiDig.asked(0, k.room().more()) / 2;
-        SourceShare.Shared kept = facts.isEmpty() ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.places(project, AiDig.places(facts), AiSource.names(facts), k.near(), k.already(), most, k.scope()));
-        note.sent(kept.text());
-        read(k, kept);
-        renew(k, AiDig.resume(base, note, kept.text()));
-        k.msgs().addAll(tail);
-        start = used(k);
+
+      @Override
+      public void found(List<String> labels) {
+        onTurn(t -> {
+          t.restart(EiDbBundle.message("ai.need.reading"));
+          t.more(labels);
+        });
       }
-      int left = k.room().left(k.msgs());
-      if (left < low) {
-        left += k.keep().free(k.msgs(), k.already(), low);
-        note.cleared(k.keep().freed());
-      }
-      boolean full = round >= AiDig.ROUNDS || idle >= AiDig.IDLE || left < SourceShare.LEAST;
-      if (full && (asks || checked || left < SourceShare.LEAST)) {
-        AiCuts.note("그만 찾기", "차례 " + round + "/" + AiDig.ROUNDS + " · 새로 보낸 것이 없는 차례 " + idle + "/" + AiDig.IDLE + " · 남은 자리 " + left + "자");
-        if (!asks) return settled(k, r.text().contains(AiDig.CAUSE_HEAD) || caused == null ? r : caused, note, base, checked);
-        // 되짚지 않은 채 끝내지 않는다. 자리와 차례가 남았으면 원인을 쓰게 한 뒤 되짚기로 넘어간다.
-        boolean on = !checked && !enough && round < AiDig.ROUNDS && left >= SourceShare.LEAST;
-        // 마지막으로 달라고 한 것은 자리가 있으면 주고 끝낸다.
-        int room = left < SourceShare.LEAST ? 0 : Math.min(left, AiDig.asked(used(k), k.room().more()));
-        SourceShare.Shared asked = room == 0 ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
-        note.sent(asked.text());
-        unsent(k, note, names);
-        read(k, asked);
-        k.msgs().add(AiChat.Message.more(asked.text() + SourceShare.ENOUGH + " 지금까지 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓴다."));
-        if (on) {
-          enough = true;
-          idle = 0;
-          for (String s : searches) note.searched(s);
-          noted(note);
-          continue;
-        }
-        onTurn(t -> t.restart(EiDbBundle.message("ai.waiting")));
-        Reply last = reply(k, true);
-        if (!last.stopped()) {
-          last = last.with(AiDig.heads(last.text()));
-          k.msgs().add(AiChat.Message.assistant(last.text()));
-          note.said(last.text());
-          noted(note);
-        }
-        // 끝내라고 한 답에 원인이 없으면 앞에서 적은 원인으로 답한다.
-        return settled(k, last.stopped() || caused == null || last.text().contains(AiDig.CAUSE_HEAD) ? unfinished(last, note) : caused, note, base, checked);
-      }
-      // 되짚은 뒤에는 하나씩 판정하기 전에 끝내지 못한다. 판정이 하나도 늘지 않은 채 거듭 끝내려 하면 남은 것은 답에 「확인 안 된 것」 으로 보인다.
-      if (!asks && wonder.isEmpty() && checked) {
-        // 되짚으며 원인을 바꿨으면 바뀐 원인의 자리도 판정하게 한다.
-        suspects(k, note, base, r);
-        if (note.waiting() < waiting) judged = 0;
-        waiting = note.waiting();
-        if (waiting > 0 && judged < AiDig.PUSHES) {
-          judged++;
-          k.msgs().add(AiChat.Message.more(note.judging() + (caused == null ? AiDig.GO_ON : AiDig.JUDGED)));
-          noted(note);
-          continue;
-        }
-      }
-      // 도구로 받는 차례는 원인을 적어야만 끝난다. 메모만 남긴 답은 끝이 아니다.
-      if (!asks && wonder.isEmpty() && !noTools && !r.text().contains(AiDig.CAUSE_HEAD) && pushed < AiDig.PUSHES) {
-        pushed++;
-        k.msgs().add(AiChat.Message.more(caused == null ? AiDig.GO_ON : AiDig.GO_ON_KNOWN));
-        continue;
-      }
-      if (!asks) {
-        // 이어 가라고 해도 원인을 적지 못했으면 찾은 것만 보이고 끝낸다. 원인 없이 코드를 쓰게 하지 않는다.
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && caused != null) return settled(k, caused, note, base, checked);
-        // 설명 · 검토만 바라는 질문은 코드를 쓰지 않으니 읽은 것으로 답한다.
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && !k.change() && !k.planning() && !note.told().isBlank()) return settled(k, r.with(note.told()), note, base, true);
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.told() + note.left("", "", false)).cut();
-        // 글로 받는 모델이 판정만 적고 끝냈으면 앞에서 적은 원인으로 답한다.
-        if (checked) return settled(k, r.text().contains(AiDig.CAUSE_HEAD) || caused == null ? r : caused, note, base, checked);
-        checked = true;
-        idle = 0;
-        onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
-        Set<String> had = Set.copyOf(k.already());
-        AiSource src = AiSourceService.get(project).source();
-        note.follow(src, k.scope(), note.found());
-        suspects(k, note, base, r);
-        waiting = note.waiting();
-        List<String> alike = AiDig.alike(r.text(), note.searches(), src::spread);
-        int most = Math.min(left, AiDig.asked(used(k), k.room().more()));
-        SourceShare.Shared found = alike.isEmpty() ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, List.of(), alike, Map.of(), k.near(), Set.of(), k.already(), k.db(), most, k.scope(), true));
-        for (String s : alike) note.searched(s);
-        note.sent(found.text());
-        read(k, found);
-        SourceShare.Shared seen = found.text().isEmpty() ? found : new SourceShare.Shared(AiDig.ALIKE_HEAD + found.text() + "\n", found.sent());
-        k.msgs().add(AiChat.Message.more(seen.text() + note.judging() + AiDig.CHECK));
-        keep(k, seen, had);
-        noted(note);
-        continue;
-      }
-      onTurn(t -> t.restart(EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches))));
-      // 앞에 결과가 남아 있는 검색을 되풀이하면 같은 글로 자리를 채우지 않는다.
-      searches.removeIf(s -> k.msgs().stream().anyMatch(m -> m.content().contains(SourceShare.searched(s))));
-      List<String> again = new ArrayList<>(names);
-      again.removeIf(n -> !note.known(n));
-      names.removeAll(again);
-      names.replaceAll(note::rest);
-      int each = AiDig.asked(used(k), k.room().more()) / Math.max(1, names.size());
-      names.replaceAll(n -> widened(n, note, each));
-      boolean none = names.isEmpty() && searches.isEmpty();
-      Set<String> had = Set.copyOf(k.already());
-      int room = Math.min(left, AiDig.asked(used(k), k.room().more()));
-      SourceShare.Shared more = none ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), k.near(), Set.of(), k.already(), k.db(), room, k.scope(), true));
-      StringBuilder text = new StringBuilder(more.text());
-      if (!again.isEmpty()) text.append(AiDig.known(again));
-      if (more.sent().isEmpty() && none) text.append(AiDig.AGAIN);
-      SourceShare.Shared sent = new SourceShare.Shared(text.toString(), more.sent());
-      idle = sent.sent().isEmpty() ? idle + 1 : 0;
-      // 새 소스를 받았으면 「더 찾아라」 를 다시 두 번까지 시킬 수 있다.
-      if (!sent.sent().isEmpty()) pushed = 0;
-      note.sent(more.text());
-      unsent(k, note, names);
-      for (String s : searches) note.searched(s);
-      noted(note);
-      read(k, more);
-      k.msgs().add(AiChat.Message.more(sent.text() + (left - sent.text().length() < low ? SourceShare.NOTE : "") + (names.size() + again.size() + searches.size() == 1 ? AiDig.TOGETHER : "")));
-      keep(k, sent, had);
-      onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
+
+      @Override public void again(String why) { onTurn(t -> t.restart(why)); }
+      @Override public void traced(String what, String sent, String received) { AiChatWindow.this.traced(what, sent, received); }
+    };
+  }
+
+  /** 정리나 말로 답을 받아 보인다. 정리는 파일로 남긴다. */
+  private void settled(AiTranscript.Turn mine, Ask a, Talk k) throws IOException, InterruptedException {
+    boolean wants = a.want() == Want.AUTO && (a.given() != null || AiMemo.wants(a.question(), a.paper()));
+    AiMemo.Settled s = k.line().settle(a.question(), wants, a.paper());
+    List<String> notices = new ArrayList<>(s.notices());
+    AiMemo.Paper made = s.md() == null ? null : kept(a.paper(), s.md(), a.asked(), notices);
+    Reply answer = s.md() != null || s.said().stopped() ? new Reply(s.said().text(), s.said().stopped()) : checked(k, s.said().text());
+    traced("보인 답", "", answer.text() + (notices.isEmpty() ? "" : "\n[알림]\n" + String.join("\n", notices)));
+    Set<Path> files = k.files();
+    Links links = links(answer.text(), files, main(a, k, files));
+    List<AiChat.Message> now = exchanged(k, answer);
+    ApplicationManager.getApplication().invokeLater(() -> {
+      // 「새 대화」 로 지웠으면 남기지 않는다.
+      if (turn != mine) return;
+      show(mine, answer, a.db(), false, links);
+      for (String one : notices) mine.error(one);
+      if (made != null) paper = made;
+      else if (a.paper() != null) paper = a.paper();
+      commit(a, answer, now, files);
+      if (!answer.stopped() && a.want() == Want.AUTO && paper != null && !paper.done()) footer(mine, paper, made != null);
+    });
+  }
+
+  /** 정리를 파일로 남긴다. 남기지 못하면 까닭을 notices 에 더하고 대화는 이어 간다. */
+  private AiMemo.Paper kept(AiMemo.Paper was, String md, String question, List<String> notices) {
+    Path dir = AiMdFiles.dir(project);
+    try {
+      return AiMemo.saved(was, md, question, dir, LocalDate.now());
+    }
+    catch (IOException | RuntimeException e) {
+      LOG.warn("정리를 저장하지 못했습니다: " + dir, e);
+      AiCuts.note("실패", "정리를 저장하지 못함: " + dir + " " + AiChat.why(e));
+      notices.add(EiDbBundle.message("ai.md.unsaved", dir.toString(), AiChat.why(e)));
+      return AiMemo.unsaved(was, md, question);
     }
   }
 
-  /** 달라고 했지만 자리가 모자라 하나도 보내지 못한 파일을 읽을 것으로 남긴다. */
-  private void unsent(Talk k, AiNote note, List<String> names) {
-    AiSource src = AiSourceService.get(project).source();
-    for (String n : names) for (Path p : src.asked(AiLines.want(n).name(), null).files().keySet()) if (SourceShare.inside(p, k.scope()) && !note.had(src.relative(p))) note.unread(src.relative(p), "달라고 했지만 자리가 모자라 보내지 못함");
+  /** 답 아래에 무엇을 하면 되는지와 단추를 단다. whole 이면 방금 보인 답이 그 정리다. */
+  private void footer(AiTranscript.Turn t, AiMemo.Paper p, boolean whole) {
+    int left = AiMd.questions(p.md());
+    t.said(left == 0 ? EiDbBundle.message(whole ? "ai.md.ready" : "ai.md.ready.still") : EiDbBundle.message(whole ? "ai.md.left" : "ai.md.left.still", left));
+    List<AiChip> buttons = new ArrayList<>(List.of(goButton(p.md())));
+    if (left > 0) buttons.add(AiChip.outlined(EiDbBundle.message("ai.md.copy"), () -> {
+      CopyPasteManager.getInstance().setContents(new StringSelection(AiMd.copy(p.md())));
+      setStatus(EiDbBundle.message("ai.md.copied", left));
+    }));
+    if (p.file() != null) {
+      AiChip open = AiChip.outlined(EiDbBundle.message("ai.md.open"), () -> open(p.file()));
+      open.setToolTipText(p.file().toString());
+      buttons.add(open);
+    }
+    t.action(buttons.toArray(new AiChip[0]));
   }
 
-  /** 원인을 적은 답이면, 같은 에러가 날 수 있는 자리들을 판정할 것에 더한다. */
-  private void suspects(Talk k, AiNote note, String base, Reply r) {
-    if (r.text().contains(AiDig.CAUSE_HEAD)) note.doubt(AiSuspects.of(AiSourceService.get(project).source(), base, r.text(), k.scope()));
+  private void open(Path md) {
+    VirtualFile f = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(md);
+    if (f == null) setStatus(EiDbBundle.message("ai.md.gone", md.toString()));
+    else FileEditorManager.getInstance(project).openFile(f, true);
   }
 
-  /**
-   * 찾기를 끝낸다. 고쳐야 한다고 판정했는데 원인의 「고칠 곳」 에 빠진 자리를 더한다.
-   *
-   * @param checked 되짚었는가. 되짚지 못한 채 끝났으면 같은 에러가 날 수 있는 자리들이 「확인 안 된 것」 으로 남는다
-   */
-  private Reply settled(Talk k, Reply r, AiNote note, String base, boolean checked) {
-    if (r.stopped()) return r;
-    note.said(r.text());
-    if (!checked) suspects(k, note, base, r);
-    note.doubt(List.of());
-    String more = note.forgotten(r.text());
-    if (more.isEmpty()) return r;
-    AiCuts.note("고칠 곳 더하기", "맞음으로 판정했는데 AI 가 고칠 곳에 적지 않아 Moa 가 더함: " + more);
-    Reply out = r.with(r.text().stripTrailing() + (r.text().contains("고칠 곳") ? "\n" : "\n\n고칠 곳:\n") + more);
-    note.said(out.text());
-    noted(note);
+  /** 「진행」: 이 정리가 지금 이야기하는 것일 때만 코드를 쓴다. */
+  private AiChip goButton(String md) {
+    return AiChip.outlined(EiDbBundle.message("ai.md.go"), () -> {
+      if (busy || switching) setStatus(EiDbBundle.message("ai.busy"));
+      else if (paper == null || !paper.md().equals(md)) setStatus(EiDbBundle.message("ai.md.newer"));
+      else start(EiDbBundle.message("ai.md.go"), "진행", null, Want.AUTO);
+    });
+  }
+
+  /** 정리대로 고친 코드를 받아 원본에 끼워 보인다. */
+  private void coded(AiTranscript.Turn mine, Ask a, Talk k) throws IOException, InterruptedException {
+    List<String> notices = new ArrayList<>();
+    // 진행하라며 덧붙인 말도 정리 파일에 남긴다.
+    AiMemo.Paper made = a.go() && !AiMd.alone(a.question()) ? kept(a.paper(), a.paper().md(), a.question(), notices) : a.paper();
+    String md = a.go() ? made.md() : "";
+    String request = a.go() ? made.request() : a.question();
+    AiMemo.Said said = k.line().code(md);
+    Fixed fixed = whole(k, new Reply(said.text(), said.stopped()), request, md);
+    Reply answer = fixed.reply();
+    if (!answer.stopped() && a.go()) notices.addAll(0, beside(md, said.text(), fixed));
+    StringBuilder talk = new StringBuilder(request);
+    for (AiChat.Message m : k.before()) if (m.role().equals("user")) talk.append('\n').append(m.content());
+    String fix = answer.stopped() ? "" : AiRetry.ask(talk.toString(), answer.inventedNames(), answer.invented(), answer.wrong(), answer.columns());
+    Set<Path> files = k.files();
+    Links links = links(answer.text(), files, null);
+    List<AiChat.Message> now = exchanged(k, answer);
+    ApplicationManager.getApplication().invokeLater(() -> {
+      if (turn != mine) return;
+      mine.changed(fixed.shown());
+      show(mine, answer, a.db(), !fix.isEmpty(), links);
+      if (!fixed.left().isEmpty()) mine.error(fixed.left());
+      if (!notices.isEmpty()) mine.said(String.join("\n", notices));
+      kept(fixed);
+      if (a.go()) paper = answer.stopped() ? made : made.finished();
+      commit(a, answer, now, files);
+      if (!fix.isEmpty()) turn = transcript.again();
+      else if (fixed.edited()) buildable(mine, request);
+    });
+    if (fix.isEmpty()) return;
+
+    AiMemo.Said more = k.line().ask(fix);
+    k.before().add(AiChat.Message.assistant(answer.text()));
+    Fixed redone = whole(k, new Reply(AiEdits.headed(more.text()), more.stopped()), request, md);
+    Reply second = redone.reply();
+    Set<Path> all = k.files();
+    Links relinked = links(second.text(), all, null);
+    List<AiChat.Message> then = exchanged(k, second);
+    ApplicationManager.getApplication().invokeLater(() -> {
+      if (turn == null || turn == mine) return;
+      turn.changed(redone.shown());
+      show(turn, second, a.db(), false, relinked);
+      if (!redone.left().isEmpty()) turn.error(redone.left());
+      kept(redone);
+      live = then;
+      readFiles = all;
+      if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(answer.noted() + "\n\n" + second.noted()));
+      if (fixed.edited() || redone.edited()) buildable(turn, request);
+    });
+  }
+
+  /** 정리와 코드가 다른 곳: 코드가 없는 파일 · 정리에 없는데 고친 파일 · 답을 받지 못해 추천대로 한 질문. */
+  private List<String> beside(String md, String raw, Fixed fixed) {
+    List<String> out = new ArrayList<>();
+    List<String> left = AiMemo.left(md, raw);
+    if (!left.isEmpty()) out.add(EiDbBundle.message("ai.md.missing", String.join(", ", left)));
+    Set<String> extra = new LinkedHashSet<>();
+    for (Draft d : fixed.drafts()) if (!md.contains(d.file().getName())) extra.add(d.file().getName());
+    for (AnswerApply.Made m : fixed.created()) if (!md.contains(m.path().substring(m.path().lastIndexOf('/') + 1))) extra.add(m.path().substring(m.path().lastIndexOf('/') + 1));
+    if (!extra.isEmpty()) out.add(EiDbBundle.message("ai.md.extra", String.join(", ", extra)));
+    if (AiMd.questions(md) > 0) out.add(EiDbBundle.message("ai.md.advised", AiMd.questions(md)));
     return out;
   }
 
-  /** 그만 찾으라고 한 뒤에도 소스를 더 달라고만 한 답은 답이 아니다. 못 끝냈다는 말과 그때까지 찾은 것(note, 없으면 null)으로 바꾼다. */
-  private static Reply unfinished(Reply r, AiNote note) {
-    List<String> names = Plan.needs(r.text());
-    List<String> searches = Plan.searches(r.text());
-    if (r.stopped() || names.isEmpty() && searches.isEmpty()) return r;
-    return r.with(EiDbBundle.message("ai.dig.unfinished", Plan.wanted(names, searches)) + (note == null ? "" : "\n\n" + note.told()));
+  /** 지시문을 뺀, 이번까지 주고받은 글. 마지막 답에는 Moa 가 확인한 것을 붙인다. */
+  private static List<AiChat.Message> exchanged(Talk k, Reply answer) {
+    List<AiChat.Message> out = new ArrayList<>(k.line().msgs().subList(1, k.line().msgs().size()));
+    AiChat.Message last = out.get(out.size() - 1);
+    if (!answer.checks().isEmpty() && last.role().equals("assistant")) out.set(out.size() - 1, last.content(last.content() + answer.checks()));
+    return out;
   }
 
-  /** 주고받은 글과 생각 글이 쓴 길이(글자). */
-  private static int used(Talk k) { return k.room().more() - k.room().left(k.msgs()) + k.thoughts().length(k.msgs()); }
-
-  /** 앞 대화와 질문의 사진만 두고, 읽은 소스와 주고받은 글을 모두 버린 뒤 text 로 새로 시작한다. */
-  private static void renew(Talk k, String text) {
-    List<AiChat.Message> fresh = new ArrayList<>();
-    fresh.add(k.msgs().get(0));
-    fresh.addAll(k.before());
-    fresh.add(AiChat.Message.user(text, k.msgs().get(1 + k.before().size()).images()));
-    k.msgs().clear();
-    k.msgs().addAll(fresh);
-    k.keep().clear();
+  /** 질문과 답을 대화에 남긴다. */
+  private void commit(Ask a, Reply answer, List<AiChat.Message> now, Set<Path> files) {
+    history.add(AiChat.Message.user(a.shown()));
+    // 글이 나오기 전에 멈췄어도 빈 답을 남기지 않는다.
+    history.add(AiChat.Message.assistant(answer.noted().isBlank() ? now.get(now.size() - 1).content() : answer.noted()));
+    live = now;
+    readFiles = files;
+    aside = "";
   }
 
-  /** 메모를 답 위에 보인다. */
-  private void noted(AiNote note) {
-    String text = note.shown();
-    onTurn(t -> t.memo(EiDbBundle.message("ai.dig.memo"), text));
+  /** 줄 번호(L12)만 적은 답이 가리키는 파일: 질문이 이름을 부른, 읽은 파일 하나. 없으면 보고 있는 파일. */
+  private static Path main(Ask a, Talk k, Set<Path> files) {
+    if (a.given() != null) return null;
+    Set<String> names = AiSource.names(a.question());
+    List<Path> named = new ArrayList<>();
+    for (Path p : files) if (AiSource.named(p, names)) named.add(p);
+    if (!named.isEmpty()) return named.size() == 1 ? named.get(0) : null;
+    return k.current() != null && k.current().isInLocalFileSystem() && files.contains(k.current().toNioPath()) ? k.current().toNioPath() : null;
+  }
+
+  /** 저장해 둔 정리로 새 대화를 열어 이어 간다. */
+  private void resume(Path file) {
+    if (busy || switching) {
+      setStatus(EiDbBundle.message("ai.busy"));
+      return;
+    }
+    AiMemo.Paper p;
+    try {
+      p = AiMemo.opened(file);
+    }
+    catch (IOException e) {
+      setStatus(EiDbBundle.message("ai.md.gone", file.toString()));
+      return;
+    }
+    clear();
+    paper = p;
+    AiTranscript.Turn t = transcript.ask(EiDbBundle.message("ai.md.resumed", AiMd.title(p.md())), List.of());
+    t.settle(p.md());
+    t.finish();
+    footer(t, p, true);
+    told(p.request().isBlank() ? AiMd.title(p.md()) : p.request(), p.md());
+  }
+
+  private void showList() {
+    AiMdFiles list = new AiMdFiles(project);
+    if (list.showAndGet() && list.chosen() != null) resume(list.chosen());
   }
 
   /** 질문에 적힌 DB 에러 번호의 뜻. AI 가 뜻을 지어내지 않게 한다. 없으면 빈 글. */
   private static String meaning(String question) {
     DbErrors.Help help = DbErrors.explain(DbKind.ORACLE, 0, null, question, null);
     return help == null || help.code() == null ? "" : "\n[에러 뜻] " + help.code() + ": " + help.title() + ". " + help.cause() + "\n";
-  }
-
-  /** 찾는 동안 읽은 파일 가운데 답에 쓴 것을 다음 질문에서도 쓴다. */
-  private void dug(List<String> read, String said) {
-    AiSource src = AiSourceService.get(project).source();
-    List<AiPick.File> files = new ArrayList<>();
-    for (Path p : ReadAction.compute(() -> {
-      List<Path> out = new ArrayList<>();
-      if (DumbService.isDumb(project)) return out;
-      SourceFinder finder = new SourceFinder(project, Map.of(), List.of());
-      for (String path : new LinkedHashSet<>(read)) {
-        List<VirtualFile> at = finder.files(path);
-        if (at.size() == 1) out.add(at.get(0).toNioPath());
-      }
-      return out;
-    })) files.add(new AiPick.File(p, src.relative(p), "", List.of(), 0));
-    AiPick.Result was = lastPick;
-    lastPick = new AiPick.Result(AiDig.kept(was.files(), files, said), List.of(), was.open(), was.photo(), was.found());
-    dug = true;
-  }
-
-  /** 질문을 앞 대화에 남긴다. 소스를 붙여 보냈으면 다음 질문에서 다시 쓰게 그 글도 적어 둔다. */
-  private void remember(String shown) {
-    AiChat.Message m = AiChat.Message.user(shown);
-    if (!asked.equals(shown)) withSources.put(m, asked);
-    history.add(m);
   }
 
   /** 앞 대화. 길어졌으면 앞부분을 AI 에게 요약하게 해, 요약과 뒷부분만 보낸다. 요약하지 못하면 뒷부분만. */
@@ -1913,292 +1564,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return out;
   }
 
-  /** 질문 하나로 엔진과 주고받는 것. already: 이미 보낸 파일(SourceShare.share), read: 답하는 동안 더 보낸 파일의 경로, keep: 자리가 모자라면 뺄 소스, thoughts: 답마다 생각한 글, near: 이름이 같은 파일이 여럿일 때 가까운 것을 고를 파일들, change: 고치는 코드를 받는 질문인가, scope: 이 폴더들 안에서만 더 보낸다(비었으면 모두). */
-  private record Talk(int port, List<AiChat.Message> msgs, String effort, DbConfig db, VirtualFile current, List<AiChat.Message> before, AiParts.Room room, Set<String> already, boolean planning, List<String> read, AiKeep keep, AiThoughts thoughts, List<VirtualFile> near, boolean change, List<Path> scope, boolean quiet) {}
-
-  /** 이름을 부른 파일들과 보고 있는 파일. */
-  private static List<VirtualFile> near(Attached attached) {
-    Set<VirtualFile> out = new LinkedHashSet<>();
-    for (AiParts.Part p : attached.parts()) {
-      VirtualFile f = p.rank() != AiParts.Rank.ASKED || p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
-      if (f != null) out.add(f);
+  /** 질문 하나로 엔진과 주고받는 것. before: 화면에 보인 앞 대화, read: 이 대화에서 앞서 읽은 파일들. */
+  private record Talk(AiMemo line, DbConfig db, VirtualFile current, List<AiChat.Message> before, Set<Path> read) {
+    Talk { before = new ArrayList<>(before); }
+    /** 이 대화에서 읽은 파일 모두. */
+    Set<Path> files() {
+      Set<Path> out = new LinkedHashSet<>(read);
+      out.addAll(line.files());
+      return Collections.unmodifiableSet(out);
     }
-    if (attached.current() != null) out.add(attached.current());
-    return List.copyOf(out);
-  }
-
-  private Set<String> sentPaths(AiParts.Fitted files) {
-    Set<String> out = new HashSet<>();
-    for (Path p : files.whole()) out.add(SourceFinder.path(project, p.toString().replace('\\', '/')));
-    return out;
-  }
-
-  /**
-   * 답이 소스를 더 달라고만 하면 찾아 보내고 이어 묻는다. 받지 못해 모른다고 했거나 읽지 않은 파일을 고치겠다고 하면, 그 파일이 있을 때 보내고 한 번 다시 묻는다.
-   * msgs 에 주고받은 것이 더해진다.
-   */
-  private Reply shared(Talk k) throws IOException, InterruptedException {
-    List<VirtualFile> near = k.near();
-    boolean checked = false;
-    boolean enough = false;
-    Reply planned = null;
-    // 부르는 함수의 소스를 보내고 맞는지 다시 물은 답.
-    Reply told = null;
-    for (int round = 0; ; round++) {
-      Reply r = reply(k);
-      // 다시 본 답이 끊겨도 앞 답은 남는다.
-      if (r.stopped() && told != null) return stop.get() ? told.cut() : told;
-      if (r.stopped()) return r;
-      if (told != null && !Plan.onlyNeeds(r.text())) return rechecked(told, r);
-      if (told != null && enough) return told;
-      // 소스를 더 받고 「그대로 하면 된다」 고만 답하면 앞의 계획이 맞다.
-      if (planned != null && (enough || !Plan.onlyNeeds(r.text())) && Plan.parse(r.text()).steps().isEmpty() && Plan.parse(r.text()).questions().isEmpty()) return planned;
-      if (enough) return unfinished(r, null);
-      int left = k.room().left(k.msgs()) - r.text().length();
-      if (!Plan.onlyNeeds(r.text())) {
-        if (checked || left < SourceShare.LEAST) return r;
-        checked = true;
-        List<String> names = new ArrayList<>(AiGaps.doubted(r.text()));
-        // 코드를 쓰면서 소스를 더 달라고도 한 답.
-        names.addAll(Plan.needs(r.text()));
-        if (k.planning()) for (Plan.Step s : Plan.parse(r.text()).steps()) if (!s.fresh() && !partly(k, s.path())) names.add(s.path());
-        Set<String> had = Set.copyOf(k.already());
-        // 찾아 읽은 답에는 부르는 함수의 정의 파일을 따로 보내지 않는다. 이름만 같은 엉뚱한 파일이 걸린다.
-        Map<String, List<Path>> unread = (k.planning() || k.change()) && !k.quiet() ? called(k, r.text()) : Map.of();
-        List<String> all = new ArrayList<>(names);
-        for (List<Path> in : unread.values()) for (Path p : in) all.add(AiSourceService.get(project).source().relative(p));
-        SourceShare.Shared fresh = all.isEmpty() ? null : whileNotStopped(() -> SourceShare.unsent(project, all, unread.keySet(), near, k.already(), left, k.scope()));
-        // 일부만 받은 파일의 다른 줄을 「필요:」 로 달라고 한 답은 그 줄을 보내고 이어 쓰게 한다.
-        List<String> wants = Plan.needs(r.text());
-        SourceShare.Shared gap = (fresh == null || fresh.sent().isEmpty()) && !wants.isEmpty()
-                                 ? whileNotStopped(() -> SourceShare.share(project, wants, List.of(), Map.of(), near, Set.of(), k.already(), k.db(), left, k.scope())) : fresh;
-        if (gap == null || gap.sent().isEmpty()) return r;
-        List<String> read = new ArrayList<>();
-        for (String name : unread.keySet()) if (gap.text().contains(name)) read.add(name);
-        if (names.isEmpty() && read.isEmpty()) return r;
-        // 모른다고 한 것의 소스가 아니라 부르는 함수의 소스만 찾았으면, 답을 다시 쓰지 않고 맞는지만 본다.
-        boolean only = !read.isEmpty() && gap.sent().stream().allMatch(s -> s.path() != null && unread.values().stream().flatMap(List::stream).anyMatch(p -> p.toString().replace('\\', '/').endsWith("/" + s.path())));
-        if (only && !k.planning()) told = r;
-        if (k.planning() && !Plan.parse(r.text()).steps().isEmpty()) planned = r;
-        onTurn(t -> t.restart(only ? EiDbBundle.message("ai.gap.calls", some(read)) : EiDbBundle.message("ai.gap.reading")));
-        read(k, gap);
-        k.msgs().add(AiChat.Message.assistant(r.text()));
-        k.msgs().add(AiChat.Message.more(gap.text() + "\n" + (only ? AiGaps.check(read, k.planning()) : AiGaps.AGAIN)));
-        keep(k, gap, had);
-        continue;
-      }
-      List<String> names = Plan.needs(r.text());
-      List<String> searches = Plan.searches(r.text());
-      onTurn(t -> t.restart(EiDbBundle.message("ai.need.finding", Plan.wanted(names, searches))));
-      k.msgs().add(AiChat.Message.assistant(r.text()));
-      int now = left < SourceShare.LOW ? left + k.keep().free(k.msgs(), k.already(), SourceShare.LOW) : left;
-      if (round == SourceShare.ROUNDS || now < SourceShare.LEAST) {
-        enough = true;
-        k.msgs().add(AiChat.Message.more(SourceShare.ENOUGH));
-        continue;
-      }
-      Set<String> had = Set.copyOf(k.already());
-      SourceShare.Shared more = whileNotStopped(() -> SourceShare.share(project, names, searches, Map.of(), near, Set.of(), k.already(), k.db(), now, k.scope()));
-      read(k, more);
-      k.msgs().add(AiChat.Message.more(more.text() + (now - more.text().length() < SourceShare.LOW ? SourceShare.NOTE : "")));
-      keep(k, more, had);
-      onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
-    }
-  }
-
-  /** 질문에 맞는 곳을 골라 이미 보낸 파일인가. 더 볼 곳은 AI 가 줄 범위로 달라고 한다. */
-  private static boolean partly(Talk k, String path) {
-    for (AiChat.Message m : k.msgs()) if (m.role().equals("user") && (m.content().contains(": " + path + "]") || m.content().contains("/" + path + "]"))) return true;
-    return false;
-  }
-
-  /** 답이 부르는 함수 가운데 프로젝트에 있는데 보내지 않은 것: 이름 → 정의한 파일들. */
-  private Map<String, List<Path>> called(Talk k, String answer) {
-    StringBuilder seen = new StringBuilder();
-    for (AiChat.Message m : k.msgs()) if (m.role().equals("user")) seen.append(m.content()).append('\n');
-    Map<String, List<Path>> out = new LinkedHashMap<>(AiSourceService.get(project).source().definitions(AiGaps.called(answer, seen.toString(), k.planning())));
-    if (!k.scope().isEmpty()) out.values().removeIf(in -> in.stream().noneMatch(p -> SourceShare.inside(p, k.scope())));
-    return out;
-  }
-
-  /** 앞 답과, 부르는 함수를 읽고 다시 본 답을 하나로. */
-  private static Reply rechecked(Reply first, Reply second) {
-    if (second.text().isBlank() || AiGaps.same(second.text())) return first;
-    return merged(first, second, AiEdits.once(AiEdits.replaced(first.text(), second.text())));
-  }
-
-  private static Reply merged(Reply first, Reply second, String text) {
-    return new Reply(text, second.stopped(), joined(first.inventedNames(), second.inventedNames()), joined(first.invented(), second.invented()), joined(first.wrong(), second.wrong()),
-                     joined(first.used(), second.used()), joined(first.columns(), second.columns()));
-  }
-
-  /** 「진행」 이라고만 했으면, 앞 답이 코드 없이 설명한 요청(번호를 매긴 것). 앞 답이 이미 고쳤으면 이번 말 그대로다. */
-  private static String listed(List<AiChat.Message> past, String question) {
-    if (past.isEmpty() || AiEdits.marked(past.get(past.size() - 1).content())) return question;
-    boolean code = past.get(past.size() - 1).content().contains("```");
-    for (int k = past.size() - 1; k >= 0; k--) {
-      String said = past.get(k).content();
-      // 검토만 해 달라고 한 답의 코드는 보여 준 것일 뿐이다.
-      if (past.get(k).role().equals("user") && !AiItems.of(said).isEmpty()) return code && !Plan.explains(said, false) ? question : said;
-    }
-    return question;
-  }
-
-  /** 바로 앞 답이 Moa 의 질문이었는가. 그러면 지금 글은 번호를 매긴 요청이 아니라 그 질문의 대답이다. */
-  private static boolean answering(List<AiChat.Message> past) {
-    boolean asked = false;
-    for (AiChat.Message m : past) if (m.role().equals("assistant")) asked = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
-    return asked;
-  }
-
-  /** 코드가 요청 · 사용자 답의 조건과 같은지 한 번 견주게 하고, 다르게 쓴 묶음만 바꾼다. */
-  private Reply matched(Talk k, Reply first, String question) throws IOException, InterruptedException {
-    StringBuilder said = new StringBuilder();
-    for (AiChat.Message m : k.before()) if (m.role().equals("user")) said.append(m.content().strip()).append("\n\n");
-    said.append(question);
-    if (!AiDig.conditional(said.toString()) || !AiEdits.marked(first.text()) || k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first;
-    onTurn(t -> t.restart(EiDbBundle.message("ai.match.checking")));
-    k.msgs().add(AiChat.Message.assistant(first.text()));
-    k.msgs().add(AiChat.Message.user(AiDig.match(said.toString())));
-    Reply more = reply(k);
-    List<String> differs = AiDig.differs(more.text());
-    k.msgs().remove(k.msgs().size() - 1);
-    k.msgs().remove(k.msgs().size() - 1);
-    if (more.stopped() || differs.isEmpty()) return first;
-    String text = AiEdits.marked(more.text()) ? AiEdits.swapped(first.text(), more.text()) : first.text();
-    String head = EiDbBundle.message(text.equals(first.text()) ? "ai.match.left" : "ai.match.fixed");
-    return merged(first, more, text + "\n\n## " + head + "\n- " + String.join("\n- ", differs));
-  }
-
-  /** 고쳐야 한다고 판정한 자리 가운데 답이 코드를 빠뜨린 것만 한 번 더 물어 답 뒤에 잇는다. */
-  private Reply missed(Talk k, Reply first, AiNote note) throws IOException, InterruptedException {
-    List<String> places = note.missed(first.text());
-    if (places.isEmpty() || !AiEdits.marked(first.text()) || k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first;
-    onTurn(t -> t.restart(EiDbBundle.message("ai.dig.missed", places.size())));
-    k.msgs().add(AiChat.Message.assistant(first.text()));
-    k.msgs().add(AiChat.Message.user(AiDig.missed(places)));
-    Reply more = shared(k);
-    Reply all = more.text().isBlank() || Plan.onlyNeeds(more.text()) ? first : merged(first, more, AiEdits.once(note.listed(first.text(), more.text()) + "\n\n" + more.text()));
-    return more.stopped() ? all.cut() : all;
-  }
-
-  /** 번호를 매긴 요청에서 답이 빠뜨린 항목만 한 번 더 물어 답 뒤에 잇는다. */
-  private Reply items(Talk k, Reply first, String question, boolean told) throws IOException, InterruptedException {
-    if (answering(k.before())) return first;
-    // 코드 없이 되물은 답은 빠뜨린 것이 아니다. told 면 코드 없이 설명하는 답이다.
-    List<AiItems.Missing> missing = !told && !AiEdits.marked(first.text()) && !first.text().contains("```") ? List.of() : AiItems.missing(question, first.text());
-    if (missing.isEmpty()) return first;
-    Reply all = first;
-    if (k.room().left(k.msgs()) - first.text().length() >= SourceShare.LEAST) {
-      onTurn(t -> t.restart(EiDbBundle.message("ai.items.again", missing.size())));
-      k.msgs().add(AiChat.Message.assistant(first.text()));
-      k.msgs().add(AiChat.Message.user(AiItems.again(missing)));
-      Reply more = shared(k);
-      if (!more.text().isBlank() && !Plan.onlyNeeds(more.text())) all = merged(first, more, AiEdits.once(first.text() + "\n\n" + more.text()));
-      if (more.stopped()) return all.cut();
-    }
-    List<AiItems.Missing> left = AiItems.missing(question, all.text());
-    return left.isEmpty() ? all : all.with(all.text() + "\n\n**" + EiDbBundle.message("ai.items.left") + "**\n- " + String.join("\n- ", AiItems.lines(left)));
-  }
-
-  /** 방금 이어 보낸 글을, 나중에 자리가 모자라면 뺄 것으로 적어 둔다. had 는 보내기 전에 이미 보낸 것들. */
-  private static void keep(Talk k, SourceShare.Shared sent, Set<String> had) {
-    Set<String> keys = new HashSet<>(k.already());
-    keys.removeAll(had);
-    List<String> names = new ArrayList<>();
-    for (SourceShare.Sent s : sent.sent()) names.add(s.label());
-    if (!names.isEmpty()) k.keep().add(k.msgs().size() - 1, String.join(", ", names), sent.text(), keys);
-  }
-
-  /** 더 보낸 것을 답 위에 한 줄로 쌓는다. */
-  /** 줄 범위로 달라고 한, 아직 읽지 않은 파일이 most 글자 안에 통째로 들어가면 범위를 뗀다. 여러 곳에 있는 이름은 그대로 둔다. */
-  private String widened(String want, AiNote note, int most) {
-    AiLines.Want w = AiLines.want(want);
-    String name = w.name().replace('\\', '/');
-    if (w.lines() == null || note.touched(name)) return want;
-    AiSource src = AiSourceService.get(project).source();
-    List<String> at = src.names(name, 2);
-    Path file = at.size() == 1 ? src.file(at.get(0)) : null;
-    try {
-      return file != null && Files.size(file) <= most ? w.name() : want;
-    }
-    catch (IOException e) {
-      return want;
-    }
-  }
-
-  private void read(Talk k, SourceShare.Shared s) {
-    List<String> labels = new ArrayList<>();
-    List<String> names = new ArrayList<>();
-    for (SourceShare.Sent one : s.sent()) {
-      labels.add(one.label());
-      String name = one.label().substring(one.label().lastIndexOf('/') + 1);
-      String file = name.replaceAll("\\s*\\(.*$", "");
-      // 같은 이름 파일이 다른 폴더에도 있으면 맨 앞 폴더를 붙인다.
-      boolean twin = one.path() != null && s.sent().stream().anyMatch(o -> o.path() != null && !o.path().equals(one.path()) && o.path().endsWith("/" + file));
-      names.add(twin && one.path().contains("/") ? one.path().substring(0, one.path().indexOf('/')) + "/…/" + name : name);
-      if (one.path() != null) k.read().add(one.path());
-    }
-    if (!labels.isEmpty()) onTurn(t -> t.more(labels));
-  }
-
-  /** 분석하는 답이 줄 번호로 말할 파일: 이름을 부른 파일 하나, 없으면 통째로 붙인 현재 파일. 없으면 null. */
-  private AiParts.Part main(Attached attached) {
-    AiParts.Part out = null;
-    for (AiParts.Part p : attached.parts()) {
-      if (p.rank() != AiParts.Rank.ASKED || p.path() == null) continue;
-      if (out != null) return null;
-      out = p;
-    }
-    if (out == null) for (AiParts.Part p : attached.parts()) if (p.rank() == AiParts.Rank.CURRENT && p.path() != null) out = p;
-    VirtualFile f = out == null ? null : LocalFileSystem.getInstance().findFileByNioFile(out.path());
-    return f != null && wholeFile(out) ? out : null;
-  }
-
-  /** 파일의 글 그대로인가. 고른 부분만 붙였으면 줄 번호가 파일과 다르다. */
-  private static boolean wholeFile(AiParts.Part p) {
-    VirtualFile f = p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
-    return f != null && ReadAction.compute(() -> MapperFiles.text(f)).equals(p.text());
-  }
-
-  /** 보낸 파일에서 문제가 되기 쉬운 자리. 이름을 부른 파일이 있으면 보고 있는 파일은 보지 않는다. */
-  private static List<AiSpots.Spot> spots(List<AiParts.Part> sent) {
-    List<AiLinks.Source> all = new ArrayList<>();
-    List<AiSpots.Look> looks = new ArrayList<>();
-    boolean asked = sent.stream().anyMatch(p -> p.rank() == AiParts.Rank.ASKED);
-    List<AiParts.Part> order = new ArrayList<>(sent);
-    order.sort(Comparator.comparing(AiParts.Part::rank));
-    for (AiParts.Part p : order) {
-      if (p.path() == null || !wholeFile(p)) continue;
-      AiLinks.Source s = new AiLinks.Source(p.path().toString().replace('\\', '/'), p.text());
-      all.add(s);
-      if (p.rank() == AiParts.Rank.IMPORT || p.rank() == AiParts.Rank.CURRENT && asked) continue;
-      looks.add(new AiSpots.Look(s, p.uses()));
-    }
-    return AiSpots.find(looks, all);
-  }
-
-  /** 답에 안 나온 자리가 있으면 한 번 더 물어 답 뒤에 잇는다. */
-  private Reply rest(Talk k, Reply first, List<AiSpots.Spot> spots, String main) throws IOException, InterruptedException {
-    List<AiSpots.Spot> missed = AiSpots.missed(spots, first.text());
-    if (missed.isEmpty()) return first;
-    if (k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first.with(first.text() + AiSpots.left(missed, EiDbBundle.message("ai.rest.left"), main));
-    k.msgs().add(AiChat.Message.assistant(first.text()));
-    k.msgs().add(AiChat.Message.user(AiSpots.again(missed, first.text(), main)));
-    String open = AiSpots.open(first.text()) + "\n\n";
-    onTurn(t -> t.restart(open, EiDbBundle.message("ai.rest", missed.size())));
-    Reply more = reply(k);
-    if (more.text().isBlank()) return new Reply(first.text() + AiSpots.left(missed, EiDbBundle.message("ai.rest.left"), main), more.stopped(), first.inventedNames(), first.invented(), first.wrong(), first.used(), first.columns());
-    String text = AiSpots.joined(first.text(), more.text(), missed);
-    if (!more.stopped()) text += AiSpots.left(AiSpots.missed(spots, text), EiDbBundle.message("ai.rest.left"), main);
-    return new Reply(text, more.stopped(), joined(first.inventedNames(), more.inventedNames()), joined(first.invented(), more.invented()), joined(first.wrong(), more.wrong()),
-                     joined(first.used(), more.used()), joined(first.columns(), more.columns()));
-  }
-
-  private static List<String> joined(List<String> a, List<String> b) {
-    Set<String> out = new LinkedHashSet<>(a);
-    out.addAll(b);
-    return List.copyOf(out);
   }
 
   /** 답에 나온 이름마다 소스의 자리. */
@@ -2208,8 +1582,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
   private record Target(VirtualFile file, int offset) {}
 
-  /** 답의 파일 · 클래스 · 메서드 · 쿼리 이름과 줄 번호가 가리키는 자리. 보낸 소스에서 먼저, 없으면 프로젝트에서 하나뿐일 때만 찾는다. 찾다 실패해도 답은 남긴다. */
-  private Links links(String answer, List<AiParts.Part> sent, List<String> read, AiParts.Part main) {
+  /** 답의 파일 · 클래스 · 메서드 · 쿼리 이름과 줄 번호가 가리키는 자리. 읽은 소스에서 먼저, 없으면 프로젝트에서 하나뿐일 때만 찾는다. 찾다 실패해도 답은 남긴다. */
+  private Links links(String answer, Set<Path> read, Path main) {
     Set<String> names = new LinkedHashSet<>();
     for (AiMarkdown.Block b : AiMarkdown.parse(answer)) if (!b.code()) names.addAll(AiLinks.names(b.text()));
     names.remove("null");
@@ -2218,20 +1592,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       return ReadAction.nonBlocking(() -> {
         SourceFinder finder = new SourceFinder(project, Map.of(), List.of());
         Map<String, VirtualFile> files = new LinkedHashMap<>();
-        List<AiParts.Part> order = new ArrayList<>(sent);
-        order.sort(Comparator.comparing(AiParts.Part::rank));
-        for (AiParts.Part p : order) {
-          VirtualFile f = p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
+        for (Path p : read) {
+          VirtualFile f = LocalFileSystem.getInstance().findFileByNioFile(p);
           if (f != null) files.putIfAbsent(f.getPath(), f);
         }
         boolean dumb = DumbService.isDumb(project);
-        for (String path : read) {
-          List<VirtualFile> found = dumb ? List.of() : finder.files(path);
-          if (found.size() == 1) files.putIfAbsent(found.get(0).getPath(), found.get(0));
-        }
         List<AiLinks.Source> sources = new ArrayList<>();
         for (VirtualFile f : files.values()) sources.add(new AiLinks.Source(f.getPath(), MapperFiles.text(f)));
-        VirtualFile lines = main == null ? null : LocalFileSystem.getInstance().findFileByNioFile(main.path());
+        VirtualFile lines = main == null ? null : LocalFileSystem.getInstance().findFileByNioFile(main);
         Map<String, Integer> index = new HashMap<>();
         List<Target> targets = new ArrayList<>();
         int looked = 0;
@@ -2277,101 +1645,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return at == null ? null : new Target(f, at.offset());
   }
 
-  /** 계획으로 답한 글을 카드로 보인다. 없는 파일을 적었거나 요청에 적은 클래스를 빠뜨렸으면 한 번만 다시 묻는다. */
-  private void plan(AiTranscript.Turn mine, Talk k, Reply first, String question, String request, List<String> absent, boolean other, AiNote note) throws IOException, InterruptedException {
-    List<AiChat.Message> msgs = k.msgs();
-    DbConfig db = k.db();
-    VirtualFile current = k.current();
-    Reply r = first;
-    Plan plan = Plan.parse(r.text());
-    if (plan.steps().isEmpty() && !plan.questions().isEmpty() && request.equals(question)) {
-      onTurn(t -> t.restart(EiDbBundle.message("ai.plan.decide")));
-      msgs.add(AiChat.Message.assistant(r.text()));
-      msgs.add(AiChat.Message.user(Plan.decide(absent)));
-      Reply second = shared(k);
-      Plan again = Plan.parse(second.text());
-      if (!again.steps().isEmpty() || !again.questions().isEmpty()) {
-        r = second;
-        plan = again;
-      }
-      if (second.stopped()) r = second;
-    }
-    List<String> missing = new ArrayList<>();
-    List<PlanRun.Step> steps = steps(plan, request, current, missing, msgs, db);
-    // 새로 만드는 기능이면 소스에 없는 것이 맞다.
-    if (other && !steps.isEmpty() && request.equals(question) && !NEW_FEATURE.matcher(question).find()) missing.add(Plan.swapped(absent));
-    if (!steps.isEmpty() && request.equals(question)) for (String line : AiItems.lines(AiItems.missing(request, r.text()))) missing.add("요청의 " + line + " 을(를) 하는 단계가 없다. 정말 고칠 것이 없으면 앞뒤 단계의 수정 이유에 그 번호와 까닭을 적는다.");
-    if (note != null && !steps.isEmpty()) for (String place : note.missed(r.text())) missing.add("고쳐야 한다고 판정한 " + place + " 을(를) 고치는 단계가 없다. 정말 고칠 필요가 없으면 쿼리 이름과 까닭을 수정 이유에 적는다.");
-    if (!missing.isEmpty() && !r.stopped()) {
-      onTurn(t -> t.restart(EiDbBundle.message("ai.plan.again")));
-      msgs.add(AiChat.Message.assistant(r.text()));
-      msgs.add(AiChat.Message.user(PLAN_AGAIN + " 바로잡아 계획을 처음부터 다시 쓴다. 파일은 실제로 있는 것만, 새로 만들 파일이면 「새 파일:」 로 적는다.\n- " + String.join("\n- ", missing)));
-      Reply second = shared(k);
-      Plan again = Plan.parse(second.text());
-      if (!again.steps().isEmpty() || !again.questions().isEmpty()) {
-        r = second;
-        plan = again;
-        missing.clear();
-        steps = steps(plan, request, current, missing, msgs, db);
-      }
-    }
-    // 계획 대신 고칠 묶음을 적은 답도 표시 글자 없이 보인다.
-    if (steps.isEmpty() && !r.stopped()) r = r.with(AiEdits.unmarked(r.text()));
-    Reply answer = note == null || r.stopped() ? r : r.with(r.text().stripTrailing() + note.left(r.text(), r.text(), true));
-    Links links = steps.isEmpty() ? links(r.text(), List.of(), k.read(), null) : Links.NONE;
-    Plan made = plan;
-    List<PlanRun.Step> all = steps;
-    ApplicationManager.getApplication().invokeLater(() -> {
-      if (turn != mine) return;
-      show(mine, answer, db, false, links);
-      remember(question);
-      history.add(AiChat.Message.assistant(answer.noted()));
-      if (other && !made.steps().isEmpty()) mine.notice(EiDbBundle.message("ai.plan.absent", String.join(", ", absent)));
-      if (!missing.isEmpty()) mine.notice(EiDbBundle.message("ai.plan.left", String.join("\n", missing)));
-      planTalk.add(question);
-      for (String q : made.questions()) planTalk.add("(되물은 것) " + q);
-      if (all.isEmpty()) return;
-      if (card != null) card.retire();
-      cardAt = history.size() - 1;
-      cardApplied = "";
-      card = new PlanCard(project, all, made.questions(), request, new Runner());
-      Disposer.register(this, card::release);
-      mine.card(card);
-      if (made.questions().isEmpty() && missing.isEmpty() && !other && !answer.stopped()) autoRun = card;
-    });
-  }
-
-  private List<PlanRun.Step> steps(Plan plan, String request, VirtualFile current, List<String> missing, List<AiChat.Message> msgs, DbConfig db) {
-    if (plan.steps().isEmpty()) return List.of();
-    // AI 가 받은 소스 · 테이블과 사용자가 한 말. AI 가 앞에서 지어낸 이름은 근거가 아니다.
-    List<String> said = new ArrayList<>();
-    for (AiChat.Message m : msgs) if (m.role().equals("user") && !m.content().startsWith(PLAN_AGAIN)) said.add(m.content());
-    Set<String> stored = new LinkedHashSet<>();
-    Set<String> targets = new HashSet<>();
-    for (Plan.Step s : plan.steps()) {
-      targets.add(s.path().substring(s.path().lastIndexOf('/') + 1).replaceFirst("\\.\\w+$", ""));
-      if (!s.path().endsWith(".sql")) stored.addAll(AiNames.stored(s.task()));
-    }
-    List<String> unknown = AiNames.unknown(stored, AiSourceService.get(project).source()::has, said);
-    return ReadAction.nonBlocking(() -> {
-      missing.clear();
-      SourceFinder finder = new SourceFinder(project, Map.of(), current == null ? List.of() : List.of(current));
-      for (String name : plan.leftOut(request)) if (!finder.files(name).isEmpty()) missing.add("요청에 적은 " + name + " 을(를) 쓰는 단계가 없다. 어느 단계에서 어느 메서드를 쓰는지 수정 내용에 적는다.");
-      for (String name : plan.forgotten()) missing.add(name + " 에 새 필드가 생긴다고 했는데 그 파일을 고치는 단계가 없다. 필드를 더하는 단계를 맨 앞에 넣고 필드 이름과 타입을 적는다.");
-      for (String name : plan.misplaced(request)) {
-        boolean java = false;
-        boolean front = false;
-        for (VirtualFile f : finder.files(name)) if ("java".equals(f.getExtension())) java = true; else front = true;
-        if (java && !front) missing.add(name + " 은(는) 자바 클래스라 SQL · 화면에서 부를 수 없다. 자바 파일(서비스 등) 단계에서 부르고, 그 결과를 담아 넘긴다.");
-      }
-      for (String name : unknown) missing.add(name + ": 소스" + (db == null ? "" : " · 받은 테이블") + " 에 없는 이름이다. 있는 테이블 · 칼럼 이름으로 바꾼다. SQL 의 별칭이면 「별칭」 이라고 적는다. 필요한 칼럼이 없으면 지어내지 말고 「물어볼 것」 에 적는다.");
-      Set<String> strangers = new LinkedHashSet<>();
-      for (Plan.Step s : plan.steps()) strangers.addAll(finder.strangers(s.task(), targets));
-      for (String name : strangers) missing.add(finder.lacks(name));
-      return PlanRun.resolve(project, plan, current, missing);
-    }).expireWith(this).executeSynchronously();
-  }
-
   /** 코드를 만드는 동안 엔진에 묻는 일. */
   private PlanRun.Chat chat(int port, String effort, AiThoughts thoughts, Consumer<Object> onTimings) {
     return (messages, length) -> {
@@ -2386,139 +1659,41 @@ public final class AiChatWindow extends JPanel implements Disposable {
     };
   }
 
-  /** 계획 카드의 실행을 이 창의 엔진 · 멈추기로 한다. */
-  private final class Runner implements PlanCard.Host {
-    @Override public boolean busy() { return busy || switching; }
-    @Override public void grown() { transcript.grown(); }
-
-    @Override
-    public void run(PlanCard c, int to) {
-      WriteIntentReadAction.run(AiChatWindow.this::saveRules);
-      busy = true;
-      stop.set(false);
-      updateButtons();
-      String effort = effort();
-      PlanRun.Job job = c.plan.prepare(to, c.request, db(), currentFile());
-      boolean[] started = {false};
-      afterPlan = () -> {
-        if (!started[0]) c.done(null);
-      };
-      startEngine(() -> {
-        started[0] = true;
-        PlanRun.Outcome[] out = {null};
-        try {
-          int port = AiEngine.running().orElseThrow(() -> new IOException(EiDbBundle.message("ai.engine.off.status"))).port();
-          AiParts.Room room = AiEngine.room(port, "");
-          out[0] = c.plan.work(job, AiRules.load(AiSourceService.baseDir(project)).text(), room, chat(port, effort, new AiThoughts(room), c.speed::add), stop::get);
-        }
-        catch (IOException | RuntimeException e) {
-          out[0] = new PlanRun.Outcome(EiDbBundle.message("ai.failed") + " " + AiChat.why(e), true, false, true);
-        }
-        finally {
-          finishAsk();
-          ApplicationManager.getApplication().invokeLater(() -> c.done(out[0]), ModalityState.any(), x -> project.isDisposed());
-        }
-      });
-    }
-
-    /** 다음 질문에서 AI 가 무엇이 바뀌었는지 안다. */
-    @Override
-    public void applied(PlanCard c, List<String> files) {
-      if (c != card || cardAt >= history.size()) return;
-      cardApplied = files.isEmpty() ? "" : "\n\n[Moa 확인] 이 계획대로 고쳐 적용한 파일: " + String.join(", ", files);
-      history.set(cardAt, AiChat.Message.assistant(c.plan.text() + cardApplied));
-      if (cardAt < memoTo) memo += cardApplied;
-      planTalk.clear();
-    }
-  }
-
-  /** 답 하나와, 견줘 본 것. invented: 소스에 없는 메서드(실제 메서드도 같이 적은 줄들), wrong · used · columns: ChatTables.Checked. */
-  private record Reply(String text, boolean stopped, List<String> inventedNames, List<String> invented, List<String> wrong, List<String> used, List<String> columns) {
-    Reply with(String changed) { return new Reply(changed, stopped, inventedNames, invented, wrong, used, columns); }
+  /** 답 하나와, 견줘 본 것. invented: 소스에 없는 메서드(실제 메서드도 같이 적은 줄들), wrong · columns: ChatTables.Checked. */
+  private record Reply(String text, boolean stopped, List<String> inventedNames, List<String> invented, List<String> wrong, List<String> columns) {
+    Reply(String text, boolean stopped) { this(text, stopped, List.of(), List.of(), List.of(), List.of()); }
+    Reply with(String changed) { return new Reply(changed, stopped, inventedNames, invented, wrong, columns); }
     /** 끝까지 받지 못한 답으로. */
-    Reply cut() { return new Reply(text, true, inventedNames, invented, wrong, used, columns); }
-    /** 대화 기록에 남길 글. */
-    String noted() {
-      return text + (invented.isEmpty() ? "" : "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + String.join("\n", invented))
+    Reply cut() { return new Reply(text, true, inventedNames, invented, wrong, columns); }
+    /** 답을 소스 · DB 와 견준 결과. 맞으면 빈 글. */
+    String checks() {
+      return (invented.isEmpty() ? "" : "\n\n[Moa 확인] 위 답의 이 메서드는 소스에 없다. 실제 메서드로 고쳐야 한다.\n" + String.join("\n", invented))
              + (wrong.isEmpty() ? "" : "\n\n[Moa 확인] 위 쿼리의 이 테이블 · 칼럼은 DB 에 없다. 실제 이름으로 고쳐야 한다.\n" + String.join(", ", wrong));
     }
+    /** 대화 기록에 남길 글. */
+    String noted() { return text + checks(); }
   }
 
-  /** 엔진에 묻고 답을 조각마다 붙인 뒤, 소스 · DB 와 견준다. */
-  private Reply reply(Talk k) throws IOException, InterruptedException { return reply(k, k.quiet()); }
-
-  /** @param quiet 찾는 동안의 글이라 답 자리에 붙이지 않는다 */
-  private Reply reply(Talk k, boolean quiet) throws IOException, InterruptedException { return reply(k, quiet, false); }
-
-  /** @param again 한도를 넘겨 다시 묻는 중이다 */
-  private Reply reply(Talk k, boolean quiet, boolean again) throws IOException, InterruptedException {
-    boolean[] thinkingShown = {false};
-    StringBuilder thought = new StringBuilder();
-    String answer;
-    int most = finding ? AiDig.ROUND_MOST : AiDig.ANSWER_MOST;
-    // 원인을 찾는 차례는 도구 호출로만 받는다. 메모를 고쳐 쓰는 차례와 도구를 못 받는 모델은 글로 받는다.
-    AiChat.Tools tools = finding && !tidying && !noTools ? AiDig.TOOLS : null;
-    try {
-      answer = AiChat.send(k.port(), k.thoughts().with(k.msgs()), k.effort(), most, tools, stop, piece -> {
-        if (piece.thinking()) {
-          thought.append(piece.text());
-          if (!thinkingShown[0]) onTurn(t -> t.waiting(EiDbBundle.message("ai.thinking")));
-          thinkingShown[0] = true;
-          return;
-        }
-        if (!quiet) onTurn(t -> t.append(piece.text()));
-      }, timings -> {
-        AiTokens now = AiTokens.of(timings, AiEngine.context(k.port()), k.msgs(), k.before().size());
-        if (now != null) tracedTokens = now;
-        onTurn(t -> {
-          t.speed.add(timings);
-          if (now != null) tokens.show(now);
-        });
-      }, percent -> onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))));
-    }
-    catch (AiChat.Cut e) {
-      traced(k, "한도를 넘겨 끊긴 답\n" + e.text + "\n[생각]\n" + thought);
-      // 찾는 차례가 한도를 넘기면 그 답은 버리고 한 번만 다시 묻는다. 또 넘기면 멈춘다.
-      if (finding && !again) {
-        k.msgs().add(AiChat.Message.assistant(AiDig.CUT_REPLY));
-        k.msgs().add(AiChat.Message.more(e.looped ? AiDig.LOOPED : AiDig.SHORTER));
-        onTurn(t -> t.waiting(EiDbBundle.message("ai.runaway.again")));
-        return reply(k, quiet, true);
-      }
-      if (finding) return new Reply(EiDbBundle.message("ai.runaway", most), true, List.of(), List.of(), List.of(), List.of(), List.of());
-      return new Reply((e.text + "\n\n" + e.getMessage()).strip(), true, List.of(), List.of(), List.of(), List.of(), List.of());
-    }
-    catch (IOException e) {
-      if (tools == null || stop.get() || !String.valueOf(e.getMessage()).startsWith(AiChat.REFUSED)) throw e;
-      // shortcut: 한 번 거절되면 이 창에서는 끝까지 글로 받는다, 거절 까닭(도구를 모르는 모델 · 그 밖의 오류)을 가려야 하면 그때 나눈다.
-      LOG.warn("엔진이 도구 호출 요청을 받지 않아 글로 받습니다: " + e.getMessage());
-      noTools = true;
-      return reply(k, quiet, again);
-    }
-    traced(k, answer);
-    answer = AiEdits.headed(answer);
-    k.thoughts().put(answer, thought);
+  /** 이어서 묻고, 답을 소스 · DB 와 견준다. */
+  private Reply more(Talk k, String text) throws IOException, InterruptedException {
+    AiMemo.Said s = k.line().ask(text);
+    String answer = AiEdits.headed(s.text());
     // 고칠 곳만 적은 답은 원본에 끼운 뒤에 본다.
-    if (stop.get() || AiEdits.marked(answer)) return new Reply(answer, stop.get(), List.of(), List.of(), List.of(), List.of(), List.of());
-    return checked(k, answer);
+    return s.stopped() || AiEdits.marked(answer) ? new Reply(answer, s.stopped()) : checked(k, answer);
   }
 
   /** 주고받은 글을 남기는 파일(~/.moa-ai 안)과, 이 크기를 넘으면 새로 쓰는 한도. 답이 이상할 때 어느 차례에 무엇을 보내고 받았는지 본다. */
   private static final String TRACE_FILE = "chat-trace.log";
   private static final long TRACE_MOST = 16L << 20;
-
-  /** 방금 보낸 글과 받은 답을 기록 파일에 덧붙인다. 못 써도 대화는 이어 간다. */
-  private void traced(Talk k, String answer) {
-    AiChat.Message sent = k.msgs().get(k.msgs().size() - 1);
-    traced("글 " + k.msgs().size() + "개 " + sent.role(), sent.content(), answer);
-  }
-
   private static final String PLUGIN = "ei.database";
   /** 앞 기록을 쓴 때. 한 차례가 얼마나 걸렸는지 본다. */
   private volatile long tracedAt;
   /** 엔진이 마지막으로 알려 준 토큰 수. */
   private volatile AiTokens tracedTokens;
+  /** 지금 하는 일: 정리 · 코드 · 설명. */
+  private volatile String phase = "";
 
+  /** 보낸 글과 받은 답을 기록 파일에 덧붙인다. 못 써도 대화는 이어 간다. */
   private void traced(String what, String sent, String answer) {
     try {
       Path file = Path.of(System.getProperty("user.home"), AiRules.DIR, TRACE_FILE);
@@ -2530,8 +1705,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       String took = tracedAt == 0 ? "" : " · 앞 기록 뒤 " + (now - tracedAt) / 1000 + "초";
       tracedAt = now;
       var plugin = com.intellij.ide.plugins.PluginManagerCore.getPlugin(com.intellij.openapi.extensions.PluginId.getId(PLUGIN));
-      String text = "\n===== " + java.time.LocalDateTime.now().withNano(0) + " " + what + (finding ? " 찾기" : "") + (tidying ? " 메모 정리" : "") + (noTools ? " 도구 없음" : "") +
-                    "\n----- 판 " + (plugin == null ? "?" : plugin.getVersion()) + " · 모델 " + AiEngine.running().map(r -> r.model()).orElse("?") + " · " + (planMode.isSelected() ? "Plan" : "Act") + " · 생각 " + effort() + took + (stop.get() ? " · 사용자가 멈춤" : "") +
+      String text = "\n===== " + java.time.LocalDateTime.now().withNano(0) + " " + what +
+                    "\n----- 판 " + (plugin == null ? "?" : plugin.getVersion()) + " · 모델 " + AiEngine.running().map(r -> r.model()).orElse("?") + " · " + phase + " · 생각 " + effort() + took + (stop.get() ? " · 사용자가 멈춤" : "") +
                     (tracedTokens == null ? "" : " · 토큰 보냄 " + tracedTokens.sent() + " · 답 " + tracedTokens.answer() + " · 한도 " + tracedTokens.limit()) +
                     (cuts.isEmpty() ? "" : "\n----- Moa 가 정한 것 · 자른 것\n" + String.join("\n", cuts)) +
                     "\n----- 보냄\n" + sent + "\n----- 받음\n" + answer + "\n";
@@ -2551,7 +1726,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       lines.add(i.toString());
     }
     ChatTables.Checked real = k.db() == null ? null : checked(k.db(), answer);
-    return new Reply(answer, stop.get(), names, lines, real == null ? List.of() : real.wrong(), real == null ? List.of() : real.used(), real == null ? List.of() : real.columns());
+    return new Reply(answer, stop.get(), names, lines, real == null ? List.of() : real.wrong(), real == null ? List.of() : real.columns());
   }
 
   /** 앞 답으로 고친 파일. 아직 적용하지 않았으면 이어서 고칠 때 여기에 더한다. */
@@ -2638,7 +1813,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     });
   }
 
-  /** 빌드해 본 결과와 AI 가 다시 고친 코드를 보이고, 이어지는 질문이 알게 앞 답에 적는다. repaired 는 무엇을 고쳤는지, at 은 그 답의 차례. */
+  /** 빌드해 본 결과와 AI 가 다시 고친 코드를 보이고, 이어지는 질문에 알린다. repaired 는 무엇을 고쳤는지, at 은 그 답의 차례. */
   private void built(AiTranscript.Turn mine, String question, String repaired, PlanRun.Outcome o, List<PlanRun.Edit> edits, List<PlanRun.Edit> fixed, int at) {
     List<AnswerWhole.Source> originals = new ArrayList<>();
     List<String> was = new ArrayList<>();
@@ -2685,12 +1860,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
       else mine.said(o.message());
       if (!code.isEmpty()) {
         mine.copyable();
-        kept(new Fixed(new Reply("", false, List.of(), List.of(), List.of(), List.of(), List.of()), shown, "", made, all));
+        kept(new Fixed(new Reply("", false), shown, "", made, all));
       }
       // 에러가 남았으면 다시 고친 코드에서 이어 간다.
       if (o.bad() && !code.isEmpty() && at == history.size() - 1) buildable(mine, question);
-      if (o.stopped() || at < memoTo || at >= history.size()) return;
-      history.set(at, AiChat.Message.assistant(history.get(at).content() + "\n\n[Moa 확인] 위에서 고친 소스를 빌드해 본 결과다.\n" + (repaired + "\n" + o.message()).strip() + (code.isEmpty() ? "" : "\n\n에러를 고친 코드:\n" + code)));
+      if (o.stopped()) return;
+      String told = "[Moa 확인] 앞에서 고친 소스를 빌드해 본 결과다.\n" + (repaired + "\n" + o.message()).strip() + (code.isEmpty() ? "" : "\n\n에러를 고친 코드:\n" + code);
+      aside = told + "\n\n";
+      if (at >= memoTo && at < history.size()) history.set(at, AiChat.Message.assistant(history.get(at).content() + "\n\n" + told));
     });
   }
 
@@ -2709,12 +1886,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return List.copyOf(out.values());
   }
 
-  /** 원본에 끼운 답. 끼우지 못하는 에러가 나도 받은 답은 그대로 보인다. */
-  private Fixed whole(Talk k, Reply first, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
+  /** 원본에 끼운 답. 끼우지 못하거나 다시 묻다 끊겨도 받은 답은 그대로 보인다. question 은 요청, md 는 그 정리(없으면 빈 글). */
+  private Fixed whole(Talk k, Reply first, String question, String md) throws IOException, InterruptedException {
     if (first.stopped()) return new Fixed(first);
-    int size = k.msgs().size();
+    int size = k.line().msgs().size();
     try {
-      Fixed out = fitted(k, first, question, sent);
+      Fixed out = fitted(k, first, question, md);
       // 사용자가 보는 답과 남은 알림. 받은 답과 다르다.
       traced("원본에 끼워 보인 답", "", out.reply().text() + (out.left().isEmpty() ? "" : "\n[알림]\n" + out.left()));
       return out;
@@ -2722,20 +1899,23 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (ProcessCanceledException e) {
       throw e;
     }
-    catch (RuntimeException e) {
+    catch (IOException | RuntimeException e) {
+      if (stop.get()) throw e;
       LOG.warn("답을 원본과 견주지 못했습니다", e);
-      k.msgs().subList(size, k.msgs().size()).clear();
+      AiCuts.note("실패", "답을 원본에 끼우지 못해 받은 그대로 보임: " + AiChat.why(e));
+      k.line().back(size, first.text());
       return new Fixed(first.with(AiEdits.unmarked(first.text())), Map.of(), EiDbBundle.message("ai.lost.raw"), List.of(), List.of());
     }
   }
 
   /** 고칠 곳만 적은 답을 원본에 끼우고 빠진 것이 없는지 견준다. 있으면 다시 묻고, 덜 빠진 답을 쓴다. 나아졌는데도 깨진 곳이 남으면 한 번 더 묻는다. */
-  private Fixed fitted(Talk k, Reply answer, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
-    Originals from = originals(k, answer.text(), question, sent);
+  private Fixed fitted(Talk k, Reply answer, String question, String md) throws IOException, InterruptedException {
+    Originals from = originals(k, answer.text(), question);
+    boolean removes = Plan.removes(question) || AiMd.removes(md);
     Reply first = named(k, answer, question, from);
     String talk = question;
     for (AiChat.Message m : k.before()) if (m.role().equals("user")) talk += "\n" + m.content();
-    AnswerWhole.Result r = compared(k, first.text(), from, question, talk);
+    AnswerWhole.Result r = compared(k, first.text(), from, question, talk, removes);
     String said = first.text();
     Reply reply = first;
     List<String> dropped = new ArrayList<>();
@@ -2743,17 +1923,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (int go = 0; go < FIXES && more; go++) {
       more = false;
       String fix = r.problems() == 0 || go > 0 && r.failed().isEmpty() && r.lost().stream().noneMatch(AnswerLoss::broken) ? "" : AnswerWhole.again(r, from.sources());
-      if (fix.isEmpty() || k.room().left(k.msgs()) - said.length() - fix.length() <= SourceShare.LEAST) break;
+      if (fix.isEmpty() || k.line().left() - fix.length() <= AGAIN_LEAST) {
+        if (!fix.isEmpty()) AiCuts.note("자리 모자람", "원본과 다른 곳을 다시 묻지 못함");
+        break;
+      }
       onTurn(t -> t.restart(EiDbBundle.message("ai.lost.again")));
-      k.msgs().add(AiChat.Message.assistant(said));
-      k.msgs().add(AiChat.Message.user(fix));
-      Reply second = reply(k);
-      AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk);
+      int size = k.line().msgs().size();
+      Reply second = more(k, fix);
+      AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk, removes);
       String text = second.text();
       // 틀린 것만 다시 쓴 답이면 앞 답에서 넣은 묶음과 새 파일도 같이 넣는다.
       String both = better == null ? text : together(k, r, said, text, from);
       if (!both.equals(text)) {
-        AnswerWhole.Result joined = compared(k, both, from, question, talk);
+        AnswerWhole.Result joined = compared(k, both, from, question, talk, removes);
         boolean drops = false;
         for (int n = 0; n < r.after().size(); n++) drops |= r.after().get(n) != null && better.after().get(n) == null;
         if (joined.problems() <= better.problems() || drops && joined.problems() < r.problems()) {
@@ -2772,7 +1954,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         more = true;
       }
       // 이어지는 질문은 고른 답만 보고 답한다.
-      k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
+      k.line().back(size, said);
       if (stop.get()) {
         reply = reply.cut();
         break;
@@ -2916,12 +2098,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
     asked.removeAll(made);
     names.keySet().removeAll(asked);
     String fix = AnswerNew.ask(asked);
-    if (!asked.isEmpty() && k.room().left(k.msgs()) - first.text().length() - fix.length() > SourceShare.LEAST) {
+    if (!asked.isEmpty() && k.line().left() - fix.length() > AGAIN_LEAST) {
       onTurn(t -> t.restart(EiDbBundle.message("ai.new.naming")));
-      k.msgs().add(AiChat.Message.assistant(first.text()));
-      k.msgs().add(AiChat.Message.user(fix));
-      Reply said = reply(k);
-      k.msgs().subList(k.msgs().size() - 2, k.msgs().size()).clear();
+      int size = k.line().msgs().size();
+      Reply said = more(k, fix);
+      k.line().back(size, first.text());
       List<String> paths = said.stopped() ? List.of() : AnswerNew.paths(said.text(), asked.size());
       for (int n = 0; n < paths.size(); n++) names.put(asked.get(n), paths.get(n));
     }
@@ -2958,7 +2139,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk) throws IOException, InterruptedException {
+  private AnswerWhole.Result compared(Talk k, String answer, Originals from, String question, String talk, boolean removes) throws IOException, InterruptedException {
     Map<String, AnswerApply.Made> news = created(k, answer, from);
     // 이름을 끝내 모르는 새 파일도 비슷한 원본을 고친 것으로 보지 않는다.
     Set<String> fresh = new HashSet<>(news.keySet());
@@ -3010,7 +2191,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       for (String one : e.getValue()) lost.add(e.getKey().substring(e.getKey().lastIndexOf('/') + 1) + " " + one);
     }
     // 지우라고 한 것은 빠진 것이 아니다.
-    if (Plan.removes(question)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    if (removes) lost.removeIf(l -> !AnswerLoss.broken(l));
     List<AnswerNulls.Term> terms = AnswerNulls.fresh(r, from.sources());
     for (AnswerApply.Made m : news.values()) if (MapperDoc.isMapperText(m.code())) terms.addAll(AnswerNulls.fresh(m.path().substring(m.path().lastIndexOf('/') + 1), "", m.code()));
     if (!terms.isEmpty() && indexed()) lost.addAll(AnswerNulls.wrong(terms, AiSourceService.get(project).source()));
@@ -3049,21 +2230,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return new AnswerWhole.Result(r.text(), pieces, after, lost, failed);
   }
 
-  /** files 는 sources 와 같은 차례(파일이 아니면 null), now 는 그 파일들의 지금 글. */
   /** 같은 이름의 다른 파일을 알리는 최대 개수. */
   private static final int SAME_ELSEWHERE = 2;
 
+  /** files 는 sources 와 같은 차례(파일이 아니면 null), now 는 그 파일들의 지금 글. */
   private record Originals(List<AnswerWhole.Source> sources, List<VirtualFile> files, Map<VirtualFile, String> now) {}
 
-  /** 답이 고치는 원본이 될 수 있는 글들: 질문에 붙인 쿼리, 앞 답으로 고친 파일, 보낸 파일, 답의 쿼리가 든 매퍼, 앞 대화의 쿼리. */
-  private Originals originals(Talk k, String answer, String question, List<AiParts.Part> sent) throws IOException, InterruptedException {
+  /** 답이 고치는 원본이 될 수 있는 글들: 질문에 붙인 쿼리, 앞 답으로 고친 파일, AI 가 읽은 파일, 답의 쿼리가 든 매퍼, 앞 대화의 쿼리. */
+  private Originals originals(Talk k, String answer, String question) throws IOException, InterruptedException {
     List<Draft> before = drafts;
     List<AnswerApply.Made> news = created;
+    Set<Path> read = k.files();
     return whileNotStopped(() -> ReadAction.nonBlocking(() -> {
       Set<VirtualFile> files = new LinkedHashSet<>();
       if (k.current() != null && k.current().isValid()) files.add(k.current());
-      for (AiParts.Part p : sent) {
-        VirtualFile f = p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
+      for (Path p : read) {
+        VirtualFile f = LocalFileSystem.getInstance().findFileByNioFile(p);
         if (f != null) files.add(f);
       }
       for (AnswerApply.Made m : news) {
@@ -3072,11 +2254,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       SourceFinder finder = new SourceFinder(project, Map.of(), List.of());
       boolean dumb = DumbService.isDumb(project);
-      if (!dumb) for (String path : k.read()) {
-        List<VirtualFile> found = finder.files(path);
-        if (found.size() == 1) files.add(found.get(0));
-      }
-      // 보내지 않은 파일(라우터 등)을 이름만 적고 고치는 답도 있다. 이름이 같은 파일이 여럿이면 고칠 줄이 있는 것에 들어간다.
+      // 읽지 않은 파일(라우터 등)을 이름만 적고 고치는 답도 있다. 이름이 같은 파일이 여럿이면 고칠 줄이 있는 것에 들어간다.
       if (!dumb) for (String path : AiLinks.files(answer)) {
         List<VirtualFile> found = finder.files(path);
         if (found.size() <= SAME_NAME) files.addAll(found);
@@ -3141,8 +2319,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String next = EiDbBundle.message(again ? "ai.wrong.again" : "ai.wrong.ask");
     if (!r.invented().isEmpty()) t.error(EiDbBundle.message("ai.invented", next, String.join("\n", r.invented())));
     if (!r.wrong().isEmpty()) t.error(EiDbBundle.message("ai.db.wrong", db.name, next, String.join(", ", r.wrong())));
-    // 이야기가 다른 테이블로 넘어가면 앞의 것은 놓는다.
-    if (!r.used().isEmpty()) lastTables = r.used();
     if (!r.text().isBlank()) t.copyable();
   }
 
@@ -3172,422 +2348,34 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
   }
 
-  /** naming 에 이름이 나온 파일을 attached 에 더한다. 파일을 분명히 말했으면 말하지 않은 현재 파일이 import 한 것은 뺀다. */
-  private AiSource.Asked named(String naming, Attached attached) {
-    AiSource src = AiSourceService.get(project).source();
-    VirtualFile open = attached.current();
-    Path current = open == null || !open.isInLocalFileSystem() ? null : open.toNioPath();
-    AiSource.Asked asked = src.asked(naming, current);
-    if (asked.certain() && !asked.files().isEmpty() && !asked.files().containsKey(current)) attached.only(asked.files().keySet(), current);
-    asked.files().forEach((p, uses) -> {
-      try {
-        attached.add("[물어본 파일: " + src.relative(p) + "]", p.getFileName().toString(), p, AiSource.read(p), uses, AiParts.Rank.ASKED);
-      }
-      catch (IOException e) {
-        // 색인한 뒤 지워진 파일.
-        AiCuts.note("건너뜀", "질문에 적힌 파일을 읽지 못함: " + p);
-      }
-    });
-    return asked;
-  }
-
-  /** 「4M 목록처럼」 이라고 한 본보기 파일을 attached 에 더한다. 찾았으면 AI 에게 알릴 글. */
-  private String likes(String question, Attached attached, boolean explain) {
-    AiSource src = AiSourceService.get(project).source();
-    Set<Path> has = new HashSet<>();
-    for (AiParts.Part p : attached.parts()) if (p.path() != null && p.rank() == AiParts.Rank.ASKED) has.add(p.path());
-    List<String> found = new ArrayList<>();
-    src.likes(question, has).forEach((p, uses) -> {
-      try {
-        attached.add("[본보기로 말한 것 같은 파일: " + src.relative(p) + "]", p.getFileName().toString(), p, AiSource.read(p), uses, explain ? AiParts.Rank.FLOW : AiParts.Rank.ASKED);
-        found.add(src.relative(p));
-      }
-      catch (IOException e) {
-        // 색인한 뒤 지워진 파일.
-        AiCuts.note("건너뜀", "질문에 적힌 파일을 읽지 못함: " + p);
-      }
-    });
-    return found.isEmpty() ? "" : "\n[본보기] 요청의 「…처럼」 이 가리키는 소스로 찾은 것이다: " + String.join(", ", found) + "\n맞으면 그 방식을 그대로 따른다(여러 값 · 빈 값을 다루는 법까지). 다른 기능이면 「검색:」 으로 찾는다. 요청에 없으면 이 파일은 고치지 않는다.\n";
-  }
-
-  /** 이름이 같은 파일이 여럿이라 고르지 못한 것을 AI 에게 알리는 글. */
-  private String unclear(AiSource.Asked asked) {
-    if (asked.unclear().isEmpty()) return "";
-    StringBuilder b = new StringBuilder("\n[이름이 같은 파일이 여럿이라 보내지 않은 것] 답에 필요하면 「필요: 경로」 로 달라고 한다.\n");
-    asked.unclear().forEach((name, paths) -> b.append("- ").append(name).append(": ").append(String.join(", ", paths)).append('\n'));
-    onTurn(t -> t.notice(EiDbBundle.message("ai.files.unclear", String.join(", ", asked.unclear().keySet()))));
-    return b.toString();
-  }
-
-  /** 컨트롤러까지 이어졌는가. */
-  private static boolean served(List<VirtualFile> starts, ChatFlow.Flow flow) {
-    for (VirtualFile f : starts) if (f.getName().endsWith("Controller.java")) return true;
-    for (ChatFlow.Stop s : flow.stops()) if (s.file().getName().endsWith("Controller.java")) return true;
-    return false;
-  }
-
-  /** 질문에 붙인 소스와 AI 에게 알릴 글. picked: 고칠 파일을 하나하나 적은 질문, chosen: AI 가 고른 파일을 붙였는가, note: AI 가 직접 찾아 읽으며 원인을 확인한 뒤에 답할 질문이면 그동안 적을 메모(아니면 null), screens: 어느 화면인지 사용자에게 물을 것들. */
-  private record Gathered(Attached attached, String notes, boolean picked, List<AiPick.File> screens, boolean chosen, AiNote note, String photo) {
-    boolean dig() { return note != null; }
-  }
-
-  /** 질문이 말한 파일을 붙인다. 이름이 없으면 후보를 AI 에게 보내 고르게 하고, 거기서 이어지는 파일을 더한다. */
-  private Gathered gather(int port, String effort, String question, String given, String naming, Attached opened, List<String> pics, List<AiChat.Message> past, boolean trace, boolean explain, boolean plan, DbConfig db) throws IOException, InterruptedException {
-    // 새 질문의 첫 기록에는 쉬던 시간을 적지 않는다.
-    tracedAt = 0;
-    AiSource src = AiSourceService.get(project).source();
-    AiSource.Asked files = named(naming, opened);
-    // 고칠 파일을 하나하나 적은 질문이면 그 파일들이 먼저다. 이어지는 파일은 AI 가 필요한 만큼 달라고 한다.
-    boolean picked = files.certain() && files.files().size() > FLOW_STARTS;
-    if (given != null) return new Gathered(opened, unclear(files), picked, List.of(), false, null, "");
-    AiSource.Asked now = naming.equals(question) ? files : src.asked(question, null);
-    scoped(src, question, now);
-    if (!scope.isEmpty()) opened.parts().removeIf(p -> p.rank() != AiParts.Rank.ASKED && !SourceShare.inside(p.path(), scope));
-    Attached attached = opened;
-    Batch asking = batch;
-    // Moa 가 물은 것에 답하는 차례는 앞 차례에서 고른 파일로 이어 간다. 답 글(「추천대로」)로 후보를 다시 고르지 않는다.
-    boolean resumed = trace && answering(past) && !lastPick.files().isEmpty();
-    AiPick.Result pick = resumed ? lastPick : trace && (asking == null || !asking.reviewed || lastPick.files().isEmpty()) ? pick(src, port, effort, question, now, opened, pics, past, db) : null;
-    // 나눠 묻는 중에는 되묻지 않고 후보 화면을 모두 보낸다.
-    if (pick != null && !pick.screens().isEmpty() && batch != null) pick = new AiPick.Result(pick.screens(), List.of(), pick.open(), pick.photo(), pick.found());
-    if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens(), false, null, "");
-    // 고쳐 달라는 요청 · 새 기능 · 설명과 검토 모두 AI 가 검색하고 읽은 뒤에 답한다.
-    boolean dig = pick != null;
-    AiPick.Result looked = pick;
-    String photo = pick == null ? "" : pick.photo();
-    AiPick.Result before = lastPick;
-    boolean follows = now.files().isEmpty() && !before.files().isEmpty() && !AiPick.here(question);
-    if (pick != null && !pick.files().isEmpty()) {
-      // 고르지 않은 열린 파일은 이 질문과 상관없다.
-      if (!pick.open()) attached = bare(opened);
-      attach(src, attached, pick.files(), AiParts.Rank.ASKED);
-      if (follows) attach(src, attached, before.files(), AiParts.Rank.FLOW);
-      if (!dig) real(attached, question);
-      dug = false;
-      Map<Path, AiPick.File> all = new LinkedHashMap<>();
-      for (AiPick.File f : pick.files()) all.put(f.path(), f);
-      if (follows) for (AiPick.File f : before.files()) all.putIfAbsent(f.path(), f);
-      lastPick = new AiPick.Result(List.copyOf(all.values()), List.of(), pick.open(), pick.photo(), AiPick.merged(pick.found(), before.found()));
-      pick = new AiPick.Result(pick.files(), List.of(), pick.open(), pick.photo(), lastPick.found());
-    }
-    else if (follows && (pick == null || !pick.open())) {
-      if (!before.open()) attached = bare(opened);
-      attach(src, attached, before.files(), AiParts.Rank.ASKED);
-      real(attached, question);
-      pick = before;
-    }
-    else pick = null;
-    String notes = "";
-    if (!picked || Pattern.compile(NEW_SCREEN).matcher(question).find()) notes = flow(AiSource.names(naming), Plan.goes(question) ? listed(past, question) : question, attached, pick, dig || dug);
-    AiNote note = dig ? new AiNote(question) : null;
-    if (dig) {
-      attached.real().setLength(0);
-      // 열어 둔 파일도 후보 하나일 뿐이다. 그 파일에서 이어지는 것은 붙이지 않고 AI 가 찾아 읽게 한다.
-      List<String> led = new ArrayList<>();
-      List<AiNote.Candidate> near = new ArrayList<>();
-      for (AiParts.Part p : attached.parts()) {
-        if (p.rank().compareTo(AiParts.Rank.CURRENT) <= 0) continue;
-        led.add(p.name());
-        if (p.path() != null) near.add(new AiNote.Candidate(src.relative(p.path()), "보고 있는 파일에서 이어지는 파일", Set.of()));
-      }
-      attached.parts().removeIf(p -> p.rank().compareTo(AiParts.Rank.CURRENT) > 0);
-      if (!led.isEmpty()) AiCuts.note("이어지는 파일", "붙이지 않고 AI 가 찾아 읽게 한 것: " + String.join(", ", led));
-      AiDig.others(src, pick != null ? pick : looked, note);
-      for (AiNote.Candidate c : near) note.candidate(c.path(), c.label(), c.members());
-    }
-    notes += likes(question, attached, explain) + unclear(files);
-    return new Gathered(attached, notes + columns(src, attached), picked, List.of(), dig || pick != null, note, photo);
-  }
-
-  /** 「공통 …」 이라고 했으면 이 대화가 끝날 때까지 공통 소스만 본다. 다른 소스까지 보라고 하거나 밖의 파일을 적으면 그만둔다. */
-  private void scoped(AiSource src, String question, AiSource.Asked now) {
-    List<Path> own = AiWork.scope(src, question);
-    if (AiWork.widens(question)) scope = List.of();
-    else if (!own.isEmpty()) scope = own;
-    else if (now.certain()) for (Path p : now.files().keySet()) if (!SourceShare.inside(p, scope)) scope = List.of();
-  }
-
-  /** 후보를 보내 AI 가 고르게 한다. 고를 것이 없는 질문이면 null. */
-  private AiPick.Result pick(AiSource src, int port, String effort, String question, AiSource.Asked now, Attached opened, List<String> pics, List<AiChat.Message> past, DbConfig db) throws IOException, InterruptedException {
-    if (Plan.goes(question) || opened.current() != null && AiPick.here(question)) return null;
-    List<AiItems.Item> items = AiItems.of(question);
-    boolean named = !items.isEmpty() ? items.stream().allMatch(i -> AiPick.named(src, i.text())) : now.certain() && !now.files().isEmpty();
-    if (named) return null;
-    boolean first = lastPick.files().isEmpty();
-    if (!first && pics.isEmpty() && !AiWork.topical(src, question)) return null;
-    String before = "";
-    for (AiChat.Message m : past) if (m.role().equals("user") && !Plan.goes(m.content())) before = m.content();
-    Set<Path> has = new LinkedHashSet<>(now.files().keySet());
-    for (AiPick.File f : lastPick.files()) has.add(f.path());
-    String open = opened.parts().stream().noneMatch(p -> p.rank() == AiParts.Rank.CURRENT) || opened.current() == null ? "" : SourceFinder.path(project, opened.current());
-    onTurn(t -> t.waiting(EiDbBundle.message("ai.pick.finding")));
-    AiPick.Result out = AiPick.run(src, new AiPick.Request(question, first ? "" : before, scope, has, open, pics), described(db), (text, pictures) -> {
-      onTurn(t -> t.waiting(EiDbBundle.message(pictures.isEmpty() ? "ai.pick.choosing" : "ai.pick.photo")));
-      long from = System.currentTimeMillis();
-      double[] engine = new double[2];
-      try {
-        String said;
-        try {
-          said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, pictures.isEmpty() ? AiDig.PICK_FIRST : AiDig.PICK_MOST, stop, piece -> {}, timings -> {
-            engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
-            onTurn(t -> t.speed.add(timings));
-          }, percent -> {});
-        }
-        catch (AiChat.Cut e) {
-          if (!pictures.isEmpty()) throw e;
-          // 번호만 고르면 되는 차례가 생각만 하다 끊기면, 점수 차례로 넘기기 전에 생각을 줄여 한 번 더 고르게 한다.
-          traced("후보 고르기", text, "한도를 넘겨 끊긴 답\n" + e.text);
-          said = AiChat.send(port, List.of(AiChat.Message.user(text + AiDig.PICK_AGAIN, pictures)), AiChat.OFF, AiDig.PICK_MOST, stop, piece -> {}, timings -> onTurn(t -> t.speed.add(timings)), percent -> {});
-        }
-        if (!pictures.isEmpty()) {
-          long all = System.currentTimeMillis() - from;
-          // 엔진은 그림을 숫자로 바꾸는 시간을 읽기에 넣어 센다.
-          String line = EiDbBundle.message("ai.pick.photo.took", pictures.size(), AiTranscript.took(all), AiTranscript.took(Math.max(0, all - (long)engine[1])), AiTranscript.took((long)engine[1]));
-          onTurn(t -> t.note(line));
-        }
-        traced("후보 고르기", text, said);
-        return stop.get() ? null : said;
-      }
-      catch (AiChat.Cut e) {
-        traced("후보 고르기", text, "한도를 넘겨 끊긴 답\n" + e.text);
-        // 끝내지 못한 사진 읽기는 쓰지 않는다. 되풀이한 글이 뒤의 요청마다 실린다.
-        if (!pictures.isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.runaway.photo")));
-        return pictures.isEmpty() ? e.text : "";
-      }
-    });
-    if (out == null || stop.get()) throw new ProcessCanceledException();
-    if (out.files().isEmpty() && out.screens().isEmpty() && first && !out.open()) onTurn(t -> t.notice(EiDbBundle.message("ai.pick.none")));
-    onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
-    return out;
-  }
-
-  /** 고른 접속의 테이블 · 칼럼 설명. 업무 말을 칼럼 이름으로 바꿔 찾는 데 쓴다. 없거나 늦으면 설명 없이 찾는다. */
-  private Map<String, String> described(DbConfig db) throws InterruptedException {
-    if (db == null || db.id.equals(undescribed)) return Map.of();
-    Future<Map<String, String>> f = ApplicationManager.getApplication().executeOnPooledThread(() -> ChatTables.described(project, db));
-    long end = System.currentTimeMillis() + DESCRIBE_MILLIS;
-    while (System.currentTimeMillis() < end) {
-      try {
-        return f.get(DB_POLL_MILLIS, TimeUnit.MILLISECONDS);
-      }
-      catch (TimeoutException e) {
-        if (stop.get()) throw new ProcessCanceledException();
-      }
-      catch (ExecutionException e) {
-        undescribed = db.id;
-        onTurn(t -> t.notice(EiDbBundle.message("ai.db.failed", db.name, String.valueOf(e.getCause().getMessage()))));
-        return Map.of();
-      }
-    }
-    // 읽던 것은 뒤에서 끝나 다음 질문부터 쓰인다.
-    return Map.of();
-  }
-
-  /** 설명을 읽는 데 실패한 접속. 질문마다 다시 기다리지 않는다. */
-  private volatile String undescribed;
-  private static final int DESCRIBE_MILLIS = 10_000;
-
-  /** 열린 파일에서 온 것을 뺀 것. 이름을 부른 파일은 남는다. */
-  private static Attached bare(Attached opened) {
-    List<AiParts.Part> asked = new ArrayList<>(opened.parts());
-    asked.removeIf(p -> p.rank() != AiParts.Rank.ASKED);
-    return new Attached(asked, new StringBuilder(), new StringBuilder(), new ArrayList<>(), null);
-  }
-
-  private static void attach(AiSource src, Attached attached, List<AiPick.File> files, AiParts.Rank rank) {
-    for (AiPick.File f : files) {
-      Set<String> uses = new LinkedHashSet<>();
-      for (AiWork.Found m : f.members()) uses.add(m.member().toLowerCase(Locale.ROOT));
-      try {
-        attached.add("[" + (rank == AiParts.Rank.ASKED ? "고른 파일: " : "앞에서 고른 파일: ") + src.relative(f.path()) + "]", f.path().getFileName().toString(), f.path(), AiSource.read(f.path()), uses, rank);
-      }
-      catch (IOException e) {
-        // 색인한 뒤 지워진 파일.
-      }
-    }
-  }
-
-  /** 고른 파일들이 쓰는 라이브러리의 실제 메서드. */
-  private void real(Attached attached, String question) {
-    if (!attached.real().isEmpty()) return;
-    VirtualFile java = null;
-    for (AiParts.Part p : attached.parts()) if (java == null && p.rank() == AiParts.Rank.ASKED && p.name().endsWith(".java")) java = LocalFileSystem.getInstance().findFileByNioFile(p.path());
-    VirtualFile from = java;
-    Set<Path> whole = attached.surelyWhole();
-    attached.real().append(ReadAction.nonBlocking(() -> RealMethods.describe(project, from, question, whole, RealMethods.LIMIT)).expireWith(this).executeSynchronously());
-  }
-
-  /** 이어지는 파일 가운데 질문과 가까운 것부터 FLOW_FILES 개까지, scope 안의 것만. 고른 화면이 쓰는 그리드 · 팝업은 SCREEN_PARTS 개까지 따로 센다. */
-  private List<ChatFlow.Stop> closest(ChatFlow.Flow flow, AiPick.Result pick, Attached attached, int items) {
-    Set<Path> has = new HashSet<>();
-    for (AiParts.Part p : attached.parts()) has.add(p.path());
-    Map<Path, Integer> order = new HashMap<>();
-    if (pick != null) for (AiWork.Found f : pick.found()) order.putIfAbsent(f.path(), order.size());
-    List<ChatFlow.Stop> out = new ArrayList<>(flow.stops());
-    out.removeIf(s -> !SourceShare.inside(s.file().toNioPath(), scope));
-    if (pick == null) return out;
-    // 이미 붙인 파일은 자리를 쓰지 않는다. 지나가는 메서드만 더한다.
-    out.sort(Comparator.comparing((ChatFlow.Stop s) -> !has.contains(s.file().toNioPath())).thenComparing(s -> order.getOrDefault(s.file().toNioPath(), Integer.MAX_VALUE)));
-    int own = 0;
-    List<ChatFlow.Stop> parts = new ArrayList<>();
-    for (ChatFlow.Stop s : out) {
-      if (has.contains(s.file().toNioPath())) own++;
-      else if (flow.parts().contains(s.file()) && parts.size() < Math.max(SCREEN_PARTS, SCREEN_PARTS / 2 * items)) parts.add(s);
-    }
-    out.removeAll(parts);
-    List<ChatFlow.Stop> near = new ArrayList<>(out.subList(0, Math.min(out.size(), own + Math.max(FLOW_FILES, FLOW_FILES / 2 * items))));
-    near.addAll(own, parts);
-    List<String> far = new ArrayList<>();
-    for (ChatFlow.Stop s : flow.stops()) if (!near.contains(s)) far.add(s.file().getName());
-    if (!far.isEmpty()) AiCuts.note("이어지는 파일 " + FLOW_FILES + "개", "질문과 멀어 보내지 않은 것: " + String.join(", ", far));
-    return List.copyOf(near);
-  }
-
-  /** 이름을 다 적지 못했을 때 AI 에게 알리는 수. */
-  private static String more(int left) { return left > 0 ? " 외 " + left + "개" : ""; }
-
-  /** 이어지지만 보내지 않은 파일들의 이름. */
-  private String others(List<ChatFlow.Stop> all, List<ChatFlow.Stop> sent, Attached attached) {
-    Set<Path> has = new HashSet<>();
-    for (AiParts.Part p : attached.parts()) has.add(p.path());
-    for (ChatFlow.Stop s : sent) has.add(s.file().toNioPath());
-    Set<String> left = new LinkedHashSet<>();
-    for (ChatFlow.Stop s : all) if (!has.contains(s.file().toNioPath()) && SourceShare.inside(s.file().toNioPath(), scope)) left.add(SourceFinder.path(project, s.file()));
-    List<String> told = AiCuts.first(List.copyOf(left), FAMILY, "이어지지만 보내지 않은 파일 이름");
-    return told.isEmpty() ? "" : "\n[이어지지만 보내지 않은 파일] 답에 필요하면 「필요: 경로」 로 달라고 한다. " + String.join(", ", told) + more(left.size() - told.size()) + "\n";
-  }
-
-  /** 보내는 쿼리가 「=」 로 찾는 칼럼을 다른 쿼리는 여러 값으로 보고 찾는가. */
-  private String columns(AiSource src, Attached attached) {
-    List<AiColumns.Mapper> sent = new ArrayList<>();
-    for (AiParts.Part p : attached.parts()) if (p.path() != null && p.name().endsWith(".xml") && p.rank().compareTo(AiParts.Rank.FLOW) <= 0) sent.add(new AiColumns.Mapper(p.path(), src.relative(p.path()), p.text()));
-    if (sent.isEmpty()) return "";
-    List<AiColumns.Mapper> all = new ArrayList<>();
-    for (Path p : src.with("mapper", List.of("xml"), Integer.MAX_VALUE)) {
-      if (!SourceShare.inside(p, scope)) continue;
-      try {
-        all.add(new AiColumns.Mapper(p, src.relative(p), AiSource.read(p)));
-      }
-      catch (IOException e) {
-        // 색인한 뒤 지워진 파일.
-      }
-    }
-    return AiColumns.text(sent, all);
-  }
-
-  /** 물어본 파일(없으면 보고 있는 파일)에서 이어지는 컨트롤러 · 서비스 · 매퍼 · 쿼리 파일을 attached 에 더한다. 따라가지 못해도 질문은 보낸다. 서버 쪽을 못 찾은 API 가 있으면 AI 에게 알릴 글을 돌려준다. listed 면 더하지 않고 이름만 알린다. */
-  private String flow(Set<String> names, String question, Attached attached, AiPick.Result pick, boolean listed) throws InterruptedException {
-    List<VirtualFile> starts = new ArrayList<>();
-    for (AiParts.Rank rank : List.of(AiParts.Rank.ASKED, AiParts.Rank.CURRENT)) {
-      if (!starts.isEmpty()) break;
-      for (AiParts.Part p : attached.parts()) {
-        VirtualFile f = p.rank() != rank || p.path() == null ? null : LocalFileSystem.getInstance().findFileByNioFile(p.path());
-        if (f != null && starts.size() < (pick == null ? FLOW_STARTS : Math.max(PICK_STARTS, PICK_STARTS / 2 * (AiPick.wide(question) ? WIDE : AiItems.of(question).size())))) starts.add(f);
-      }
-    }
-    boolean fresh = NEW_FEATURE.matcher(question).find();
-    if (starts.isEmpty() && !fresh) return "";
-    if (DumbService.isDumb(project)) {
-      onTurn(t -> t.notice(EiDbBundle.message("ai.flow.indexing")));
-      return "";
-    }
-    onTurn(t -> t.waiting(EiDbBundle.message("ai.flow.reading")));
-    ProgressIndicator indicator = new EmptyProgressIndicator();
-    String broken = "";
-    try {
-      ChatFlow.Flow flow = starts.isEmpty() ? new ChatFlow.Flow(List.of(), List.of(), Set.of())
-                                            : whileNotStopped(() -> chatFlow.follow(indicator, starts, names, fresh || SCREEN.matcher(question).find(), fresh));
-      // 새 기능인데 보고 있는 파일에서 서버까지 이어지지 않으면 비슷한 화면을 하나 골라 본뜨게 한다.
-      if (fresh && !served(starts, flow)) {
-        for (VirtualFile f : whileNotStopped(() -> chatFlow.samples(indicator, question, SAMPLES))) {
-          ChatFlow.Flow like = whileNotStopped(() -> chatFlow.follow(indicator, List.of(f), names, true, true));
-          if (!served(List.of(f), like)) continue;
-          attached.add("[본뜰 비슷한 기능: " + SourceFinder.path(project, f) + "]", f.getName(), f.toNioPath(), ReadAction.compute(() -> MapperFiles.text(f)), Set.of(), AiParts.Rank.FLOW);
-          List<ChatFlow.Stop> both = new ArrayList<>(flow.stops());
-          both.addAll(like.stops());
-          flow = new ChatFlow.Flow(both, flow.broken(), flow.parts());
-          break;
-        }
-      }
-      // 파일 이름 없이 찾을 때는 AI 가 검색으로 직접 따라가므로 알리지 않는다.
-      if (!flow.broken().isEmpty() && pick == null) {
-        String apis = String.join(", ", flow.broken());
-        onTurn(t -> t.notice(EiDbBundle.message("ai.flow.broken", apis)));
-        broken = "\n[서버 쪽을 찾지 못한 API] " + apis + "\n답에 필요하면 「검색:」 으로 주소나 이름의 일부를 찾아 달라고 한다.\n";
-      }
-      List<ChatFlow.Stop> stops = pick == null && scope.isEmpty() ? flow.stops() : closest(flow, pick, attached, AiPick.wide(question) ? WIDE : AiItems.of(question).size());
-      if (listed) {
-        broken += others(stops, List.of(), attached);
-        stops = List.of();
-      }
-      else if (stops.size() < flow.stops().size()) broken += others(flow.stops(), stops, attached);
-      for (ChatFlow.Stop s : stops) {
-        // 골라낸 규칙들이라 파일을 통째로 보낸 것으로 치지 않는다.
-        if (s.part()) attached.add("[퍼블리싱 스타일 " + SourceFinder.path(project, s.file()) + " 에서 이 화면이 쓰는 class 의 규칙만]", s.file().getName(), null, s.text(), s.uses(), AiParts.Rank.FLOW);
-        else attached.add("[이어지는 파일: " + SourceFinder.path(project, s.file()) + "]", s.file().getName(), s.file().toNioPath(), s.text(), s.uses(), AiParts.Rank.FLOW);
-      }
-    }
-    catch (ProcessCanceledException e) {
-      indicator.cancel();
-      throw e;
-    }
-    catch (IOException e) {
-      onTurn(t -> t.notice(EiDbBundle.message("ai.flow.failed", e.getMessage())));
-    }
-    onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
-    return broken;
-  }
-
-  private static String some(List<String> names) {
-    return String.join(", ", names.subList(0, Math.min(names.size(), NOTICE_FILES))) + (names.size() > NOTICE_FILES ? " " + EiDbBundle.message("ai.files.more", names.size() - NOTICE_FILES) : "");
-  }
-
-  /** search 로 찾은, whole(통째로 보내는 파일)이 아닌 파일의 조각. 찾은 파일 이름을 sent 에 더한다. */
-  private String sources(String search, String naming, boolean external, int limit, Set<Path> whole, List<String> first, List<String> sent) {
-    if (limit <= 0) return "";
-    AiSource src = AiSourceService.get(project).source();
-    List<AiSource.Hit> hits = src.search(search, limit, whole, first);
-    if (hits.isEmpty() && !external) hits = src.search(naming, limit, whole, first);
-    for (AiSource.Hit h : hits) sent.add(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")");
-    return hits.isEmpty() ? "" : AiSource.format(hits);
-  }
-
-  /** 계획에 넣을 파일을 AI 가 고르게, 보고 있는 파일과 이름이 이어진 파일들의 경로. */
-  private String family(VirtualFile current) {
-    if (current == null || !current.isInLocalFileSystem()) return "";
-    List<String> names = AiSourceService.get(project).source().family(current.toNioPath(), FAMILY);
-    return names.isEmpty() ? "" : "\n[이름이 이어진 파일] " + current.getName() + " 과 이름이 이어진 파일들이다. 고칠 것 같은데 받지 못한 파일은 「필요: 경로」 로 달라고 한 뒤 계획을 세운다.\n" + String.join("\n", names) + "\n";
-  }
-
-  /** 지난번 Pull 로 들어온 변경 가운데 이 질문에 걸린 것. 읽지 못해도 질문은 보낸다. */
-  private PullChanges.Shared pulled(String question, Attached attached) throws IOException, InterruptedException {
-    boolean all = PullLog.about(question);
-    VirtualFile current = attached.current();
+  /** 지난번 Pull 로 들어온 변경. 읽지 못해도 질문은 보낸다. */
+  private PullChanges.Shared pulled(String question, List<AiParts.Part> parts, VirtualFile current) throws IOException, InterruptedException {
     StringBuilder text = new StringBuilder();
-    for (AiParts.Part p : attached.parts()) if (p.rank() == AiParts.Rank.ASKED || p.rank() == AiParts.Rank.CURRENT) text.append(p.text()).append('\n');
-    if (all) onTurn(t -> t.waiting(EiDbBundle.message("ai.pull.reading")));
+    for (AiParts.Part p : parts) if (p.rank() == AiParts.Rank.ASKED || p.rank() == AiParts.Rank.CURRENT) text.append(p.text()).append('\n');
+    onTurn(t -> t.waiting(EiDbBundle.message("ai.pull.reading")));
     try {
-      PullChanges.Shared s = whileNotStopped(() -> PullChanges.share(project, question, text.toString(), attached.parts().isEmpty() ? null : current, all));
-      if (all && s.sent().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.pull.none")));
+      PullChanges.Shared s = whileNotStopped(() -> PullChanges.share(project, question, text.toString(), current, true));
+      onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
+      if (s.sent().isEmpty()) onTurn(t -> t.notice(EiDbBundle.message("ai.pull.none")));
       return s;
     }
     catch (IOException e) {
-      if (all) onTurn(t -> t.notice(EiDbBundle.message("ai.pull.failed", e.getMessage())));
+      onTurn(t -> t.notice(EiDbBundle.message("ai.pull.failed", e.getMessage())));
       return new PullChanges.Shared("", List.of());
     }
   }
 
   /** 질문 · 붙인 글이 쓰는 테이블을 db 에서 읽고 무엇을 읽었는지 대화에 적는다. 읽지 못해도 질문은 보낸다. */
-  private ChatTables.Found tables(DbConfig db, String question, List<String> before, String given, Attached attached) throws IOException, InterruptedException {
+  private String tables(DbConfig db, String question, String given, List<AiParts.Part> parts) throws IOException, InterruptedException {
     onTurn(t -> t.waiting(EiDbBundle.message("codeflow.new.db.reading")));
     List<String> files = new ArrayList<>();
-    for (AiParts.Part p : attached.parts()) if (p.rank() != AiParts.Rank.IMPORT) files.add(p.text());
-    for (AiParts.Part p : attached.parts()) if (p.rank() == AiParts.Rank.IMPORT) files.add(p.text());
+    for (AiParts.Part p : parts) if (p.rank() != AiParts.Rank.IMPORT) files.add(p.text());
+    for (AiParts.Part p : parts) if (p.rank() == AiParts.Rank.IMPORT) files.add(p.text());
     if (given != null) files.add(given);
     ProgressIndicator indicator = new EmptyProgressIndicator();
     ChatTables.Found f;
     try {
-      f = whileNotStopped(() -> ChatTables.read(project, indicator, db, question, before, files));
+      f = whileNotStopped(() -> ChatTables.read(project, indicator, db, question, List.of(), files));
     }
     catch (ProcessCanceledException e) {
       indicator.cancel();
@@ -3595,7 +2383,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     if (f.error() != null) onTurn(t -> t.notice(EiDbBundle.message("ai.db.failed", db.name, f.error())));
     onTurn(t -> t.waiting(EiDbBundle.message("ai.waiting")));
-    return f;
+    return f.schema();
   }
 
   /** 답의 쿼리를 이미 붙은 접속의 테이블과 견준다. 견줄 수 없으면 null. 실패해도 답은 남긴다. */
@@ -3735,25 +2523,45 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return item;
   }
 
+  /** ⋮ 메뉴의 「정리 저장 폴더」: 지금 폴더를 열거나, 이 프로젝트만 다른 폴더로 정하거나, 공통으로 돌린다. */
+  private final class FolderMenu extends ActionGroup implements DumbAware {
+    FolderMenu() { super(EiDbBundle.message("ai.md.dir"), true); }
+
+    @Override
+    public AnAction @NotNull [] getChildren(AnActionEvent e) {
+      Path now = AiMdFiles.dir(project);
+      boolean own = AiMdFiles.chosen(project);
+      List<AnAction> menu = new ArrayList<>();
+      menu.add(rulesItem(EiDbBundle.message(own ? "ai.md.dir.project" : "ai.md.dir.common", now.toString()), () -> {
+        Files.createDirectories(now);
+        RevealFileAction.openDirectory(now);
+      }));
+      menu.add(rulesItem(EiDbBundle.message("ai.md.dir.choose"), () -> {
+        VirtualFile f = FileChooser.chooseFile(FileChooserDescriptorFactory.createSingleFolderDescriptor(), project, LocalFileSystem.getInstance().refreshAndFindFileByNioFile(now));
+        if (f == null) return;
+        AiMdFiles.choose(project, f.toNioPath());
+        setStatus(EiDbBundle.message("ai.md.dir.project", f.getPresentableUrl()));
+      }));
+      if (own) menu.add(rulesItem(EiDbBundle.message("ai.md.dir.reset"), () -> {
+        AiMdFiles.choose(project, null);
+        setStatus(EiDbBundle.message("ai.md.dir.common", AiMdFiles.common().toString()));
+      }));
+      return menu.toArray(AnAction.EMPTY_ARRAY);
+    }
+  }
+
   private void finishAsk() {
     ApplicationManager.getApplication().invokeLater(() -> {
       if (turn != null) turn.finish();
       turn = null;
       busy = false;
-      Runnable after = afterPlan;
-      afterPlan = null;
       updateButtons();
-      if (after != null) after.run();
-      PlanCard made = autoRun;
-      autoRun = null;
-      if (made != null && made == card && !stop.get()) made.auto();
-      stepped();
       // 답하다 꺼진 엔진을 버튼에 맞춘다.
       refreshEngine();
     });
   }
 
-  /** 질문에 붙일 파일들. real: 실제 메서드 목록과 사용 예, state: 에러 · 열린 파일 따위 지금 상태, sent: state 에 든 것을 화면에 적는 글, current: 보고 있던 파일(없으면 null). */
+  /** 질문에 붙일 파일들. real: 실제 메서드 목록과 사용 예, state: 보고 있는 파일의 에러, sent: state 에 든 것을 화면에 적는 글, current: 보고 있던 파일(없으면 null). */
   private record Attached(List<AiParts.Part> parts, StringBuilder real, StringBuilder state, List<String> sent, VirtualFile current) {
     void add(String kind, VirtualFile f, String text, AiParts.Rank rank, Set<String> names) {
       Path path = f.isInLocalFileSystem() ? f.toNioPath() : null;
@@ -3773,17 +2581,11 @@ public final class AiChatWindow extends JPanel implements Disposable {
       parts.add(new AiParts.Part(head, name, path, text, uses, rank));
     }
 
-    /** 질문이 말한 files 와 현재 파일만 남긴다. */
-    void only(Set<Path> files, Path current) {
-      parts.removeIf(p -> p.path() != null && !files.contains(p.path()) && !p.path().equals(current));
-      parts.replaceAll(p -> p.path() == null || !p.path().equals(current) || p.rank() != AiParts.Rank.ASKED ? p : new AiParts.Part(p.head(), p.name(), p.path(), p.text(), p.uses(), AiParts.Rank.CURRENT));
-    }
-
-    /** 대화 · 찾은 소스가 자리를 다 써도 통째로 갈 파일들. 잘릴 수 있으면 메서드 목록이라도 가야 한다. */
-    Set<Path> surelyWhole() { return AiParts.fit(parts, Set.of(), AiParts.TOTAL_LIMIT - AiParts.HISTORY_LIMIT - SOURCE_LIMIT - 2 * RealMethods.LIMIT).whole(); }
+    /** 자리가 모자라도 통째로 갈 파일들. 잘릴 수 있으면 메서드 목록이라도 가야 한다. */
+    Set<Path> surelyWhole() { return AiParts.fit(parts, Set.of(), AiParts.TOTAL_LIMIT / 2).whole(); }
   }
 
-  /** 읽기 동작 안에서 Moa 가 아는 지금 상태를 out 에 더한다: 보고 있는 파일의 에러 · 열린 파일 · 커밋하지 않은 파일. */
+  /** 읽기 동작 안에서 Moa 가 아는 지금 상태를 out 에 더한다: 보고 있는 파일의 에러. */
   private void state(Attached out) {
     VirtualFile current = out.current();
     if (current == null) return;
@@ -3800,21 +2602,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       out.state().append("\n[에디터에 표시된 에러: ").append(current.getName()).append("]\n").append(String.join("\n", errors)).append('\n');
       out.sent().add(EiDbBundle.message("ai.sent.errors", current.getName(), errors.size()));
     }
-    files("ai.sent.open", "열어 둔 파일", List.of(FileEditorManager.getInstance(project).getOpenFiles()), out);
-    files("ai.sent.changed", "고치고 커밋하지 않은 파일", ChangeListManager.getInstance(project).getAffectedFiles(), out);
   }
 
-  private void files(String key, String head, List<VirtualFile> files, Attached out) {
-    List<String> paths = new ArrayList<>();
-    for (VirtualFile f : files) if (!f.equals(out.current()) && SourceFinder.source(f)) paths.add(SourceFinder.path(project, f));
-    if (paths.isEmpty()) return;
-    List<String> told = AiCuts.first(paths, STATE_FILES, head);
-    out.state().append("\n[").append(head).append("] ").append(String.join(", ", told)).append(more(paths.size() - told.size())).append('\n');
-    out.sent().add(EiDbBundle.message(key, paths.size()));
-  }
-
-  /** 읽기 동작 안에서 out 에 더한다: 보고 있는 파일 · import 하거나 같은 패키지에서 쓰는 프로젝트 클래스 · 짝 매퍼 XML · 프런트 import · JSP/HTML 이 붙인 파일. names 에 이름이 있는 파일은 통째로. 쓰는 매퍼의 XML 도. */
-  private void context(Set<String> names, Attached out) {
+  /** 읽기 동작 안에서 out 에 더한다: 보고 있는 파일 · import 하거나 같은 패키지에서 쓰는 프로젝트 클래스 · 짝 매퍼 XML · 프런트 import · JSP/HTML 이 붙인 파일. names 에 이름이 있는 파일은 통째로. 쓰는 매퍼의 XML 도. whole 이 아니면 보고 있는 파일만. */
+  private void context(boolean whole, Set<String> names, Attached out) {
     Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
     if (editor == null) return;
     Document doc = editor.getDocument();
@@ -3826,6 +2617,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     // 고른 글만으로는 흐름을 알 수 없으니 파일도 같이 보낸다. 이름을 부른 파일이면 고른 글은 그 안에 있다.
     if (sel.hasSelection() && !named) out.add(AiParts.SELECTION, vf, String.valueOf(sel.getSelectedText()), AiParts.Rank.CURRENT, names);
     out.add("현재 파일", vf, doc.getText(), AiParts.Rank.CURRENT, names);
+    if (!whole) return;
     PsiFile psi = PsiManager.getInstance(project).findFile(vf);
     // 인덱싱 중에는 참조를 풀 수 없어 현재 파일만 보낸다.
     if (psi instanceof PsiJavaFile java && !DumbService.isDumb(project)) {
@@ -4084,23 +2876,23 @@ public final class AiChatWindow extends JPanel implements Disposable {
       AnAction fresh = DumbAwareAction.create(e -> panel.clear());
       fresh.getTemplatePresentation().setText(EiDbBundle.message("ai.new"));
       fresh.getTemplatePresentation().setIcon(AllIcons.General.Add);
-      toolWindow.setTitleActions(List.of(fresh));
+      AnAction list = DumbAwareAction.create(e -> panel.showList());
+      list.getTemplatePresentation().setText(EiDbBundle.message("ai.md.list"));
+      list.getTemplatePresentation().setIcon(AllIcons.Vcs.History);
+      toolWindow.setTitleActions(List.of(fresh, list));
       AnAction folder = DumbAwareAction.create(e -> panel.chooseHome());
       folder.getTemplatePresentation().setText(EiDbBundle.message("ai.folder"));
-      toolWindow.setAdditionalGearActions(new DefaultActionGroup(folder, panel.new RulesMenu()));
+      toolWindow.setAdditionalGearActions(new DefaultActionGroup(folder, panel.new RulesMenu(), panel.new FolderMenu()));
     }
   }
 
   /** 「AI 대화」 창을 열고 정해진 글과 질문을 보낸다(오류 · 충돌 설명, 매퍼 점검). */
-  public static void send(Project project, String shown, String question, String context) { send(project, shown, question, context, true); }
-
-  /** search 가 false 면 context 의 소스만 보낸다. */
-  public static void send(Project project, String shown, String question, String context, boolean search) {
+  public static void send(Project project, String shown, String question, String context) {
     ToolWindow w = ToolWindowManager.getInstance(project).getToolWindow(ID);
     if (w == null) return;
     w.activate(() -> {
       Content c = w.getContentManager().getContent(0);
-      if (c != null && c.getComponent() instanceof AiChatWindow panel) panel.askExternal(shown, question, context, search);
+      if (c != null && c.getComponent() instanceof AiChatWindow panel) panel.askExternal(shown, question, context);
     });
   }
 

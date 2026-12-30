@@ -247,7 +247,7 @@ public final class AiLinks {
     return out;
   }
   /**
-   * 찾는 동안 보낸 것들(파일 경로 · 「경로 (a~b줄)」 · 「검색 「…」」)을 사람이 보는 목록으로 줄인다.
+   * 찾는 동안 보낸 것들(파일 경로 · 「경로 (a~b줄)」 · 「검색 「…」」 · 「파일 「…」」 · 「테이블 …」)을 사람이 보는 목록으로 줄인다.
    * 같은 파일은 한 줄에 모아 횟수를 적고 파일 이름만 보인다(이름이 같은 파일이 있으면 맨 앞 폴더를 붙인다). 검색은 아래에 따로 모은다.
    */
   public static String listed(java.util.List<String> sent) {
@@ -256,7 +256,7 @@ public final class AiLinks {
     for (String one : sent) {
       String line = one.strip();
       if (line.isEmpty()) continue;
-      if (line.startsWith("검색")) searches.merge(line, 1, Integer::sum);
+      if (line.startsWith("검색") || line.startsWith("파일 「") || line.startsWith("테이블 ")) searches.merge(line, 1, Integer::sum);
       else files.merge(line.replaceAll("\\s*\\([^()]*줄\\)\\s*$", ""), 1, Integer::sum);
     }
     java.util.Map<String, Integer> names = new java.util.HashMap<>();

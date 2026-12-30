@@ -70,15 +70,7 @@ public final class AiMentionCheck {
     eq(named("저장하면 에러\n\tat com.x.Work1Service.saveWork1(Work1Service.java:3)\n\tat org.spring.Foo.a(Foo.java:1)", null), List.of("api/src/Work1Service.java"), "스택 트레이스");
     check(!index.asked("저장이 안돼", null).certain(), "이름이 없는 질문");
 
-    // 「…처럼」 의 본보기.
-    Set<Path> own = Set.of(root.resolve("api/src/order/OrderMapper.xml"));
-    eq(index.likes("OrderMapper.xml 의 WC_CODE 검색을 4M 목록처럼 INSTR 로 변경", own), Map.of(root.resolve("api/src/part4m/ChangeMapper.xml"), Set.of("searchparam")), "4M 목록처럼");
-    eq(index.likes("OrderMapper.xml 의 WC_CODE 검색을 ChangeMapper.xml처럼 INSTR 로 변경", own), Map.of(), "파일 이름으로 말한 것은 이름으로 고른다");
-    eq(index.likes("OrderMapper.xml 를 4M 목록과 같은 방식으로 WC_CODE 검색", own).keySet(), Set.of(root.resolve("api/src/part4m/ChangeMapper.xml")), "파일 이름 바로 뒤에 말한 본보기");
-    eq(index.likes("OrderMapper.xml 은 지금처럼 두고 WC_CODE 만 봐줘", own), Map.of(), "지금처럼은 본보기가 아니다");
-
     fit();
-    gaps();
     items();
     replaced();
     wrapped();
@@ -104,18 +96,6 @@ public final class AiMentionCheck {
     check(f.whole().contains(Path.of("/w/Small.java")) && f.cut().size() == 2, "작은 파일은 통째로: " + f.cut());
     eq(AiParts.fit(parts, AiSource.names(q), q, 200_000).whole().size(), 3, "자리가 넉넉하면 모두 통째로");
     eq(AiParts.fit(parts, Set.of(), "", 0).sent().size(), 3, "자리가 없어도 멈추지 않는다");
-  }
-
-  private static void gaps() {
-    String seen = "[물어본 파일]\n1\tconst onDeleteRow = () => {\n2\t  removeRows();\n3\t};\n4\tconst removeRows = () => {};\n";
-    String edit = "`ItemList.vue` 의 `onDeleteRow`:\n<<<<<<< SEARCH\n  removeRows();\n=======\n  removeRows();\n  const found = await customer.value.loadCustomerRows([]);\n  // checkNothing();\n  if (!found) showWarn();\n>>>>>>> REPLACE\n";
-    List<AiGaps.Call> calls = AiGaps.called(edit, seen, false);
-    eq(calls, List.of(new AiGaps.Call("value", "loadCustomerRows"), new AiGaps.Call("", "showWarn")), "바꾼 줄이 부르는 것");
-    eq(List.copyOf(index.definitions(calls).keySet()), List.of("loadCustomerRows"), "프로젝트에 있는 것만");
-    eq(AiGaps.called(edit, seen + "5\texport const loadCustomerRows = async (rows) => {\n6\t};\n7\tfunction showWarn() {}\n", false), List.of(), "받은 소스에 있으면 다시 보지 않는다");
-    eq(AiGaps.called("설명: `loadCustomerRows()` 가 원인이다.", seen, false), List.of(), "코드가 아닌 글은 보지 않는다");
-    eq(index.definitions(AiGaps.called("- `onDeleteRow`: loadCustomerRows 가 실패하면 지우지 않는다", seen, true)).keySet(), Set.of("loadCustomerRows"), "계획에 적은 이름");
-    check(AiGaps.same("모두 확인했습니다. 그대로 맞다.") && !AiGaps.same("그대로 맞지 않아 고친다\n```js\na\n```"), "그대로 맞다");
   }
 
   private static void items() {

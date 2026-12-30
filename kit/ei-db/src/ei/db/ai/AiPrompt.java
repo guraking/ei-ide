@@ -440,7 +440,7 @@ public final class AiPrompt {
   public static final String FILE_EXPLAIN_QUESTION = "현재 파일이 무슨 일을 하는지 먼저 한 문단으로 요약하고, 주요 메서드(화면이면 기능)를 하나씩 짧게 설명해 줘.";
   public static final String FILE_BUG_QUESTION =
     "현재 파일에서 버그가 될 곳을 찾아 줘: 값이 없을 때(null · 빈 목록), 조건 빠짐, 예외 처리, 트랜잭션, 동시 실행. " +
-    "문제마다 메서드 이름 · 왜 문제인지 · 수정한 코드를 적어 줘. 문제가 없으면 없다고 해.";
+    "문제마다 메서드 이름 · 왜 문제인지 · 고치는 방법을 적어 줘. 문제가 없으면 없다고 해.";
   public static final String FILE_QUERY_QUESTION =
     "현재 파일에 있는 쿼리를 개선해 줘: 인덱스를 못 타는 조건, 불필요한 조회 · 반복 조회, 잘못된 조인. " +
     "결과가 달라지지 않게 하고, 바꿀 곳과 왜 나아지는지를 적어 줘. 쿼리가 없으면 없다고 해.";
@@ -452,7 +452,7 @@ public final class AiPrompt {
     "어떻게 합치면 되는지. 충돌마다 합친 결과를 코드 블록으로 보여 줘.";
   public static final String MAPPER_QUESTION =
     "이 매퍼 XML 을 위 [테이블] 칼럼과 비교해 점검해 줘: 없는 칼럼 · 오타, 빠진 조인 조건, 바깥 조인 (+) 실수, = NULL 비교, " +
-    "CDATA 로 감싸지 않은 부등호, ${ } 값 자리 위험. 문제마다 SQL 아이디와 수정할 코드를 적어 줘. 문제가 없으면 없다고 해.";
+    "CDATA 로 감싸지 않은 부등호, ${ } 값 자리 위험. 문제마다 SQL 아이디와 고치는 방법을 적어 줘. 문제가 없으면 없다고 해.";
   public static final String COMMIT_QUESTION =
     "위 바뀐 내용으로 한국어 커밋 메시지를 써 줘. 첫 줄은 무엇을 했는지 50자 안 요약, 한 줄 띄우고 「- 」 로 무엇을 왜 바꿨는지 3~6줄. " +
     "코드 블록 · 따옴표 · 설명 없이 메시지만.";

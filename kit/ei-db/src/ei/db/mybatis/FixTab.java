@@ -90,8 +90,6 @@ final class FixTab extends JPanel implements Disposable {
   private static final int FIRST_CHECKED = 3;
   private static final int BUTTON_GAP = 8;
   private static final double MILLIS = 1000;
-  /** 대화 창의 내 질문 말풍선에 보이는 고칠 내용 길이. */
-  private static final int SHOWN_TEXT = 200;
   private static final int CHECK = 0;
   private static final int NUMBER = 1;
   private static final int PLACE = 2;
@@ -422,8 +420,7 @@ final class FixTab extends JPanel implements Disposable {
       return;
     }
     String text = request.text();
-    AiChatWindow.send(project, EiDbBundle.message("codeflow.fix.chat.shown", spots.size(), StringUtil.shortenTextWithEllipsis(text, SHOWN_TEXT, 0)), FixRank.FIX_QUESTION,
-        FixRank.chat(text, traced == null ? "" : traced.start(), spots, whys), false);
+    AiChatWindow.send(project, EiDbBundle.message("codeflow.fix.chat.shown", spots.size(), text), FixRank.FIX_QUESTION, FixRank.chat(text, traced == null ? "" : traced.start(), spots, whys));
   }
 
   /** 체크한 곳을 파일로 묶어 DTO 부터 화면까지 하나씩 고치고, 전 · 후를 나란히 보인다. 멈추면 그때까지 고친 것만 보인다. */

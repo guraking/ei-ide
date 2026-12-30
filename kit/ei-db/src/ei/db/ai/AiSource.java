@@ -59,10 +59,6 @@ public final class AiSource {
   private static final int NAMED_FILES = 5;
   /** 고르지 못한 이름 하나에 알리는 경로 수. */
   private static final int UNCLEAR = 8;
-  /** 답이 부르는 함수로 볼 만한, 같은 이름의 정의 수. */
-  private static final int LIKELY = 6;
-  /** 누구의 메서드인지 모르는 이름을 정의한 파일이 이보다 많으면 고르지 않는다. */
-  private static final int UNSURE = 2;
   /** 파일 이름이 질문에 있을 때 더하는 점수(BM25 한 낱말 몫의 몇 배). */
   static final double NAME_BOOST = 8;
   /** 규칙 파일의 「먼저 볼 곳」 에 든 파일의 점수를 올리는 배수. */
@@ -189,7 +185,7 @@ public final class AiSource {
             return FileVisitResult.CONTINUE;
           }
           try {
-            add(file, (roots.size() > 1 ? root.getFileName() + "/" : "") + root.relativize(file).toString().replace('\\', '/'), attrs.size(), modified, read(file));
+            add(file, relative(root, file), attrs.size(), modified, read(file));
             read[0]++;
             if (read[0] % 500 == 0) progress.accept("소스 인덱싱 중… " + read[0] + "개");
           }
@@ -263,6 +259,16 @@ public final class AiSource {
     starts.addAll(rest);
     return starts.size() > limit ? new ArrayList<>(starts.subList(0, limit)) : starts;
   }
+
+  /** 찾아 읽을 수 있는 파일 모두: 루트 기준 경로 → 파일. 너무 커서 색인하지 않은 자바 · XML · SQL 도 든다. */
+  public synchronized Map<String, Path> all() {
+    Map<String, Path> out = new HashMap<>();
+    for (Integer id : byPath.values()) out.put(docs.get(id).relative(), docs.get(id).path());
+    for (Path p : large) for (Path root : roots) if (p.startsWith(root)) out.putIfAbsent(relative(root, p), p);
+    return out;
+  }
+
+  private String relative(Path root, Path file) { return (roots.size() > 1 ? root.getFileName() + "/" : "") + root.relativize(file).toString().replace('\\', '/'); }
 
   /** 색인에 있는 파일 하나(루트 기준 경로). 색인에 없는 경로는 null(루트 밖 파일을 읽지 않게). */
   public synchronized Path file(String relative) {
@@ -560,119 +566,6 @@ public final class AiSource {
       case "vue", "js", "ts", "jsx", "tsx", "mjs", "cjs" -> FrontFlow.defines(text, name);
       default -> false;
     };
-  }
-
-  /** calls 가운데 프로젝트에 정의가 있는 것: 이름 → 정의한 파일들. 정의가 LIKELY 개를 넘으면(init · handleClick 따위) 어느 것인지 알 수 없어 뺀다. */
-  public synchronized Map<String, List<Path>> definitions(List<AiGaps.Call> calls) {
-    Map<String, List<Path>> out = new LinkedHashMap<>();
-    for (AiGaps.Call c : calls) {
-      String low = c.name().toLowerCase(Locale.ROOT);
-      if (!postings.containsKey(low)) continue;
-      List<Integer> in = documents(low);
-      List<Path> found = new ArrayList<>();
-      for (int doc : in) if (found.size() <= LIKELY && defines(docs.get(doc).path(), c.name())) found.add(docs.get(doc).path());
-      // service.saveOrder → 앞에 적은 이름의 파일이 있으면 그것.
-      List<Path> own = new ArrayList<>();
-      for (Path p : found) if (!c.owner().isEmpty() && baseName(p).toLowerCase(Locale.ROOT).startsWith(c.owner().toLowerCase(Locale.ROOT))) own.add(p);
-      if (!own.isEmpty()) found = own;
-      // 앞에 적은 이름으로 못 가린 이름은 정의가 UNSURE 개 안일 때만 그 파일로 본다(getCode · from 처럼 여러 곳에 있는 이름은 엉뚱한 파일이다).
-      else if (found.size() > UNSURE) {
-        AiCuts.note("이름의 정의 " + UNSURE + "개", "「" + c.name() + "」 의 정의가 " + (found.size() > LIKELY ? LIKELY + "개보다 많아" : found.size() + "개여서") + " 어느 것인지 몰라 보내지 않음");
-        continue;
-      }
-      if (!found.isEmpty() && found.size() <= LIKELY) out.put(c.name(), found);
-    }
-    return out;
-  }
-
-  private static final Pattern LIKE = Pattern.compile("((?:[\\w가-힣·-]+[ \\t]+){0,3}[\\w가-힣·-]+?)[ \\t]*(?:처럼|(?:와|과|이랑|랑)[ \\t]*(?:똑같이|같이|똑같은|동일하게|동일한|같은[ \\t]*(?:방식|모양|방법|식))|(?:을|를)[ \\t]*(?:참고|본떠|따라))");
-  /** 다른 기능이 아니라 지금 · 앞의 것을 가리키는 말. */
-  private static final Pattern NOT_LIKE = Pattern.compile("지금|현재|위|아래|이|그|저|예전|이전|기존|전|앞|원래|평소|다음|이것|그것|아까|방금|보통|일반");
-  private static final Pattern LATIN = Pattern.compile("[A-Za-z0-9]{2,}");
-  private static final int LIKE_FILES = 2;
-
-  /** 「4M 목록처럼」 「주문 화면과 같은 방식으로」 라고 한 본보기의 파일과, 그 안에서 볼 메서드 · 쿼리(소문자). 같은 문단에 적은 파일과 확장자가 같고 문단의 이름이 많이 나오는 것. except 는 이미 고른 파일들. */
-  public synchronized Map<Path, Set<String>> likes(String question, Set<Path> except) {
-    Map<Path, Set<String>> out = new LinkedHashMap<>();
-    for (String block : AiMention.blocks(question)) {
-      Matcher m = LIKE.matcher(block);
-      while (m.find()) {
-        if (out.size() >= LIKE_FILES) {
-          AiCuts.note("본보기 " + LIKE_FILES + "개", "더 찾지 않은 본보기: " + m.group(1));
-          break;
-        }
-        // 파일 · 클래스 이름으로 말한 본보기는 이미 이름으로 골랐다.
-        String last = m.group(1).replaceFirst(".*\\s", "");
-        int at = m.end(1) - last.length();
-        boolean named = at > 0 && block.charAt(at - 1) == '.' || AiMention.joined(last);
-        Path best = named ? null : like(m.group(1), block, except, out);
-        if (best != null) out.putIfAbsent(best, busiest(best, AiMention.of(block)));
-      }
-    }
-    return out;
-  }
-
-  /** file 에서 문단의 이름이 가장 여럿 나오는 메서드 · 쿼리(소문자). 없으면 빈 묶음. */
-  private static Set<String> busiest(Path file, AiMention.Read block) {
-    String text;
-    try {
-      text = read(file);
-    }
-    catch (IOException e) {
-      return Set.of();
-    }
-    Map<String, Set<String>> has = new LinkedHashMap<>();
-    for (List<AiMention.Mention> kind : List.of(block.names(), block.weak())) for (AiMention.Mention m : kind) {
-      Matcher at = Pattern.compile("(?i)(?<![\\w$])" + Pattern.quote(m.name()) + "(?![\\w$])").matcher(text);
-      while (at.find()) {
-        String in = AiLinks.method(text, at.start()).toLowerCase(Locale.ROOT);
-        if (!in.isEmpty()) has.computeIfAbsent(in, k -> new HashSet<>()).add(m.name());
-      }
-    }
-    String best = null;
-    for (String in : has.keySet()) if (best == null || has.get(in).size() > has.get(best).size()) best = in;
-    return best == null ? Set.of() : Set.of(best);
-  }
-
-  private Path like(String phrase, String block, Set<Path> except, Map<Path, Set<String>> out) {
-    // 가까운 두 낱말만 본보기의 이름이다.
-    String[] said = phrase.strip().split("\\s+");
-    if (NOT_LIKE.matcher(said[said.length - 1]).matches()) return null;
-    String near = String.join(" ", Arrays.copyOfRange(said, Math.max(0, said.length - 2), said.length));
-    List<String> latin = new ArrayList<>();
-    Matcher m = LATIN.matcher(near);
-    while (m.find()) latin.add(m.group().toLowerCase(Locale.ROOT));
-    Map<String, Double> idf = new HashMap<>();
-    int live = docs.size() - dead.size();
-    Set<String> korean = words(String.join(" ", HANGUL.matcher(near).results().map(r -> r.group()).toList())).keySet();
-    Set<String> names = new LinkedHashSet<>();
-    for (String n : names(block)) if (!latin.contains(n)) names.add(n);
-    Set<String> exts = new HashSet<>();
-    for (AiMention.Mention f : AiMention.of(block).files()) exts.add(f.name().substring(f.name().lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
-    Map<Integer, Double> score = new HashMap<>();
-    for (Set<String> kind : List.of(korean, names)) for (String w : kind) {
-      if (!postings.containsKey(w)) continue;
-      List<Integer> in = documents(w);
-      double v = Math.log(1 + (live - in.size() + 0.5) / (in.size() + 0.5));
-      idf.put(w, v);
-      for (int doc : in) score.merge(doc, v, Double::sum);
-    }
-    Path best = null;
-    double top = 0;
-    for (Map.Entry<Integer, Double> e : score.entrySet()) {
-      Doc d = docs.get(e.getKey());
-      if (except.contains(d.path()) || out.containsKey(d.path()) || !exts.isEmpty() && !exts.contains(extension(d.path()))) continue;
-      String path = d.relative().toLowerCase(Locale.ROOT);
-      double v = e.getValue();
-      // 4M · MCO 는 폴더나 파일 이름에 있어야 그 기능이다.
-      if (!latin.stream().allMatch(path::contains)) continue;
-      if (latin.isEmpty() && korean.stream().noneMatch(w -> postings.containsKey(w) && documents(w).contains(e.getKey()))) continue;
-      if (v > top || v == top && best != null && d.path().compareTo(best) < 0) {
-        top = v;
-        best = d.path();
-      }
-    }
-    return best;
   }
 
   /** 붙여 넣은 코드의 이름 · 한 낱말이 가리키는 파일. 많으면 파일을 고른 말이 아니다. */

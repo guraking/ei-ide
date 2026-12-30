@@ -185,9 +185,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     revalidate();
   }
 
-  /** 안에 든 것의 높이가 바뀌었다. */
-  void grown() { following(() -> {}); }
-
   /** change 전에 맨 아래를 보고 있었으면 change 뒤에도 맨 아래를 보인다. */
   private void following(Runnable change) {
     JScrollBar bar = scroll.getVerticalScrollBar();
@@ -360,11 +357,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return button[0];
   }
 
-  /** 여러 건을 나눠 물을 때 기다리는 줄 앞에 붙이는 「2/5 · 」. */
-  private String part = "";
-
-  void part(String text) { part = text; }
-
   /** 질문 하나와 그 답. */
   final class Turn extends NonOpaquePanel {
     private final StringBuilder answer = new StringBuilder();
@@ -381,9 +373,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 답의 이름에 링크를 다는 일. 답이 끝나고 정해진다. */
     private @Nullable UnaryOperator<String> linker;
     private Consumer<String> go = to -> {};
-    private @Nullable PlanCard card;
-    private @Nullable JBTextArea memo;
-    private ActionLink memoLink;
     /** 답의 코드 → 고치기 전 글과 넣는 일. */
     private Map<String, Shown> shown = Map.of();
 
@@ -398,35 +387,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       add(wait);
     }
 
-    /** 찾은 내용을 적은 메모. 답을 기다리는 동안 펼쳐 두고 글만 바꾼다. */
-    void memo(String title, String text) {
-      if (memo == null) {
-        JBTextArea area = plain(text);
-        memo = area;
-        area.setForeground(NamedColorUtil.getInactiveTextColor());
-        area.setBorder(JBUI.Borders.emptyLeft(20));
-        memoLink = new ActionLink(title);
-        memoLink.setIcon(AllIcons.General.ArrowDown);
-        memoLink.addActionListener(e -> memoOpen(!area.isVisible()));
-        JPanel p = new NonOpaquePanel(new Stack(4));
-        JPanel head = new AiChip.Row(0);
-        head.add(memoLink);
-        p.add(head);
-        p.add(area);
-        following(() -> add(p, getComponentZOrder(body)));
-      }
-      else following(() -> {
-        memo.setText(text);
-        AiTranscript.this.revalidate();
-      });
-    }
-
-    private void memoOpen(boolean open) {
-      memo.setVisible(open);
-      memoLink.setIcon(open ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
-      AiTranscript.this.revalidate();
-    }
-
     /** 답이 나오기 전까지 보이는 한 줄. */
     void waiting(String text) {
       if (answer.length() > kept) return;
@@ -438,7 +398,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (!clock.isRunning()) clock.start();
     }
 
-    private void tick() { wait.setText(part + waitText + " · " + took(System.currentTimeMillis() - started)); }
+    private void tick() { wait.setText(waitText + " · " + took(System.currentTimeMillis() - started)); }
 
     private void waited() {
       clock.stop();
@@ -533,15 +493,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       render();
     }
 
-    /** 답의 글 대신 계획 카드를 보인다. 답을 마친 뒤에 부른다. */
-    void card(PlanCard card) {
-      this.card = card;
-      following(() -> {
-        body.setVisible(false);
-        add(card, getComponentZOrder(body));
-      });
-    }
-
     /** 답 위에 적는 알림(규칙 파일을 못 읽음 · 잘림). */
     void notice(String text) {
       JBTextArea area = plain(text);
@@ -567,10 +518,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       following(() -> add(area));
     }
 
-    /** 답 아래의 단추. */
-    void action(AiChip button) {
-      JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-      row.add(button);
+    /** 답 아래 한 줄에 놓는 단추들. */
+    void action(AiChip... buttons) {
+      JPanel row = new AiChip.Row(6);
+      for (AiChip b : buttons) row.add(b);
       following(() -> add(row));
     }
 
@@ -581,7 +532,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       waited();
       render();
       for (View v : views) v.done();
-      if (memo != null) memoOpen(false);
     }
 
     /** 답을 다 받았다: 글과 코드가 섞인 답 전체를 복사하는 아이콘을 단다. */
@@ -642,7 +592,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private void release() {
       render.stop();
       clock.stop();
-      if (card != null) card.release();
       for (View v : views) v.release();
       views.clear();
     }

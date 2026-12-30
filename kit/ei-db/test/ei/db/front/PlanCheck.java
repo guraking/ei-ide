@@ -1,7 +1,5 @@
 package ei.db.front;
 
-import ei.db.ai.AiChat;
-import ei.db.ai.AiDig;
 import ei.db.ai.AiRules;
 
 import java.util.List;
@@ -91,34 +89,12 @@ public final class PlanCheck {
     eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
     eq(AiRules.under("/w/order-api2/A.java", first), false);
     eq(AiRules.first(AiRules.TEMPLATE), "[]");
-    // 도구 호출을 Moa 가 읽는 줄로 바꾸면 해석이 그대로 읽는다.
-    String tooled = AiDig.TOOLS.said().apply(List.of(
-      new AiChat.Call("note", java.util.Map.of("text", "OrderList.vue 120, 창고 조건이 빠짐\nOrderMapper.xml selectList, WH_CD 조건 없음")),
-      new AiChat.Call("read_file", java.util.Map.of("path", "OrderService.java")),
-      new AiChat.Call("read_file", java.util.Map.of("path", "OrderMapper.xml", "from", 120L, "to", 260L)),
-      new AiChat.Call("search", java.util.Map.of("text", "WH_CD | whCd", "scope", "*Mapper.xml")),
-      new AiChat.Call("search", java.util.Map.of("text", "handleFileUpload"))));
-    eq(Plan.needs(tooled), "[OrderService.java, OrderMapper.xml:120~260]");
-    eq(Plan.searches(tooled), "[WH_CD | whCd @ Mapper.xml, handleFileUpload]");
-    // 도구로 받은 검색은 정규식 · 괄호 · 쉼표를 그대로 둔다.
-    eq(Plan.searches(tooled, true), "[WH_CD | whCd @ *Mapper.xml, handleFileUpload]");
     eq(Plan.searches("검색: 이슈.*공유|공유.*이슈\n검색: MAX(SEQ), 1 @ *Mapper.xml", true), "[이슈.*공유|공유.*이슈, MAX(SEQ), 1 @ *Mapper.xml]");
     // 글로 적은 검색도 여러 줄에 걸쳐 찾는 「.*」 과 「\\(」 는 그대로 둔다.
     eq(Plan.searches("검색: `\\(SELECT.*FROM TB_PIECE`"), "[\\(SELECT.*FROM TB_PIECE]");
     StringBuilder nine = new StringBuilder();
     for (int i = 1; i <= 9; i++) nine.append("필요: File").append(i).append(".java\n");
     eq(Plan.needs(nine.toString()).size(), 9);
-    eq(tooled.startsWith("메모: OrderList.vue 120, 창고 조건이 빠짐\n메모: OrderMapper.xml selectList"), true);
-    String done = AiDig.TOOLS.said().apply(List.of(new AiChat.Call("finish", java.util.Map.of("cause", "창고 조건이 쿼리에 없다. a.b 는 그대로다. 그래서 다 나온다.", "places", List.of("OrderMapper.xml selectList: WH_CD 조건 추가", "OrderList.vue search")))));
-    eq(done, "원인:\n- 창고 조건이 쿼리에 없다.\n- a.b 는 그대로다.\n- 그래서 다 나온다.\n\n고칠 곳:\n- OrderMapper.xml selectList: WH_CD 조건 추가\n- OrderList.vue search\n");
-    eq(AiDig.places(done), "[OrderMapper.xml, OrderList.vue]");
-    eq(AiDig.sentences("서버가 「제출할 수 없습니다. 사양서를 작성해 주세요.」 를 던진다. 화면은 그대로다.").toString(), "[서버가 「제출할 수 없습니다. 사양서를 작성해 주세요.」 를 던진다., 화면은 그대로다.]");
-    ei.db.ai.AiNote causeNote = new ei.db.ai.AiNote("q");
-    causeNote.said(done);
-    eq(causeNote.found().contains("## 찾은 원인\n원인:\n- 창고 조건이 쿼리에 없다.") && causeNote.found().contains("- OrderList.vue search"), true);
-    eq(Plan.needs(done) + "" + Plan.searches(done), "[][]");
-    eq(AiDig.question(AiDig.TOOLS.said().apply(List.of(new AiChat.Call("ask_user", java.util.Map.of("question", "어느 화면인가요?"))))), "어느 화면인가요?");
-    ei.db.ai.Json.parse(AiDig.TOOLS.json());
     String mixed = "메모: 본 것\n\n필요: 검색: handleFileUpload\n필요: 검색: mapsUseYn\n\n있어야 확정할 수 있다.\n";
     eq(Plan.searches(mixed), "[handleFileUpload, mapsUseYn]");
     eq(Plan.needs(mixed), "[]");

@@ -4,25 +4,19 @@ import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
-import ei.db.ai.AiCuts;
 import ei.db.ai.AiLines;
-import ei.db.ai.AiNote;
 import ei.db.ai.AiParts;
 import ei.db.ai.AiSource;
 import ei.db.ai.ide.AiSourceService;
 import ei.db.DbConfig;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -124,73 +118,8 @@ public final class SourceShare {
   /** 검색 결과의 머리 줄. */
   public static String searched(String word) { return "[검색: " + word + "]\n"; }
 
-  /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 자리가 모자라면 asked 의 메서드만. 없으면 sent 가 비었다. */
-  public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room, List<Path> scope) {
-    List<SourceFinder.Source> found = new ArrayList<>();
-    for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) {
-      if (inside(s.file().toNioPath(), scope) && already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s.with(asked));
-    }
-    StringBuilder b = new StringBuilder("[보낸 소스] 프로젝트에서 더 찾은 소스다.\n");
-    List<Sent> sent = new ArrayList<>();
-    sources(b, found, sent, new ArrayList<>(), already, Math.min(LIMIT, room));
-    return new Shared(b.toString(), sent);
-  }
-
-  /** names 가 말한 파일들을 자리를 고르게 나눠 보낸다. 자리보다 큰 파일은 asked(소문자)의 메서드 · 쿼리만. */
-  public static Shared places(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room, List<Path> scope) {
-    Map<String, SourceFinder.Source> found = new LinkedHashMap<>();
-    for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) if (inside(s.file().toNioPath(), scope)) found.putIfAbsent(s.label(), s.with(asked));
-    List<SourceFinder.Source> small = new ArrayList<>(found.values());
-    small.sort(Comparator.comparingInt(s -> s.text().length()));
-    StringBuilder b = new StringBuilder();
-    List<Sent> sent = new ArrayList<>();
-    for (int k = 0; k < small.size() && room - b.length() >= LEAST; k++) sources(b, List.of(small.get(k)), sent, new ArrayList<>(), already, Math.min(LIMIT, (room - b.length()) / (small.size() - k)));
-    return new Shared(b.toString(), sent);
-  }
-
-  /** 후보 하나에서 보내는 길이(글자)와, 그 파일에 무엇이 더 있는지 적는 길이. */
   /** 조각으로 못 보낸 곳 가운데 자리를 알리는 수. */
   private static final int MORE_PLACES = 30;
-  private static final int CANDIDATE = 12_000;
-  private static final int CANDIDATE_MAP = 400;
-
-  /** 후보들에서 질문에 맞은 메서드 · 쿼리만 앞에서부터 자리만큼 보낸다. done 에는 보냈거나 읽지 못한 후보를 더한다. */
-  public static Shared candidates(Project project, List<AiNote.Candidate> all, List<AiNote.Candidate> done, Set<String> already, int room, List<Path> scope) {
-    AiSource source = AiSourceService.get(project).source();
-    StringBuilder b = new StringBuilder();
-    List<Sent> sent = new ArrayList<>();
-    for (AiNote.Candidate c : all) {
-      int left = Math.min(CANDIDATE, room - b.length() - HEAD - CANDIDATE_MAP);
-      if (left < LEAST) {
-        AiCuts.note("후보 소스 자리 " + room + "자", "자리가 모자라 후보 " + (all.size() - all.indexOf(c)) + "개를 이번 차례에 보내지 않음: " + c.path() + " 부터");
-        break;
-      }
-      done.add(c);
-      Path file = source.file(c.path());
-      if (file == null || !inside(file, scope)) continue;
-      String text;
-      try {
-        text = AiSource.read(file);
-      }
-      catch (IOException e) {
-        // 색인한 뒤 지워진 파일.
-        continue;
-      }
-      Set<String> asked = new HashSet<>();
-      for (String m : c.members()) asked.add(m.toLowerCase(Locale.ROOT));
-      String label = SourceFinder.path(project, file.toString().replace('\\', '/'));
-      String some = asked.isEmpty() ? text.length() <= left ? text : null : AiParts.pick(text, asked, left);
-      if (some == null) some = AiLines.slice(text, new AiLines.Range(1, Integer.MAX_VALUE), label, left / 2);
-      if (some.length() < text.length()) {
-        some = some.stripTrailing() + "\n" + AiLines.map(text, label, CANDIDATE_MAP);
-        AiCuts.note("후보 소스 " + CANDIDATE + "자", label + " " + text.length() + "자 가운데 " + (asked.isEmpty() ? "앞부분" : "맞은 쿼리 · 메서드 " + asked) + " 만 보냄");
-      }
-      if (!already.add(label + "\0" + some)) continue;
-      b.append("── ").append(label).append(" ──\n").append(some.stripTrailing()).append("\n\n");
-      sent.add(new Sent(label, label));
-    }
-    return new Shared(b.toString(), sent);
-  }
 
   /** scope 의 폴더들 안에 있는가. scope 가 비었거나 파일이 아니면 그렇다. */
   public static boolean inside(@Nullable Path file, List<Path> scope) { return scope.isEmpty() || file == null || scope.stream().anyMatch(file::startsWith); }

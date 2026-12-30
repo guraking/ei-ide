@@ -489,7 +489,7 @@ public class AiCheck {
     eq(AiChat.body(List.of(), "high", null, true).contains("temperature"), false);
     eq(AiChat.body(List.of(), "high", null, true, 8000).contains(",\"max_tokens\":8000,\"chat_template_kwargs\""), true);
     eq(AiChat.body(List.of(), "high", null, true).contains("max_tokens"), false);
-    eq(AiChat.body(List.of(), "high", null, true, 0, "[]").contains(",\"tools\":[],\"tool_choice\":\"required\",\"parallel_tool_calls\":true,\"chat_template_kwargs\""), true);
+    eq(AiChat.body(List.of(), "high", null, true, 0, "[]").contains(",\"tools\":[],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"chat_template_kwargs\""), true);
     eq(AiChat.body(List.of(), "high", null, true).contains("tools"), false);
     // 엔진이 보내는 모양: 이름은 첫 줄에만, 인자는 칸 번호별로 잘게 나뉘어 온다.
     java.util.Map<Integer, String[]> calling = new java.util.TreeMap<>();
@@ -499,8 +499,15 @@ public class AiCheck {
     AiChat.calls("data: {\"choices\":[{\"finish_reason\":null,\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"b\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"{\\\"text\\\":\"}}]}}]}", calling);
     AiChat.calls("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"글\"}}]}", calling);
     List<AiChat.Call> got = AiChat.called(calling);
-    eq(got.size(), 1);
-    eq(got.get(0).name() + got.get(0).args(), "read_file{path=A.vue}");
+    eq(got.size(), 2);
+    eq(got.get(0).name() + got.get(0).args() + got.get(0).id(), "read_file{path=A.vue}a");
+    // 끊긴 인자는 부른 쪽이 AI 에게 알리게 null 로 남기고, 되보내는 글은 읽히는 JSON 으로 둔다.
+    eq(got.get(1).args() == null, true);
+    eq(got.get(1).json(), "{}");
+    // 부른 도구와 결과를 되보내는 모양.
+    String talk = AiChat.body(List.of(AiChat.Message.answer(new AiChat.Answer("", "생각", List.of(got.get(0)))), AiChat.Message.result(got.get(0), "내용")), "high", null, true, 0, "[]");
+    if (!talk.contains("{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"생각\",\"tool_calls\":[{\"id\":\"a\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"A.vue\\\"}\"}}]},{\"role\":\"tool\",\"content\":\"내용\",\"tool_call_id\":\"a\",\"name\":\"read_file\"}")) throw new AssertionError(talk);
+    ei.db.ai.Json.parse(talk);
     eq(AiChat.body(List.of(), "high", 0.2, true).contains("\"temperature\":0.2"), true);
     eq(AiChat.body(List.of(), "high", null, false).contains("\"temperature\":0.6,\"top_p\":0.95,\"top_k\":20"), true);
     ei.db.ai.Json.parse(AiChat.body(List.of(AiChat.Message.user("글")), "high", null, true));
