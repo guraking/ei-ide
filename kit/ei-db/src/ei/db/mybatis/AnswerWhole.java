@@ -1142,13 +1142,13 @@ public final class AnswerWhole {
     return out;
   }
 
-  /** 묶음의 SEARCH 줄이 많이 든 자바 · 매퍼부터. 화면 파일의 차례는 그대로다. */
+  /** 묶음의 SEARCH 줄이 많이 든 파일부터. 같은 수면 차례는 그대로다. 모양이 같은 화면 둘 가운데 그 줄이 더 많은 쪽이 고치려던 파일이다. */
   private static List<Source> likely(String block, List<Source> sources) {
     Matcher m = PARTS.matcher(block.strip());
     Set<String> want = new LinkedHashSet<>();
     if (m.matches()) for (String l : m.group(1).split("\n")) if (!l.isBlank()) want.add(l.strip());
     Map<Source, Long> count = new HashMap<>();
-    for (Source s : sources) count.put(s, script(s) ? 0 : s.text().lines().map(String::strip).filter(want::contains).distinct().count());
+    for (Source s : sources) count.put(s, s.text().lines().map(String::strip).filter(want::contains).distinct().count());
     List<Source> out = new ArrayList<>(sources);
     out.sort(Comparator.comparingLong((Source s) -> -count.get(s)));
     return out;

@@ -52,6 +52,30 @@ public final class AiDig {
   public static final int PUSHES = 2;
   public static final String GO_ON = "아직 끝나지 않았다. 더 읽어야 하면 read_file · search 를 부르고, 원인을 읽은 줄로 설명할 수 있으면 finish 를 부른다. note 만 부르고 끝내지 않는다.";
 
+  /** 코드를 쓴 뒤, 요청과 사용자가 답한 조건을 코드의 조건식과 견주게 하는 글. */
+  public static final String MATCH = """
+      [Moa 확인] 요청 글과 사용자가 답한 글에 적힌 조건을 하나씩, 방금 쓴 코드와 견준다.
+      조건은 개수 · 범위 · 「~일 때만」 · 「이상 / 이하 / 초과 / 미만」 · 상태 · 대상 · 「유지 / 삭제」 같은 것이다.
+      - 조건마다 한 줄로 쓴다: 「- 요청: (요청의 말 그대로) / 코드: (그 조건을 쓴 코드 한 줄) / 같음」 또는 「… / 다름: (어떻게 다른지)」.
+      - 요청보다 넓거나 좁게 쓴 것은 다름이다. 값이 없을 때 · 0개일 때 · 경계값에서 요청과 다르게 움직이면 다름이다.
+      - 요청에 없는 조건을 코드에 더했으면 그것도 한 줄로 적고 다름이라고 쓴다.
+      - 다름이 없으면 줄들 뒤에 「모두 같음」 한 줄을 쓰고 끝낸다. 코드를 다시 쓰지 않는다.
+      - 다름이 있으면 그 묶음만 다시 쓴다. SEARCH 는 앞에서 쓴 그 묶음의 SEARCH 와 글자 하나 다르지 않게 쓰고 REPLACE 만 고친다. 다름이 아닌 묶음은 다시 쓰지 않는다.
+      """;
+
+  private static final Pattern DIFFERS = Pattern.compile("(?m)^\\s*[-*]\\s*요청\\s*[:：].*/\\s*다름.*$");
+
+  /** 견준 답에서 「다름」 이라고 적은 줄들. */
+  public static List<String> differs(String reply) {
+    List<String> out = new ArrayList<>();
+    Matcher m = DIFFERS.matcher(reply);
+    while (m.find()) out.add(m.group().strip().replaceFirst("^[-*]\\s*", ""));
+    return out;
+  }
+
+  /** 앞에서 원인을 이미 적었는데 메모만 남겼을 때. 할 일이 없어 읽은 곳을 다시 달라고 하지 않게 한다. */
+  public static final String GO_ON_KNOWN = "아직 끝나지 않았다. 원인은 앞에서 이미 적었다. 더 확인할 것이 없으면 finish 를 그 원인과 고칠 곳으로 부른다. 이미 읽은 파일 · 줄은 다시 달라고 하지 않는다. 아직 읽지 않은 곳이 꼭 필요할 때만 read_file · search 를 부른다.";
+
   /** 한도에서 끊긴 답 · 되풀이해서 끊은 답 뒤에 다시 물을 때 앞에 두는 글. */
   public static final String CUT_REPLY = "(끊긴 답이라 버렸다)";
   public static final String SHORTER = "앞의 답은 길이 한도에서 끊겨 버렸다. 한 차례에 한 걸음만 한다: 길게 설명하지 말고 필요한 도구만 짧게 부른다.";
@@ -161,8 +185,10 @@ public final class AiDig {
   private static String one(String text) { return text.replaceAll("\\s*\\R\\s*", " ").strip(); }
 
   public static final int PICK_MOST = 6_000;
+  /** 번호 · 낱말만 고르는 첫 답의 한도. 넘기면 생각을 줄여 한 번 더 묻는다. 그림을 읽는 답은 PICK_MOST 그대로다. */
+  public static final int PICK_FIRST = 3_000;
   /** 후보를 고르다 한도에서 끊겨 다시 물을 때 붙이는 글. */
-  public static final String PICK_AGAIN = "\n\n[알림] 앞의 답은 길게 따지다가 끊겼다. 따지는 글 없이 「고름:」 줄부터 바로 쓴다.";
+  public static final String PICK_AGAIN = "\n\n[알림] 앞의 답은 길게 따지다가 끊겼다. 따지는 글 없이 위에서 정한 답 모양 그대로 바로 쓴다.";
   public static final int ROUND_MOST = 8_000;
   public static final int ANSWER_MOST = 24_000;
   /** 고른 것 말고 이름만 알리는 후보 수. */
@@ -223,8 +249,14 @@ public final class AiDig {
     Matcher m = ADVICE.matcher(question);
     if (!m.matches() || m.group(1).isBlank()) return question;
     boolean wrapped = question.substring(m.end(1), m.start(2)).contains("(") && m.group(2).endsWith(")");
-    return m.group(1).strip() + "\n   - 추천: " + (wrapped ? m.group(2).substring(0, m.group(2).length() - 1).strip() : m.group(2));
+    String advice = wrapped ? m.group(2).substring(0, m.group(2).length() - 1).strip() : m.group(2);
+    // 「추천 — 까닭」 을 한 줄에 몰아 적었으면 까닭을 아래 줄로 내린다.
+    Matcher why = WHY.matcher(advice);
+    if (why.matches()) advice = why.group(1).strip() + "\n   - 까닭: " + why.group(2).strip();
+    return m.group(1).strip() + "\n   - 추천: " + advice;
   }
+
+  private static final Pattern WHY = Pattern.compile("(?s)(.{1,40}?)\\s+[—–-]\\s+(.{12,})");
 
   /** 처음 말한 원인을 되짚게 하는 글. */
   public static final String CHECK = """

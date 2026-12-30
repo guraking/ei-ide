@@ -175,6 +175,26 @@ public final class AiEdits {
     return out.append(tail) + "\n" + second;
   }
 
+  /** 답의 묶음 가운데 SEARCH 가 같은 것을 고쳐 쓴 묶음으로 바꾼 답. 같은 SEARCH 가 없는 묶음은 끝에 잇는다. */
+  public static String swapped(String answer, String fixes) {
+    String out = answer;
+    StringBuilder rest = new StringBuilder();
+    Matcher fix = BLOCK.matcher(fixes);
+    while (fix.find()) {
+      String search = fix.group(1).strip();
+      boolean put = false;
+      Matcher old = BLOCK.matcher(out);
+      while (old.find()) {
+        if (!old.group(1).strip().equals(search)) continue;
+        out = out.substring(0, old.start()) + fix.group() + out.substring(old.end());
+        put = true;
+        break;
+      }
+      if (!put) rest.append("\n\n").append(fix.group());
+    }
+    return out + rest;
+  }
+
   /** 이보다 짧은 문장(글자)은 되풀이해도 둔다. */
   private static final int REPEATED = 20;
   private static final Pattern FILE_LINE = Pattern.compile("^\\s*[*#\\s]*(?:새\\s*)?파일[*]*\\s*[:：].*");

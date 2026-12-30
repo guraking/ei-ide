@@ -1469,6 +1469,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         return;
       }
       if (change && !first.stopped()) first = items(talk, first, Plan.goes(question) ? listed(past, question) : question, false);
+      if (change && !first.stopped()) first = matched(talk, first);
       if (explain && !first.stopped()) first = items(talk, first, question, true);
       if (explain && AiSpots.sweep(question) && !first.stopped()) first = rest(talk, first, spots, lines);
       if (lines != null) first = first.with(AiSpots.placed(first.text(), spots, lines));
@@ -1645,7 +1646,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 도구로 받는 차례는 원인을 적어야만 끝난다. 메모만 남긴 답은 끝이 아니다.
       if (!asks && wonder.isEmpty() && !noTools && !r.text().contains(AiDig.CAUSE_HEAD) && pushed < AiDig.PUSHES) {
         pushed++;
-        k.msgs().add(AiChat.Message.more(AiDig.GO_ON));
+        k.msgs().add(AiChat.Message.more(caused == null ? AiDig.GO_ON : AiDig.GO_ON_KNOWN));
         continue;
       }
       if (!asks) {
@@ -1935,6 +1936,22 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean asked = false;
     for (AiChat.Message m : past) if (m.role().equals("assistant")) asked = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
     return asked;
+  }
+
+  /** 코드가 요청 · 사용자 답의 조건과 같은지 한 번 견주게 하고, 다르게 쓴 묶음만 바꾼다. */
+  private Reply matched(Talk k, Reply first) throws IOException, InterruptedException {
+    if (!AiEdits.marked(first.text()) || k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first;
+    onTurn(t -> t.restart(EiDbBundle.message("ai.match.checking")));
+    k.msgs().add(AiChat.Message.assistant(first.text()));
+    k.msgs().add(AiChat.Message.user(AiDig.MATCH));
+    Reply more = reply(k);
+    List<String> differs = AiDig.differs(more.text());
+    k.msgs().remove(k.msgs().size() - 1);
+    k.msgs().remove(k.msgs().size() - 1);
+    if (more.stopped() || differs.isEmpty()) return first;
+    String text = AiEdits.marked(more.text()) ? AiEdits.swapped(first.text(), more.text()) : first.text();
+    String head = EiDbBundle.message(text.equals(first.text()) ? "ai.match.left" : "ai.match.fixed");
+    return merged(first, more, text + "\n\n## " + head + "\n- " + String.join("\n- ", differs));
   }
 
   /** 번호를 매긴 요청에서 답이 빠뜨린 항목만 한 번 더 물어 답 뒤에 잇는다. */
@@ -3138,7 +3155,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       try {
         String said;
         try {
-          said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, AiDig.PICK_MOST, stop, piece -> {}, timings -> {
+          said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, pictures.isEmpty() ? AiDig.PICK_FIRST : AiDig.PICK_MOST, stop, piece -> {}, timings -> {
             engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
             onTurn(t -> t.speed.add(timings));
           }, percent -> {});

@@ -140,6 +140,15 @@ public final class AiWorkCheck {
     asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");
     eq(asked.asking(), "## 확인한 사실\n- A.java 10: 초기값이 빈 목록\n\n## 새로 확인한 사실\n- B.vue 20: 버튼 조건", "묻는 답: 요청 글 없이, 같은 사실은 한 번만");
     eq(new AiNote("q").asking(), "", "찾은 것이 없으면 빈 글");
+    String wrote = "설명\n<<<<<<< SEARCH\n  a > 0,\n=======\n  a > 0 &&\n  list.length > 1,\n>>>>>>> REPLACE\n끝\n<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE";
+    String redo = "- 요청: 1개일 때만 숨김 / 코드: list.length > 1 / 다름: 0개일 때도 숨긴다\n- 요청: PL 유지 / 코드: new Set / 같음\n<<<<<<< SEARCH\n  a > 0,\n=======\n  a > 0 &&\n  list.length !== 1,\n>>>>>>> REPLACE";
+    eq(AiDig.differs(redo), List.of("요청: 1개일 때만 숨김 / 코드: list.length > 1 / 다름: 0개일 때도 숨긴다"), "견준 답에서 다름 줄만");
+    eq(AiDig.differs("- 요청: PL 유지 / 코드: new Set / 같음\n모두 같음"), List.of(), "다름이 없으면 빈 목록");
+    String swap = ei.db.front.AiEdits.swapped(wrote, redo);
+    check(swap.contains("list.length !== 1") && !swap.contains("list.length > 1") && swap.contains("\ny\n") && swap.startsWith("설명") && swap.indexOf("!== 1") < swap.indexOf("끝"), "SEARCH 가 같은 묶음만 그 자리에서 바뀐다");
+    check(ei.db.front.AiEdits.swapped(wrote, "<<<<<<< SEARCH\nz\n=======\nw\n>>>>>>> REPLACE").endsWith(">>>>>>> REPLACE\n\n<<<<<<< SEARCH\nz\n=======\nw\n>>>>>>> REPLACE"), "같은 SEARCH 가 없는 묶음은 끝에 잇는다");
+    check(AiDig.question("질문: 1) 버튼을 숨길까요? (추천: 1개만 숨김 — 여러 개일 때는 추가 PL 선정이 필요할 수 있음) 2) 범위는? (추천: 모두)").contains("   - 추천: 1개만 숨김\n   - 까닭: 여러 개일 때는 추가 PL 선정이 필요할 수 있음"), "추천 줄의 까닭은 아래 줄로");
+    check(AiDig.question("질문: 1) 버튼을 숨길까요? (추천: 1개만 숨김 — 여러 개일 때는 추가 PL 선정이 필요할 수 있음) 2) 범위는? (추천: 모두)").contains("   - 추천: 모두"), "까닭이 없는 추천은 그대로");
     eq(AiNote.seen("## 확인한 사실\n- A.java: 초기값\n\n## 상관없는 것\n- B.java: 필드뿐\n\n## 다음에 볼 곳\n- C.vue 10~20\n\n## 찾은 원인\nPM 만 채운다"), "## 확인한 사실\n- A.java: 초기값\n\n## 찾은 원인\nPM 만 채운다", "답에 보이는 메모: 찾을 때만 쓰는 절은 뺀다");
     eq(AiNote.seen("## 확인한 사실\n- A.java: 초기값\n## 다음에 볼 곳\n(없음)"), "## 확인한 사실\n- A.java: 초기값", "끝에 있는 절도 뺀다");
     AiNote n = new AiNote("주문 삭제하면\nORA-01427");
