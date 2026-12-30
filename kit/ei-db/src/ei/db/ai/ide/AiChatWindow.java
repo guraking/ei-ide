@@ -1413,7 +1413,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
       List<AiChat.Message> msgs = new ArrayList<>();
       if (!rules.notices().isEmpty() && !rules.notices().equals(rulesNotices)) onTurn(t -> t.notice(String.join("\n", rules.notices())));
       rulesNotices = rules.notices();
-      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind), rules.text())));
+      // 이름을 적어 주지 않으면 생각을 덜 하는 모델이 있다.
+      String named = runningModel == null ? "" : "\n- 지금 답하는 모델은 " + AiEngine.shortName(runningModel) + " 이다.";
+      msgs.add(AiChat.Message.system(AiPrompt.withRules(AiPrompt.system(db == null ? null : db.kind) + named, rules.text())));
       List<String> blocks = AiParts.blocks(files, numbered);
       AiReuse.Result reuse = dig ? null : AiReuse.of(before, withSources::get, ctx, blocks, whole.total() - rules.text().length() - question.length());
       if (reuse == null) withSources.clear();
