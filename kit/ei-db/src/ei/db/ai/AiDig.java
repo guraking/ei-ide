@@ -52,6 +52,10 @@ public final class AiDig {
 
   /** finish 도구가 남기는 줄의 앞머리. */
   public static final String CAUSE_HEAD = "원인:";
+  private static final Pattern HEADS = Pattern.compile("(?m)^[ \\t>]*(?:#+[ \\t]*\\**|\\*\\*)[ \\t]*(원인|고칠 곳)[ \\t]*\\**[ \\t]*[:：]?[ \\t]*\\**[ \\t]*$");
+
+  /** 글로 받은 답의 「## 원인」 「**고칠 곳**」 제목을 Moa 가 읽는 「원인:」 「고칠 곳:」 으로. */
+  public static String heads(String text) { return HEADS.matcher(text).replaceAll("$1:"); }
   /** 읽을 것도 원인도 없이 끝낸 답에 이어 가라고 하는 횟수와 글. */
   public static final int PUSHES = 2;
   public static final String GO_ON = "아직 끝나지 않았다. 더 읽어야 하면 read_file · search 를 부르고, 원인을 읽은 줄로 설명할 수 있으면 finish 를 부른다. note 만 부르고 끝내지 않는다.";

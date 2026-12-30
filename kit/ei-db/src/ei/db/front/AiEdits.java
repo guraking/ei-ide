@@ -371,14 +371,26 @@ public final class AiEdits {
 
   private static final String HEAD_LINE = "<<<<<<< SEARCH";
 
-  /** 원본에 끼우지 못해 남은 묶음을 표시 없이 보일 글. 코드 블록이면 「- 바꿀 줄」 「+ 바꾼 줄」 로 바꾼다. */
+  /** 원본에 끼우지 못해 남은 묶음을 표시 없이 보일 글. 「- 바꿀 줄」 「+ 바꾼 줄」 로 바꾸고, 코드 블록 밖에 적은 묶음은 코드 블록에 넣는다. */
   public static String unmarked(String text) {
     if (!marked(text)) return text;
     StringBuilder out = new StringBuilder();
     List<String> code = null;
+    boolean bare = false;
     for (String line : text.split("\n", -1)) {
       boolean fence = line.strip().startsWith("```");
-      if (fence && code == null) code = new ArrayList<>(List.of(line));
+      if (code == null && FIRST_LINE.matcher(line).matches()) {
+        code = new ArrayList<>(List.of("```", line));
+        bare = true;
+      }
+      else if (bare) {
+        code.add(line);
+        if (!LAST_LINE.matcher(line).matches()) continue;
+        out.append(diff(code));
+        code = null;
+        bare = false;
+      }
+      else if (fence && code == null) code = new ArrayList<>(List.of(line));
       else if (code == null) out.append(MARK_LINE.matcher(line).matches() ? "" : line + "\n");
       else {
         code.add(line);
@@ -391,6 +403,8 @@ public final class AiEdits {
     return out.toString().stripTrailing();
   }
 
+  private static final Pattern FIRST_LINE = Pattern.compile("[ \\t]*<{5,}[ \\t]*SEARCH.*");
+  private static final Pattern LAST_LINE = Pattern.compile("[ \\t]*>{5,}.*");
   private static final Pattern MARK_LINE = Pattern.compile("[ \\t]*(?:<{5,}[ \\t]*(?:SEARCH.*)?|={5,9}[ \\t]*|>{5,}[ \\t]*(?:REPLACE.*)?)");
 
   private static String diff(List<String> code) {

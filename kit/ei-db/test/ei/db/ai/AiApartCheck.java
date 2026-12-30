@@ -82,7 +82,7 @@ public final class AiApartCheck {
     String cut = "설명\n```js\n<<<<<<< SEARCH\n  a();\n=======\n  b();\n```\n끝";
     check(AiEdits.unmarked(cut).equals("설명\n```diff\n-   a();\n+   b();\n```\n끝"), AiEdits.unmarked(cut));
     check(AiEdits.unmarked("```js\n<<<<<<< SEARCH\n  a();").equals("```diff\n-   a();\n```"), "끊긴 답");
-    check(AiEdits.unmarked("설명\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").equals("설명\na\nb"), "코드 블록 밖");
+    check(AiEdits.unmarked("설명\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE").equals("설명\n```diff\n- a\n+ b\n```"), "코드 블록 밖");
     check(AiEdits.unmarked("설명\n=======\n글").equals("설명\n=======\n글"), "표시가 없는 글");
   }
 

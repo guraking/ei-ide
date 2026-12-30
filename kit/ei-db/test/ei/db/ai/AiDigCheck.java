@@ -147,6 +147,7 @@ public final class AiDigCheck {
     check(n.waiting() == 2 && n.known("EvalMapper.xml:1~500") && n.known("EvalMapper.xml"), "이미 읽은 줄은 더하지 않는다\n" + n.text());
     n.cleared(List.of("web/x.vue", "p/api/EvalMapper.xml"));
     check(!n.known("EvalMapper.xml:1~5"), "대화에서 뺀 파일은 읽었다고 하지 않는다");
+    eq(AiDig.heads("## 원인\n- a\n\n**고칠 곳:**\n- b\n원인을 찾았다"), "원인:\n- a\n\n고칠 곳:\n- b\n원인을 찾았다", "제목으로 적은 원인");
     // note 도구에 제목까지 적어도 그 절로 읽고, 고쳐 쓴 메모에서 빠져도 남는다.
     AiNote t = new AiNote("q");
     t.said(AiDig.said(List.of(new AiChat.Call("note", Map.of("text", "## 확인한 사실\n- A.java 는 하나만 본다\n\n## 다음에 볼 곳\n- CouncilMapper.xml getMeetingPart 도 같은지")))));

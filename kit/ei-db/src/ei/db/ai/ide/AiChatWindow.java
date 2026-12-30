@@ -1583,6 +1583,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (int round = 0; ; round++) {
       Reply r = reply(k, true);
       if (r.stopped()) return r;
+      r = r.with(AiDig.heads(r.text()));
       k.msgs().add(AiChat.Message.assistant(r.text()));
       note.said(r.text());
       noted(note);
@@ -1682,6 +1683,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         onTurn(t -> t.restart(EiDbBundle.message("ai.waiting")));
         Reply last = reply(k, true);
         if (!last.stopped()) {
+          last = last.with(AiDig.heads(last.text()));
           k.msgs().add(AiChat.Message.assistant(last.text()));
           note.said(last.text());
           noted(note);
@@ -2298,6 +2300,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         steps = steps(plan, request, current, missing, msgs, db);
       }
     }
+    // 계획 대신 고칠 묶음을 적은 답도 표시 글자 없이 보인다.
+    if (steps.isEmpty() && !r.stopped()) r = r.with(AiEdits.unmarked(r.text()));
     Reply answer = note == null || r.stopped() ? r : r.with(r.text().stripTrailing() + note.left(r.text(), true));
     Links links = steps.isEmpty() ? links(r.text(), List.of(), k.read(), null) : Links.NONE;
     Plan made = plan;
