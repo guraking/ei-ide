@@ -10,6 +10,11 @@ import java.util.Set;
 
 /** 질문에 붙이는 파일들을 한 번에 보낼 글 길이 안에 맞춘다. 파일은 통째로 보내고, 다 들어가지 않을 때만 메서드를 고르거나 뺀다. */
 public final class AiParts {
+  /** 에디터에서 고른 글만 담은 조각의 머리말. 이 조각은 파일을 통째로 보낸 것으로 치지 않는다. */
+  public static final String SELECTION = "현재 파일의 고른 부분";
+
+  public static boolean selection(Part p) { return p.head().startsWith("[" + SELECTION); }
+
   private AiParts() {}
 
   /** 앞 대화 · 질문 · 붙이는 파일을 더한 글 길이(글자). 엔진의 글 길이를 모를 때. */
@@ -134,7 +139,7 @@ public final class AiParts {
       b.append(p.head()).append('\n').append(out[k]).append("\n\n");
       sent.add(p);
       if (!p.text().equals(out[k])) cut.add(String.format("%s (%,d / %,d자)", p.name(), Math.min(out[k].length(), size), size));
-      else if (p.path() != null) whole.add(p.path());
+      else if (p.path() != null && !selection(p)) whole.add(p.path());
     }
     return new Fitted(b.toString(), sent, cut, dropped, whole);
   }

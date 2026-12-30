@@ -205,7 +205,7 @@ final class FixTab extends JPanel implements Disposable {
   }
 
   private static JButton ai(String key, Runnable run) {
-    JButton b = new JButton(EiDbBundle.message(key), AllIcons.Actions.Lightning);
+    JButton b = new JButton(EiDbBundle.message(key), ei.db.ai.ide.AiIde.ICON);
     b.setToolTipText(EiDbBundle.message(key + ".tip"));
     b.addActionListener(e -> run.run());
     return b;

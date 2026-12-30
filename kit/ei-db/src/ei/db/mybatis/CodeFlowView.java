@@ -401,7 +401,7 @@ public final class CodeFlowView {
       JPanel top = new JPanel(new BorderLayout(JBUI.scale(6), 0));
       JPanel buttons = new JPanel(new BorderLayout(JBUI.scale(6), 0));
       buttons.add(button(EiDbBundle.message("codeflow.query"), this::load), BorderLayout.WEST);
-      JButton ai = new JButton(EiDbBundle.message("codeflow.ai.button"), AllIcons.Actions.Lightning);
+      JButton ai = new JButton(EiDbBundle.message("codeflow.ai.button"), ei.db.ai.ide.AiIde.ICON);
       ai.setToolTipText(EiDbBundle.message("codeflow.ai.tip"));
       ai.addActionListener(e -> CodeFlowAi.summarize(project, tree.root()));
       ai.setVisible(AiAvailability.usable());

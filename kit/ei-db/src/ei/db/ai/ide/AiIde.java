@@ -26,6 +26,9 @@ import java.util.function.Consumer;
  * 진행 창의 취소를 누르면 답을 멈춘다. 답은 화면 스레드에서 done 으로, 실패는 알림으로.
  */
 public final class AiIde {
+  /** AI 기능의 메뉴 · 단추 · 도구 창에 쓰는 그림. */
+  public static final javax.swing.Icon ICON = com.intellij.openapi.util.IconLoader.getIcon("/icons/ei/ai.svg", AiIde.class);
+
   private AiIde() {}
 
   private static final long CANCEL_POLL_MILLIS = 200;

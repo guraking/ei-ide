@@ -3609,7 +3609,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     void add(String head, String name, Path path, String text, Set<String> uses, AiParts.Rank rank) {
       for (int k = 0; path != null && k < parts.size(); k++) {
         AiParts.Part p = parts.get(k);
-        if (!path.equals(p.path())) continue;
+        if (!path.equals(p.path()) || AiParts.selection(p) != head.startsWith("[" + AiParts.SELECTION)) continue;
         Set<String> all = new LinkedHashSet<>(p.uses());
         all.addAll(uses);
         parts.set(k, new AiParts.Part(p.head(), p.name(), path, p.text(), all, rank.compareTo(p.rank()) < 0 ? rank : p.rank()));
@@ -3665,10 +3665,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (vf == null) return;
     SelectionModel sel = editor.getSelectionModel();
     // 이름을 부르면 고른 부분이 있어도 파일을 통째로 보낸다.
-    if (sel.hasSelection() && !(vf.isInLocalFileSystem() && AiSource.named(vf.toNioPath(), names))) {
-      out.add("현재 파일의 고른 부분", vf, String.valueOf(sel.getSelectedText()), AiParts.Rank.CURRENT, names);
-    }
-    else out.add("현재 파일", vf, doc.getText(), AiParts.Rank.CURRENT, names);
+    boolean named = vf.isInLocalFileSystem() && AiSource.named(vf.toNioPath(), names);
+    // 고른 글만으로는 흐름을 알 수 없으니 파일도 같이 보낸다. 이름을 부른 파일이면 고른 글은 그 안에 있다.
+    if (sel.hasSelection() && !named) out.add(AiParts.SELECTION, vf, String.valueOf(sel.getSelectedText()), AiParts.Rank.CURRENT, names);
+    out.add("현재 파일", vf, doc.getText(), AiParts.Rank.CURRENT, names);
     PsiFile psi = PsiManager.getInstance(project).findFile(vf);
     // 인덱싱 중에는 참조를 풀 수 없어 현재 파일만 보낸다.
     if (psi instanceof PsiJavaFile java && !DumbService.isDumb(project)) {

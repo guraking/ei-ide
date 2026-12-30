@@ -120,7 +120,7 @@ final class NewTab extends JPanel implements Disposable {
   private final JBTextField koreanTo = field("codeflow.new.korean.hint");
   private final JButton listButton = CodeFlowView.button(EiDbBundle.message("codeflow.new.list"), () -> listFiles());
   private final JButton makeButton = button("codeflow.new.make", AllIcons.Actions.AddFile, this::make);
-  private final JButton aiButton = button("codeflow.new.ai", AllIcons.Actions.Lightning, this::ai);
+  private final JButton aiButton = button("codeflow.new.ai", ei.db.ai.ide.AiIde.ICON, this::ai);
   private final SpecReader spec;
   private final Model model = new Model();
   private final JBTable table = new JBTable(model);
