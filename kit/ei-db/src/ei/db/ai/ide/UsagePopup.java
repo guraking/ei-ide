@@ -26,17 +26,24 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.List;
 
-/** 모델 · 쓴 토큰 · 설정을 보이는 작은 창. 토큰 동그라미를 누르면 그 위에 뜬다. */
+/** 모델 · 쓴 토큰 · 설정을 보이는 작은 창. 토큰 동그라미에 마우스를 올리면 그 위에 뜨고, 동그라미와 창을 모두 벗어나면 닫힌다. */
 final class UsagePopup {
   private static final int GAP = 4;
+  /** 마우스가 벗어났는지 보는 간격(ms)과, 이만큼 이어서 벗어나 있으면 닫는 횟수. */
+  private static final int LOOK = 100;
+  private static final int AWAY = 3;
+
+  /** 지금 떠 있는 창. */
+  private static JBPopup shown;
 
   /** 창 아래의 메뉴 한 줄. */
   record Row(String text, Runnable run) {}
 
   private UsagePopup() {}
 
-  /** engine 은 모델 이름 아래의 한 줄(생각 단계 · 엔진 상태), soon 은 다음 질문부터 앞 대화를 줄여 보내는가. */
-  static void show(JComponent at, String model, String engine, AiTokens tokens, boolean soon, List<Row> rows) {
+  /** engine 은 모델 이름 아래의 한 줄(생각 단계 · 엔진 상태), soon 은 다음 질문부터 앞 대화를 줄여 보내는가, keyboard 는 키보드로 열었는가. */
+  static void show(JComponent at, String model, String engine, AiTokens tokens, boolean soon, List<Row> rows, boolean keyboard) {
+    if (shown != null && shown.isVisible()) return;
     JPanel top = new JPanel(new VerticalLayout(JBUI.scale(GAP)));
     top.setOpaque(false);
     top.setBorder(JBUI.Borders.empty(10, 12, 8, 12));
@@ -65,7 +72,7 @@ final class UsagePopup {
 
     JBList<Row> menu = new JBList<>(rows);
     menu.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-    menu.setSelectedIndex(0);
+    if (keyboard) menu.setSelectedIndex(0);
     JBLabel text = new JBLabel();
     SelectablePanel line = SelectablePanel.wrap(text);
     PopupUtil.configListRendererFlexibleHeight(line);
@@ -87,7 +94,9 @@ final class UsagePopup {
     all.add(new SeparatorComponent(JBUI.CurrentTheme.Popup.separatorColor(), SeparatorOrientation.HORIZONTAL), BorderLayout.CENTER);
     all.add(menu, BorderLayout.SOUTH);
 
-    JBPopup popup = JBPopupFactory.getInstance().createComponentPopupBuilder(all, menu).setRequestFocus(true).createPopup();
+    // 마우스를 올려 띄운 창은 질문 필드의 커서를 뺏지 않는다.
+    JBPopup popup = JBPopupFactory.getInstance().createComponentPopupBuilder(all, menu).setRequestFocus(keyboard).setCancelOnClickOutside(keyboard).createPopup();
+    shown = popup;
     menu.addMouseListener(new MouseAdapter() {
       @Override
       public void mouseReleased(MouseEvent e) {
@@ -96,6 +105,30 @@ final class UsagePopup {
     });
     menu.registerKeyboardAction(e -> choose(popup, menu), KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED);
     popup.show(new RelativePoint(at, new Point(0, -all.getPreferredSize().height - JBUI.scale(GAP))));
+    if (!keyboard) closeWhenLeft(popup, at, all);
+  }
+
+  /** 마우스가 동그라미와 창(그 사이 틈까지)을 모두 벗어나면 닫는다. */
+  private static void closeWhenLeft(JBPopup popup, JComponent at, JComponent all) {
+    int[] away = {0};
+    Timer look = new Timer(LOOK, null);
+    look.addActionListener(e -> {
+      if (popup.isDisposed()) {
+        look.stop();
+        return;
+      }
+      away[0] = over(at) || over(all) ? 0 : away[0] + 1;
+      if (away[0] >= AWAY || !at.isShowing()) popup.cancel();
+    });
+    look.start();
+  }
+
+  private static boolean over(JComponent c) {
+    PointerInfo mouse = MouseInfo.getPointerInfo();
+    if (mouse == null || !c.isShowing()) return false;
+    Rectangle r = new Rectangle(c.getLocationOnScreen(), c.getSize());
+    r.grow(JBUI.scale(GAP), JBUI.scale(GAP));
+    return r.contains(mouse.getLocation());
   }
 
   private static void choose(JBPopup popup, JBList<Row> menu) {

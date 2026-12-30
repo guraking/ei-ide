@@ -662,7 +662,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 모델 · 쓴 토큰을 보이는 작은 창. 모델 바꾸기 · 보낸 소스 · 설정으로 이어진다. */
-  private void showUsage() {
+  private void showUsage(boolean keyboard) {
     List<UsagePopup.Row> rows = new ArrayList<>();
     if (modelButton.isEnabled()) rows.add(new UsagePopup.Row(EiDbBundle.message(home() == null ? "ai.usage.folder" : "ai.usage.model"), this::pickModel));
     if (sentParts.stream().anyMatch(p -> p.path() != null)) rows.add(new UsagePopup.Row(EiDbBundle.message("ai.usage.sent"), this::showSent));
@@ -671,7 +671,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!busy && !switching) loadModels();
     }));
     String engine = effortButton.getText() + " · " + EiDbBundle.message(switching ? "ai.usage.starting" : runningModel == null ? "ai.usage.off" : "ai.usage.on");
-    UsagePopup.show(tokens.chip(), modelButton.getText(), engine, tokens.now(), tokens.soon(), rows);
+    UsagePopup.show(tokens.chip(), modelButton.getText(), engine, tokens.now(), tokens.soon(), rows, keyboard);
   }
 
   /** 마지막 질문에 보낸 소스를 큰 것부터 보이고, 고르면 연다. */
