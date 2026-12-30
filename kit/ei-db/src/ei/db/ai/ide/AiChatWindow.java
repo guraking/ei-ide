@@ -1564,7 +1564,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
       k.msgs().add(AiChat.Message.assistant(r.text()));
       note.said(r.text());
       noted(note);
-      List<String> names = new ArrayList<>(Plan.needs(r.text()));
+      Set<String> wanted = new LinkedHashSet<>();
+      for (String n : Plan.needs(r.text())) wanted.add(AiDig.wider(n));
+      List<String> names = new ArrayList<>(wanted);
       List<String> searches = new ArrayList<>(Plan.searches(r.text(), !noTools));
       boolean asks = !names.isEmpty() || !searches.isEmpty();
       if (r.text().contains(AiDig.CAUSE_HEAD)) caused = r;
@@ -1590,6 +1592,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
           tidying = false;
         }
         if (stop.get()) return tidied;
+        if (!tidied.stopped() && !AiDig.memo(tidied.text())) {
+          // 절이 빠진 메모는 한 번만 다시 쓰게 한다. 그래도 빠지면 적어 둔 것에 덧붙이거나 그대로 둔다.
+          k.msgs().add(AiChat.Message.assistant(tidied.text()));
+          k.msgs().add(AiChat.Message.more(AiDig.MEMO_AGAIN));
+          tidying = true;
+          try {
+            Reply again = reply(k, true);
+            if (stop.get()) return again;
+            if (!again.stopped() && AiDig.memo(again.text())) tidied = again;
+          }
+          finally {
+            tidying = false;
+          }
+        }
         if (!tidied.stopped()) note.rewrite(tidied.text());
         note.cleared();
         noted(note);
@@ -2305,6 +2321,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       traced(k, "한도를 넘겨 끊긴 답\n" + e.text + "\n[생각]\n" + thought);
       // 찾는 차례가 한도를 넘기면 그 답은 버리고 한 번만 다시 묻는다. 또 넘기면 멈춘다.
       if (finding && !again) {
+        k.msgs().add(AiChat.Message.assistant(AiDig.CUT_REPLY));
+        k.msgs().add(AiChat.Message.more(e.looped ? AiDig.LOOPED : AiDig.SHORTER));
         onTurn(t -> t.waiting(EiDbBundle.message("ai.runaway.again")));
         return reply(k, quiet, true);
       }

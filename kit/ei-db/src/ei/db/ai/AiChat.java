@@ -58,10 +58,19 @@ public final class AiChat {
   /** 엔진의 글 길이를 다 써서 답이 도중에 끊겼다. text 는 그때까지 받은 답. */
   public static final class Cut extends IOException {
     public final String text;
+    /** 같은 글을 되풀이해서 Moa 가 끊었는가. */
+    public final boolean looped;
 
     Cut(String text) {
       super("답변이 도중에 끊겼습니다. 엔진이 한 번에 다룰 수 있는 길이를 다 썼습니다. 질문이나 붙인 소스를 나눠 다시 보내세요.");
       this.text = text;
+      this.looped = false;
+    }
+
+    Cut(String text, boolean looped) {
+      super("답변을 도중에 끊었습니다. 모델이 같은 글을 되풀이했습니다. 다시 보내거나 생각 깊이 · 모델을 바꿔 보세요.");
+      this.text = text;
+      this.looped = looped;
     }
   }
 
@@ -187,6 +196,8 @@ public final class AiChat {
     TreeMap<Integer, String[]> calling = new TreeMap<>();
     boolean full = false;
     boolean ended = false;
+    boolean looped = false;
+    AiRepeat repeat = new AiRepeat();
     try {
       HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/chat/completions"))
         .header("Content-Type", "application/json")
@@ -235,6 +246,11 @@ public final class AiChat {
           }
           if (!p.thinking()) answer.append(p.text());
           onPiece.accept(p);
+          if (repeat.add(p.text())) {
+            looped = true;
+            ended = true;
+            break;
+          }
         }
         // 끝났다는 표시 없이 끊기면 답이 덜 온 것이다.
         if (!ended && !stop.get()) throw lost(new IOException("답이 끝나기 전에 끊김"));
@@ -247,6 +263,7 @@ public final class AiChat {
       watcher.interrupt();
       client.shutdownNow();
     }
+    if (looped && !stop.get()) throw new Cut(answer.toString(), true);
     if (full && !stop.get()) throw new Cut(answer.toString());
     List<Call> called = called(calling);
     return called.isEmpty() ? answer.toString() : tools.said().apply(called);
@@ -269,14 +286,39 @@ public final class AiChat {
   static List<Call> called(Map<Integer, String[]> calling) {
     List<Call> out = new ArrayList<>();
     for (String[] one : calling.values()) {
-      try {
-        if (!one[0].isEmpty() && Json.parse(one[1].isBlank() ? "{}" : one[1]) instanceof Map<?, ?> args) out.add(new Call(one[0], args));
-      }
-      catch (IllegalArgumentException | IllegalStateException e) {
-        // 끊긴 인자다. 나머지 호출만 쓴다.
+      if (one[0].isEmpty()) continue;
+      for (String text : new String[] {one[1].isBlank() ? "{}" : one[1], closed(one[1])}) {
+        try {
+          if (text != null && Json.parse(text) instanceof Map<?, ?> args) {
+            out.add(new Call(one[0], args));
+            break;
+          }
+        }
+        catch (IllegalArgumentException | IllegalStateException e) {
+          // 끊긴 인자다. 닫아서도 못 읽으면 나머지 호출만 쓴다.
+        }
       }
     }
     return out;
+  }
+
+  /** 괄호만 덜 닫힌 인자 글을 닫은 것. 따옴표 안에서 끊긴 글은 값이 잘린 것이라 닫지 않는다(null). */
+  static String closed(String args) {
+    StringBuilder open = new StringBuilder();
+    boolean quoted = false;
+    for (int i = 0; i < args.length(); i++) {
+      char c = args.charAt(i);
+      if (quoted) {
+        if (c == '\\') i++;
+        else if (c == '"') quoted = false;
+      }
+      else if (c == '"') quoted = true;
+      else if (c == '{') open.append('}');
+      else if (c == '[') open.append(']');
+      else if ((c == '}' || c == ']') && !open.isEmpty()) open.setLength(open.length() - 1);
+    }
+    if (quoted || open.isEmpty()) return null;
+    return args.stripTrailing().replaceFirst("[,:]$", "") + open.reverse();
   }
 
   private static IOException lost(IOException e) {

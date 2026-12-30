@@ -45,7 +45,7 @@ public final class AiDig {
       {"type":"function","function":{"name":"read_file","description":"소스를 읽는다(「필요:」 와 같다). path 는 파일이름.확장자, 클래스이름.메서드이름, 매퍼파일이름.쿼리id 가운데 하나. from · to 는 수천 줄짜리 파일에서 줄 범위로 읽을 때만 준다. 여러 개를 한 번에 부른다.","parameters":{"type":"object","properties":{"path":{"type":"string"},"from":{"type":"integer"},"to":{"type":"integer"}},"required":["path"]}}},
       {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 묻는다(「질문:」 과 같다). 물을 기회는 한 번뿐이라 정해 줄 것이 여럿이면 한 번에 여러 개 부른다. 동작을 바꿔 달라는 요청이면 질문마다 추천과 까닭을 같이 적는다.","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
-      {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 는 원인(설명 · 검토 질문이면 지금 소스가 그 일을 어떻게 하는지, 새 기능이면 지금 있는 것과 없는 것), places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것(새 기능이면 본뜰 파일과 새로 만들 파일).","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
+      {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 에는 근거가 된 파일 이름과 줄 번호나 메서드 · 쿼리 id 를 같이 적고, 읽지 않고 짐작한 부분은 「확인 안 됨:」 으로 적는다. cause 는 원인(설명 · 검토 질문이면 지금 소스가 그 일을 어떻게 하는지, 새 기능이면 지금 있는 것과 없는 것), places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것(새 기능이면 본뜰 파일과 새로 만들 파일).","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
       """.strip(), AiDig::said);
 
   /** finish 도구가 남기는 줄의 앞머리. */
@@ -54,6 +54,27 @@ public final class AiDig {
   public static final int PUSHES = 2;
   public static final String GO_ON = "아직 끝나지 않았다. 더 읽어야 하면 read_file · search 를 부르고, 원인을 읽은 줄로 설명할 수 있으면 finish 를 부른다. note 만 부르고 끝내지 않는다.";
 
+  /** 한도에서 끊긴 답 · 되풀이해서 끊은 답 뒤에 다시 물을 때 앞에 두는 글. */
+  public static final String CUT_REPLY = "(끊긴 답이라 버렸다)";
+  public static final String SHORTER = "앞의 답은 길이 한도에서 끊겨 버렸다. 한 차례에 한 걸음만 한다: 길게 설명하지 말고 필요한 도구만 짧게 부른다.";
+  public static final String LOOPED = "앞의 답은 같은 글을 되풀이해서 끊었다. 되풀이한 글과 이미 한 일은 다시 쓰지 않는다. 다음에 할 일 하나를 하거나, 끝났으면 답한다.";
+
+  /** 고쳐 쓴 메모가 쓸 수 있는 모양인가: 「확인한 사실」 절이 있어야 한다. */
+  public static boolean memo(String text) { return text.contains(FACTS_HEAD); }
+
+  public static final String MEMO_AGAIN = "방금 쓴 메모는 받지 않았다: 「## 확인한 사실」 절이 없다. 메모를 처음부터 끝까지 다시 쓴다. 절은 「## 확인한 사실」 · 「## 상관없는 것」 · 「## 다음에 볼 곳」 셋이고, 적을 것이 없는 절도 제목은 쓰고 아래에 (없음) 이라고 적는다.";
+
+  /** 줄 범위로 읽을 때 한 번에 보내는 가장 적은 줄 수. 큰 파일을 몇 줄씩 여러 번 읽지 않게 한다. */
+  private static final int SLICE = 80;
+
+  /** 「파일:120~130」 처럼 좁게 달라고 한 것을 앞뒤로 넓힌 요청. 넓힐 것이 없으면 want 그대로. */
+  public static String wider(String want) {
+    AiLines.Want w = AiLines.want(want);
+    if (w.lines() == null || w.lines().to() - w.lines().from() + 1 >= SLICE) return want;
+    int from = Math.max(1, (w.lines().from() + w.lines().to()) / 2 - SLICE / 2);
+    return w.name() + ":" + from + "~" + (from + SLICE - 1);
+  }
+
   /** 도구 호출들을 Moa 가 읽는 줄로. 원인은 맨 끝에 둔다. */
   static String said(List<AiChat.Call> calls) {
     StringBuilder b = new StringBuilder();
@@ -61,18 +82,22 @@ public final class AiDig {
     for (AiChat.Call c : calls) {
       switch (c.name()) {
         case "note" -> {
-          for (String line : arg(c, "text").split("\\R")) if (!line.isBlank()) b.append("메모: ").append(line.strip()).append('\n');
+          for (String line : arg(c, "text", "note", "content").split("\\R")) if (!line.isBlank()) b.append("메모: ").append(line.strip()).append('\n');
         }
         case "read_file" -> {
-          long from = c.args().get("from") instanceof Number n ? n.longValue() : 0;
-          long to = c.args().get("to") instanceof Number n ? n.longValue() : 0;
-          if (!one(arg(c, "path")).isEmpty()) b.append("필요: ").append(one(arg(c, "path"))).append(from > 0 && to >= from ? " " + from + "~" + to : "").append('\n');
+          long from = number(c, "from", "start", "offset");
+          long to = number(c, "to", "end");
+          String path = one(arg(c, "path", "file_path", "filePath", "file", "name"));
+          if (!path.isEmpty()) b.append("필요: ").append(path).append(from > 0 && to >= from ? " " + from + "~" + to : "").append('\n');
         }
         case "search" -> {
-          if (!one(arg(c, "text")).isEmpty()) b.append("검색: ").append(one(arg(c, "text"))).append(one(arg(c, "scope")).isEmpty() ? "" : " @ " + one(arg(c, "scope"))).append('\n');
+          String text = one(arg(c, "text", "query", "pattern", "keyword"));
+          String scope = one(arg(c, "scope", "path", "glob"));
+          if (!text.isEmpty()) b.append("검색: ").append(text).append(scope.isEmpty() ? "" : " @ " + scope).append('\n');
         }
         case "ask_user" -> {
-          if (!one(arg(c, "question")).isEmpty()) b.append("질문: ").append(one(arg(c, "question"))).append('\n');
+          String question = one(arg(c, "question", "text"));
+          if (!question.isEmpty()) b.append("질문: ").append(question).append('\n');
         }
         case "finish" -> {
           List<String> places = new ArrayList<>();
@@ -119,7 +144,21 @@ public final class AiDig {
     return plain % 2 == 1 || corner > 0 || curly > 0;
   }
 
-  private static String arg(AiChat.Call c, String name) { return c.args().get(name) instanceof String s ? s : ""; }
+  /** 인자의 글. 모델이 틀에 없는 흔한 이름(file_path · query)으로 적어도 받는다. */
+  private static String arg(AiChat.Call c, String... names) {
+    for (String name : names) if (c.args().get(name) instanceof String s && !s.isBlank()) return s;
+    return "";
+  }
+
+  /** 인자의 숫자. 글로 적은 숫자("120")도 받는다. 없으면 0. */
+  private static long number(AiChat.Call c, String... names) {
+    for (String name : names) {
+      Object v = c.args().get(name);
+      if (v instanceof Number n) return n.longValue();
+      if (v instanceof String s && s.strip().matches("\\d{1,6}")) return Long.parseLong(s.strip());
+    }
+    return 0;
+  }
 
   private static String one(String text) { return text.replaceAll("\\s*\\R\\s*", " ").strip(); }
 
