@@ -1994,7 +1994,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       names.add(twin && one.path().contains("/") ? one.path().substring(0, one.path().indexOf('/')) + "/…/" + name : name);
       if (one.path() != null) k.read().add(one.path());
     }
-    if (!labels.isEmpty()) onTurn(t -> t.fold(EiDbBundle.message("ai.need.sent", some(names)), labels));
+    if (!labels.isEmpty()) onTurn(t -> t.more(labels));
   }
 
   /** 분석하는 답이 줄 번호로 말할 파일: 이름을 부른 파일 하나, 없으면 통째로 붙인 현재 파일. 없으면 null. */

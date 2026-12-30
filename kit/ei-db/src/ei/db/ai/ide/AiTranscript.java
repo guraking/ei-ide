@@ -445,13 +445,39 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
 
     /** 한 줄로 접어 두고 누르면 lines 가 한 줄에 하나씩 펼쳐진다. 답 위에 차례로 쌓인다. */
-    void fold(String title, List<String> lines) {
+    void fold(String title, List<String> lines) { folded(title, lines); }
+
+    private @Nullable JBTextArea moreList;
+    private @Nullable ActionLink moreLink;
+    private int moreCount;
+
+    /** 찾는 동안 더 읽은 소스. 차례마다 줄이 늘지 않게 한 줄에 모으고 수만 고친다. */
+    void more(List<String> lines) {
       if (lines.isEmpty()) return;
+      moreCount += lines.size();
+      String title = EiDbBundle.message("ai.need.sent.all", moreCount);
+      if (moreList == null || moreLink == null) {
+        moreList = folded(title, lines);
+        return;
+      }
+      JBTextArea list = moreList;
+      ActionLink link = moreLink;
+      following(() -> {
+        list.append("\n" + String.join("\n", lines));
+        link.setText(title);
+        link.setToolTipText(title);
+        AiTranscript.this.revalidate();
+      });
+    }
+
+    private @Nullable JBTextArea folded(String title, List<String> lines) {
+      if (lines.isEmpty()) return null;
       JBTextArea list = plain(String.join("\n", lines));
       list.setForeground(NamedColorUtil.getInactiveTextColor());
       list.setBorder(JBUI.Borders.emptyLeft(20));
       list.setVisible(false);
       ActionLink link = new ActionLink(title);
+      moreLink = link;
       link.setToolTipText(title);
       link.setIcon(AllIcons.General.ArrowRight);
       link.addActionListener(e -> {
@@ -465,6 +491,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       p.add(head);
       p.add(list);
       following(() -> add(p, getComponentZOrder(body)));
+      return list;
     }
 
     /** 지금까지 받은 답을 지우고 다시 기다린다(소스를 더 달라고 한 답 · 계획을 다시 쓰게 할 때). */
