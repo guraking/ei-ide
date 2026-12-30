@@ -109,6 +109,10 @@ public final class AnswerWholeCheck {
     AnswerWhole.Result once = AnswerWhole.of("바꿉니다.\n\n`view/Stock.vue`\n\n```js\n<<<<<<< SEARCH\nconst busy = ref(false)\n=======\nconst busy = ref(true)\n>>>>>>> REPLACE\n```", List.of(new AnswerWhole.Source("Stock.vue", "/p/view/Stock.vue", VUE, false)), "고쳐줘");
     eq(once.text().split("Stock\\.vue", -1).length, 2);
     has(once.text(), "바꿉니다.\n\n`Stock.vue");
+    // 묶음 위에 적은 설명은 그 파일의 제목 아래로 옮겨, 설명과 코드가 떨어지지 않는다.
+    AnswerWhole.Result grouped = AnswerWhole.of("## 고칠 곳\n- view/Stock.vue\n\n`view/Stock.vue` 의 `busy`: 처음부터 켠다.\n\n```js\n<<<<<<< SEARCH\nconst busy = ref(false)\n=======\nconst busy = ref(true)\n>>>>>>> REPLACE\n```", List.of(new AnswerWhole.Source("Stock.vue", "/p/view/Stock.vue", VUE, false)), "고쳐줘");
+    has(grouped.text(), "- view/Stock.vue", "### Stock.vue\n- `busy`: 처음부터 켠다.\n");
+    hasNot(grouped.text(), "의 `busy`");
     // 어느 쿼리인지 모르면 넣지 않고 알린다.
     r = AnswerWhole.of(FIX, List.of(file), "속도 개선해줘");
     eq(r.failed().size(), 1);

@@ -98,6 +98,8 @@ public final class AnswerWhole {
     Map<String, Set<String>> spots = new HashMap<>();
     String prose = prose(said);
     StringBuilder left = new StringBuilder();
+    // 원본마다 AI 가 묶음 바로 위에 적은 설명 줄. 완성된 코드 위에 파일별로 다시 놓는다.
+    Map<Integer, List<String>> notes = new HashMap<>();
     int from = 0;
     int last = -1;
     // 앞의 묶음이 코드 블록 안에서 끝났는가.
@@ -132,6 +134,7 @@ public final class AnswerWhole {
           if (put == -1 && !known && tells(lastLine(told)) && (layer != null && layer.isEmpty() || rest.stream().anyMatch(k -> !seen.get(block).contains(sources.get(k).path())))) put = ELSEWHERE;
           if (put >= 0) {
             last = put;
+            noted(left, sources.get(put), notes.computeIfAbsent(put, x -> new ArrayList<>()));
             left.append(HOLE);
           }
           else if (put == ELSEWHERE) {
@@ -146,6 +149,7 @@ public final class AnswerWhole {
       if (put >= 0) {
         last = put;
         if (sources.get(put).path() != null) done.add(sources.get(put).path());
+        noted(left, sources.get(put), notes.computeIfAbsent(put, x -> new ArrayList<>()));
         left.append(HOLE);
       }
       else {
@@ -178,7 +182,14 @@ public final class AnswerWhole {
       own.addAll(outside.getOrDefault(k, List.of()));
       // 새 조각 · 쿼리는 코드 블록에 따로 쓴다.
       String full = MapperDoc.isMapperText(s.text()) ? merged(now.get(k), written, sources, false) : now.get(k);
-      for (Piece p : own) made.append(label(s, p, sources)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      // 파일마다 제목 · 무엇을 바꾸는지 · 코드를 한 묶음으로 보인다.
+      List<String> told = own.isEmpty() || s.path() == null ? List.of() : notes.getOrDefault(k, List.of());
+      if (!told.isEmpty()) {
+        made.append("\n### ").append(titled(s, sources)).append('\n');
+        for (String note : told) made.append("- ").append(note).append('\n');
+      }
+      // 제목에 파일 이름을 적었으면 코드 위에는 쿼리 · 메서드 이름만 적는다.
+      for (Piece p : own) made.append(label(told.isEmpty() ? s : new Source(s.name(), null, s.text(), s.answer()), p, sources)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), x -> merged(x.text(), p.code() + "\n" + written, sources, true), sources, null, wholes, talk, answer, fresh));
@@ -201,7 +212,7 @@ public final class AnswerWhole {
       head = clean(head).stripTrailing();
       // 코드 위에 파일 이름을 다시 적으므로 AI 가 묶음 바로 위에 적은 이름은 뺀다.
       String named = head.substring(head.lastIndexOf('\n') + 1).replaceAll("[`*#:\\s]", "");
-      if (!pieces.isEmpty() && !named.isEmpty() && named.substring(named.lastIndexOf('/') + 1).equals(sources.get(first).name())) head = head.substring(0, Math.max(0, head.lastIndexOf('\n'))).stripTrailing();
+      if (!pieces.isEmpty() && notes.getOrDefault(first, List.of()).isEmpty() && !named.isEmpty() && named.substring(named.lastIndexOf('/') + 1).equals(sources.get(first).name())) head = head.substring(0, Math.max(0, head.lastIndexOf('\n'))).stripTrailing();
       text = head + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
@@ -597,6 +608,31 @@ public final class AnswerWhole {
   private static final Pattern FENCE_LINE = Pattern.compile("(?m)^[ \\t]*```.*$");
   /** 무엇을 고치는지 말하지 않는 줄: 파일 이름이나 「변경 후」 만 있다. */
   private static final Pattern PLAIN_LINE = Pattern.compile("(?:[\\w$./\\\\-]+\\.(?:java|xml)|변경|수정|기존|파일|코드|전|후|SEARCH|REPLACE|[\\s\\p{P}\\p{S}\\d]++)*+");
+
+  /** 「`파일` 의 `이름`: 설명」 꼴의 줄. */
+  private static final Pattern NOTE_LINE = Pattern.compile("[`\\w가-힣)]\\s*[:：]\\s*\\S");
+
+  /** left 끝의 설명 줄(그 파일을 말한 줄)을 떼어 notes 에 옮긴다. 파일 이름은 제목에 적으므로 뺀다. */
+  private static void noted(StringBuilder left, Source s, List<String> notes) {
+    if (s.path() == null) return;
+    int end = left.length();
+    int start = end;
+    String line = "";
+    // 묶음을 연 코드 블록 줄(```js)은 건너뛴다.
+    for (int go = 0; go < 2; go++) {
+      end = start;
+      while (end > 0 && Character.isWhitespace(left.charAt(end - 1))) end--;
+      start = left.lastIndexOf("\n", end - 1) + 1;
+      line = left.substring(start, end);
+      if (!line.stripLeading().startsWith("```")) break;
+    }
+    int at = line.indexOf(s.name());
+    if (at < 0 || line.contains(HOLE) || line.stripLeading().startsWith("#") || line.contains("```") || !NOTE_LINE.matcher(line).find()) return;
+    String note = line.substring(at + s.name().length()).replaceFirst("^`?\\s*(?:파일)?\\s*(?:의|에서|에)?\\s*[:：]?\\s*", "").strip();
+    if (note.isEmpty()) return;
+    notes.add(note);
+    left.delete(start, end);
+  }
 
   private static String lastLine(String told) {
     String last = "";
