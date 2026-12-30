@@ -420,21 +420,47 @@ public final class AiEdits {
     String all = String.join("\n", code) + "\n";
     if (!marked(all)) return all;
     StringBuilder b = new StringBuilder("```diff\n");
-    String head = "- ";
+    List<String> was = new ArrayList<>();
+    List<String> now = new ArrayList<>();
+    boolean after = false;
     for (String line : code.subList(1, code.size())) {
-      if (line.strip().startsWith("```")) return b.append(line).append('\n').toString();
-      if (!MARK_LINE.matcher(line).matches()) b.append(head).append(line).append('\n');
-      else head = line.strip().startsWith("=") ? "+ " : "- ";
+      if (line.strip().startsWith("```")) return b.append(changed(was, now)).append(line).append('\n').toString();
+      if (!MARK_LINE.matcher(line).matches()) (after ? now : was).add(line);
+      else {
+        after = line.strip().startsWith("=");
+        // 한 코드 블록에 묶음이 여럿이면 하나씩 견준다.
+        if (after) continue;
+        b.append(changed(was, now));
+        was.clear();
+        now.clear();
+      }
     }
-    return b.append("```\n").toString();
+    return b.append(changed(was, now)).append("```\n").toString();
   }
 
-  /** 모든 줄이 「- 바꿀 줄」 「+ 바꾼 줄」 인가. 그대로 넣을 수 있는 코드가 아니다. */
+  /** was 를 now 로 바꾼 것을 한 번만 적는다: 그대로인 줄은 「  」, 지운 줄은 「- 」, 더한 줄은 「+ 」 로 시작한다. now 가 비었으면 모두 지운 줄이다. */
+  public static String changed(List<String> was, List<String> now) {
+    StringBuilder b = new StringBuilder();
+    int[] pair = same(was.stream().map(String::stripTrailing).toList(), now.stream().map(String::stripTrailing).toList());
+    int at = 0;
+    for (int k = 0; k <= now.size(); k++) {
+      // 다음에 짝이 맞는 줄까지 지운 줄을 먼저, 더한 줄을 뒤에 적는다.
+      int next = k;
+      while (next < now.size() && pair[next] < 0) next++;
+      for (int end = next < now.size() ? pair[next] : was.size(); at < end; at++) b.append("- ").append(was.get(at)).append('\n');
+      for (; k < next; k++) b.append("+ ").append(now.get(k)).append('\n');
+      if (k < now.size()) b.append("  ").append(now.get(k)).append('\n');
+      at++;
+    }
+    return b.toString();
+  }
+
+  /** 모든 줄이 「- 바꿀 줄」 「+ 바꾼 줄」 이거나 두 칸 들어간 그대로인 줄인가. 그대로 넣을 수 있는 코드가 아니다. */
   public static boolean signed(String code) {
     boolean plus = false;
     for (String line : code.split("\n")) {
       if (line.isBlank()) continue;
-      if (!line.startsWith("- ") && !line.startsWith("+ ")) return false;
+      if (!line.startsWith("- ") && !line.startsWith("+ ") && !line.startsWith("  ")) return false;
       plus |= line.startsWith("+ ");
     }
     return plus;
@@ -452,7 +478,9 @@ public final class AiEdits {
   /** 자바 · 매퍼에서 묶음의 SEARCH 가 있는 자리 [시작, 끝). 없으면 시작이 NONE, 여러 곳이면 MANY. */
   public static int[] find(String text, String block) {
     Matcher m = BLOCK.matcher(block.replace("\r", ""));
-    return m.find() ? find(text, m.group(1), true) : new int[]{NONE, NONE, SAME};
+    if (!m.find()) return new int[]{NONE, NONE, SAME};
+    String tail = tail(text, m.group(1), true);
+    return find(text, tail.isEmpty() ? m.group(1) : m.group(1).stripTrailing() + tail + "\n", true);
   }
 
   /** 자바 · 매퍼에서 SEARCH 의 줄에 새 줄을 더하는 묶음의 REPLACE 가 이미 있는가. */
@@ -776,6 +804,12 @@ public final class AiEdits {
    * backend 면 소스에 있던 줄은 소스 그대로 두고 새 줄의 들여쓰기만 옮긴다. spaced 면 빈 줄 · 빈칸만 다른 자리도 찾는다.
    */
   private static String replace(String text, String search, String to, boolean backend, boolean spaced) {
+    String tail = tail(text, search, spaced);
+    if (!tail.isEmpty()) {
+      search = search.stripTrailing() + tail + "\n";
+      if (to.lines().reduce((x, y) -> y).orElse("").contains("//")) return null;
+      if (!to.isBlank() && !to.stripTrailing().endsWith(tail)) to = to.stripTrailing() + tail + "\n";
+    }
     int[] at = find(text, search, spaced);
     if (at[0] < 0) return null;
     String source = text.substring(at[0], at[1]);
@@ -795,6 +829,21 @@ public final class AiEdits {
       b.append(line.isBlank() ? "" : firstOnly && !indent(line).isEmpty() ? line : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
     }
     return text.substring(0, at[0]) + b + text.substring(at[1]);
+  }
+
+  /** SEARCH 의 끝줄이 빠뜨릴 수 있는 문장 부호. 「}」 로 적었는데 원본은 「};」 인 때다. */
+  private static final List<String> TAILS = List.of(";", ",", ")", ");", "),");
+
+  /** search 를 그대로는 못 찾고 끝줄 뒤에 이것을 붙이면 한 곳에서 찾는 문장 부호. 없거나 여러 가지면 빈 글. */
+  private static String tail(String text, String search, boolean spaced) {
+    if (search.strip().lines().count() < 2 || find(text, search, spaced)[0] != NONE) return "";
+    String found = "";
+    for (String t : TAILS) {
+      if (find(text, search.stripTrailing() + t + "\n", spaced)[0] < 0) continue;
+      if (!found.isEmpty()) return "";
+      found = t;
+    }
+    return found;
   }
 
   /** 찾은 모양: 글자 그대로, 줄 앞뒤 빈칸만 다름, 따옴표 · 하이픈의 모양만 다름, 빈 줄 · 빈칸의 수만 다름. */

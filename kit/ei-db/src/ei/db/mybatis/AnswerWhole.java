@@ -403,10 +403,8 @@ public final class AnswerWhole {
   private static String shown(String block, String before) {
     Matcher m = PARTS.matcher(block.strip());
     if (!m.matches()) return block;
-    StringBuilder b = new StringBuilder();
-    if (!m.group(1).isBlank()) for (String l : m.group(1).split("\n")) b.append("- ").append(l).append('\n');
-    if (!m.group(2).isBlank()) for (String l : m.group(2).split("\n")) b.append("+ ").append(l).append('\n');
-    return fenced(before) ? b.toString() : "\n```diff\n" + b + "```\n";
+    String b = AiEdits.changed(m.group(1).isBlank() ? List.of() : List.of(m.group(1).split("\n")), m.group(2).isBlank() ? List.of() : List.of(m.group(2).split("\n")));
+    return fenced(before) ? b : "\n```diff\n" + b + "```\n";
   }
 
   /** 코드 블록이 열린 채 끝나는가. */

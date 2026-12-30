@@ -6,6 +6,7 @@ import java.util.Set;
 /** FixFile 점검. */
 public final class FixFileCheck {
   public static void main(String[] args) {
+    tails();
     FixFile xml = file("OrderMapper.xml", "<mapper/>", FixSpot.Kind.UPDATE, "<mapper/>");
     FixFile dto = file("Order.java", "class Order {}", FixSpot.Kind.DTO, "class Order {}");
     FixFile vue = file("OrderView.vue", "<template/>", FixSpot.Kind.SCREEN, "<template/>");
@@ -133,6 +134,26 @@ public final class FixFileCheck {
   }
 
   private static String change(String search, String to) { return "<<<<<<< SEARCH\n" + search + "\n=======\n" + to + "\n>>>>>>> REPLACE\n"; }
+
+  /** SEARCH 의 끝줄이 문장 부호를 빠뜨린 묶음과, 넣지 못한 묶음을 보이는 모양. */
+  private static void tails() {
+    String js = "const pick = (row) => {\n  open(row);\n};\n\nconst list = [\n  a,\n];\nuse(() => {\n  go();\n});\n";
+    AiEdits.Result r = AiEdits.apply(js, change("const pick = (row) => {\n  open(row);\n}", "const pick = (row) => {\n  if (!row) return;\n  open(row);\n}"));
+    eq(r.text(), js.replace("  open(row);", "  if (!row) return;\n  open(row);"));
+    eq(r.failed(), List.of());
+    // REPLACE 가 부호를 적었으면 두 번 붙이지 않는다.
+    eq(AiEdits.apply(js, change("const list = [\n  a,\n]", "const list = [\n  a,\n  b,\n];")).text(), js.replace("  a,\n", "  a,\n  b,\n"));
+    eq(AiEdits.apply(js, change("use(() => {\n  go();\n}", "use(() => {\n  go(1);\n}")).text(), js.replace("go()", "go(1)"));
+    eq(AiEdits.apply(js, change("const list = [\n  a,\n]", "")).text(), js.replace("const list = [\n  a,\n];", ""));
+    // 같은 자리가 둘이거나 끝줄이 주석이면 짐작하지 않는다.
+    eq(AiEdits.apply("f(\n  a\n);\nf(\n  a\n);\n", change("f(\n  a\n", "f(\n  b\n")).failed().size(), 1);
+    eq(AiEdits.apply(js, change("const list = [\n  a,\n]", "const list = [\n  a,\n] // 목록")).failed().size(), 1);
+    // 넣지 못한 묶음은 그대로인 줄을 한 번만 적는다.
+    String shown = AiEdits.unmarked("```js\n" + change("f() {\n  a();\n  c();\n}", "f() {\n  b();\n  c();\n  d();\n}") + "```");
+    eq(shown, "```diff\n  f() {\n-   a();\n+   b();\n    c();\n+   d();\n  }\n```");
+    eq(AiEdits.signed(shown.replaceAll("```.*\n?", "")), true);
+    eq(AiEdits.signed("  a();\n  b();"), false);
+  }
 
   /** 다시 물은 답에 앞 답의 묶음 더하기, 조각을 넣을 때의 들여쓰기. */
   private static void edits() {
