@@ -96,7 +96,7 @@ public final class SourceShare {
         String where = left < LEAST ? "" : source.lines(word, left, scope);
         if (where.isEmpty()) {
           String other = left < LEAST ? "" : source.elsewhere(word, scope);
-          notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : other.isEmpty() ? "그 글자가 든 파일이 없다." : other));
+          notes.add("검색 「" + word + "」: " + (left < LEAST ? "이번 차례에는 보낼 자리가 없다. 필요하면 다음 차례에 다시 찾는다." : other.isEmpty() ? "그 글자가 든 파일이 없다." : other));
         }
         else {
           b.append(searched(word)).append(where).append('\n');
@@ -108,7 +108,7 @@ public final class SourceShare {
       skip.addAll(removed);
       List<AiSource.Hit> hits = left < LEAST ? List.of() : source.grep(word, left, scope, skip);
       if (hits.isEmpty()) {
-        notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
+        notes.add("검색 「" + word + "」: " + (left < LEAST ? "이번 차례에는 보낼 자리가 없다. 필요하면 다음 차례에 다시 찾는다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
         continue;
       }
       b.append(searched(word)).append(AiSource.format(hits));

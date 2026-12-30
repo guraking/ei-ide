@@ -145,12 +145,13 @@ public final class AiWorkCheck {
     check(!n.known("OrderMapper.xml:71~130"), "비운 뒤에는 한 번 더 볼 수 있다");
     n.sent("── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~130줄. 왼쪽 숫자는 줄 번호다)\n");
     n.cleared();
-    check(n.known("OrderMapper.xml:71~128"), "두 번 읽은 자리는 다시 보내지 않는다");
-    check(n.known("OrderMapper.xml:75~135") && n.known("OrderMapper.xml") && !n.known("OrderMapper.xml:120~260"), "두 번 보낸 파일은 줄 범위를 조금 바꿔도, 통째로 달라고 해도 다시 보내지 않는다");
+    check(!n.known("OrderMapper.xml:71~128") && !n.known("OrderMapper.xml"), "비워서 지금 대화에 없는 자리는 몇 번이든 다시 보낸다");
+    n.sent("── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~130줄. 왼쪽 숫자는 줄 번호다)\n");
+    check(n.known("OrderMapper.xml:75~135") && !n.known("OrderMapper.xml:120~260"), "지금 보이는 줄은 범위를 조금 바꿔도 다시 보내지 않는다");
     eq(n.rest("OrderMapper.xml:120~260"), "OrderMapper.xml:131~260", "읽은 줄은 덜고 달라고 한다");
     eq(n.rest("OrderMapper.xml:140~260"), "OrderMapper.xml:140~260", "덜 것이 없으면 그대로");
     eq(AiDig.alike("원인: TB_ORDER_LINK 의 STATUS 를 안 보고 LATEST_REV 를 읽는다. getOrder() 가 TB_ORDER_LINK 를", Set.of("LATEST_REV")), List.of("TB_ORDER_LINK", "getOrder"), "원인에 적힌 이름");
-    check(!n.shown().startsWith("# ") && AiDig.room(0, 120_000) == AiDig.read(120_000) && AiDig.room(70_000, 120_000) == AiDig.read(120_000) / 4 && AiDig.full(49_000, 10_000, 120_000), "화면 메모 · 한 번에 보내는 길이");
+    check(!n.shown().startsWith("# ") && AiDig.room(0, 120_000) == AiDig.read(120_000) && AiDig.room(70_000, 120_000) == AiDig.read(120_000) / 4 && AiDig.full(57_000, 10_000, 120_000) && !AiDig.full(49_000, 10_000, 120_000), "화면 메모 · 한 번에 보내는 길이");
     n.said("<think>메모: 생각</think>- **메모:** OrderMapper.xml 80줄 서브쿼리에 상태 조건이 없다\n필요: B");
     n.searched("ORDER_NO");
     check(n.text().contains("- OrderMapper.xml 80줄") && !n.text().contains("생각") && n.text().contains("(71~130줄)") && n.text().contains("# 주문 삭제하면 ORA-01427\n") && n.text().contains("- ORDER_NO"), n.text());
@@ -193,7 +194,7 @@ public final class AiWorkCheck {
     eq(AiParts.wholeOnly(List.of(small, big, small), 250), List.of(small, small), "통째로 들어가는 후보만");
     eq(AiParts.wholeOnly(List.of(big, small), 250), List.of(big), "맨 앞 후보는 넘쳐도 둔다");
     check(AiDig.photo(" 화면 제목: 이슈 ").contains("\n화면 제목: 이슈\n") && AiDig.TOGETHER.contains("8개"), "사진에서 읽은 글 · 묶어 요청 안내");
-    check(AiDig.full(130_000, 60_000, 300_000) && !AiDig.full(110_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(55_000, 45_000, 130_000), "비울 때");
+    check(AiDig.full(170_000, 60_000, 300_000) && !AiDig.full(150_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(63_000, 45_000, 130_000), "비울 때");
   }
 
   /** 주석이 하나도 없는 프로젝트: 화면 제목만 업무 말이고, 나머지는 주소와 이름이 이어 준다. */

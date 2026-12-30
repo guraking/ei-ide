@@ -25,8 +25,6 @@ public final class AiDig {
   private static final int ASK_SHARE = 8;
   /** AI 가 짚어 달라고 한 것에 한 차례에 쓰는 길이는 자리의 이만큼까지다. 파일 하나가 한 차례를 다 써서 같이 달라고 한 검색이 빠지지 않게 넉넉히 둔다. */
   private static final int ASK_ROOM = 3;
-  /** 이만큼 차면 읽은 소스를 비우고 메모만 다시 읽는다. */
-  private static final double FULL = 0.4;
   /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
   private static final double PEAK = 0.6;
   /** 검색 · 읽기를 되풀이하는 수. */
@@ -163,6 +161,8 @@ public final class AiDig {
   private static String one(String text) { return text.replaceAll("\\s*\\R\\s*", " ").strip(); }
 
   public static final int PICK_MOST = 6_000;
+  /** 후보를 고르다 한도에서 끊겨 다시 물을 때 붙이는 글. */
+  public static final String PICK_AGAIN = "\n\n[알림] 앞의 답은 길게 따지다가 끊겼다. 따지는 글 없이 「고름:」 줄부터 바로 쓴다.";
   public static final int ROUND_MOST = 8_000;
   public static final int ANSWER_MOST = 24_000;
   /** 고른 것 말고 이름만 알리는 후보 수. */
@@ -250,7 +250,7 @@ public final class AiDig {
   public static int read(int more) { return Math.min(READ, more / READ_SHARE); }
 
   /** used 글자를 썼으면 비울 때인가. base 는 마지막으로 비운 뒤(처음이면 처음 질문)의 길이. */
-  public static boolean full(int used, int base, int more) { return used > Math.max(more * FULL, base + read(more) / 2); }
+  public static boolean full(int used, int base, int more) { return used > Math.max(more * PEAK - read(more), base + read(more) / 2); }
 
   /** used 글자를 쓴 지금 더 보낼 수 있는 소스의 길이. 작은 엔진에서도 한 번에 자리를 다 채우지 않는다. */
   public static int room(int used, int more) { return Math.min(read(more), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }

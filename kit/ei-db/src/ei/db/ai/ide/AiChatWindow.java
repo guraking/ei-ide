@@ -1657,7 +1657,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
         Set<String> had = Set.copyOf(k.already());
         List<String> alike = AiDig.alike(r.text(), note.searches());
-        int most = Math.min(left, AiDig.room(used(k), k.room().more()));
+        int most = Math.min(left, AiDig.asked(used(k), k.room().more()));
         SourceShare.Shared found = alike.isEmpty() ? new SourceShare.Shared("", List.of()) : whileNotStopped(() -> SourceShare.share(project, List.of(), alike, Map.of(), k.near(), Set.of(), k.already(), k.db(), most, k.scope(), true));
         for (String s : alike) note.searched(s);
         note.sent(found.text());
@@ -3124,10 +3124,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
       long from = System.currentTimeMillis();
       double[] engine = new double[2];
       try {
-        String said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, AiDig.PICK_MOST, stop, piece -> {}, timings -> {
-          engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
-          onTurn(t -> t.speed.add(timings));
-        }, percent -> {});
+        String said;
+        try {
+          said = AiChat.send(port, List.of(AiChat.Message.user(text, pictures)), effort, AiDig.PICK_MOST, stop, piece -> {}, timings -> {
+            engine[1] += ei.db.ai.Json.at(timings, "predicted_ms") instanceof Number n ? n.doubleValue() : 0;
+            onTurn(t -> t.speed.add(timings));
+          }, percent -> {});
+        }
+        catch (AiChat.Cut e) {
+          if (!pictures.isEmpty()) throw e;
+          // 번호만 고르면 되는 차례가 생각만 하다 끊기면, 점수 차례로 넘기기 전에 생각을 줄여 한 번 더 고르게 한다.
+          traced("후보 고르기", text, "한도를 넘겨 끊긴 답\n" + e.text);
+          said = AiChat.send(port, List.of(AiChat.Message.user(text + AiDig.PICK_AGAIN, pictures)), AiChat.OFF, AiDig.PICK_MOST, stop, piece -> {}, timings -> onTurn(t -> t.speed.add(timings)), percent -> {});
+        }
         if (!pictures.isEmpty()) {
           long all = System.currentTimeMillis() - from;
           // 엔진은 그림을 숫자로 바꾸는 시간을 읽기에 넣어 센다.

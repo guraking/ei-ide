@@ -169,10 +169,12 @@ public final class AiNote {
   /** 이어 보냈거나 찾지 못한 후보를 뺀다. */
   public void skip(List<Candidate> done) { left.values().removeAll(done); }
 
-  /** 토큰을 비웠다. 읽은 줄은 한 번 더 볼 수 있다. */
+  /** 토큰을 비웠다. 지금 대화에 없는 줄은 달라고 하면 다시 보낸다. */
   public void cleared() {
     for (Read r : read.values()) {
       r.now.clear();
+      r.twice.clear();
+      r.times = 0;
       r.fresh = false;
     }
   }
