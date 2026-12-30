@@ -94,7 +94,11 @@ final class AiFollow {
   }
 
   private void walk(Path file, String name, String via, int depth, Map<String, Stop> out) {
-    if (depth > DEPTH || out.size() >= STOPS || out.containsKey(file + "#" + name)) return;
+    if (depth > DEPTH || out.size() >= STOPS) {
+      AiCuts.note("따라가기 깊이 " + DEPTH + " · " + STOPS + "곳", file.getFileName() + "#" + name + " 부터는 따라가지 않음 (" + via + ")");
+      return;
+    }
+    if (out.containsKey(file + "#" + name)) return;
     String text = text(file);
     int end = 0;
     for (AiMethods.Method m : all(file)) {
@@ -214,6 +218,7 @@ final class AiFollow {
       }
       catch (IOException e) {
         // 지금 읽을 수 없는 파일은 지나간다.
+        AiCuts.note("건너뜀", "따라가다 읽지 못한 파일: " + p);
         return "";
       }
     });

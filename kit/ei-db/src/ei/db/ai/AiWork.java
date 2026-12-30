@@ -199,6 +199,7 @@ public final class AiWork {
       }
       catch (IOException ex) {
         // 지금 읽을 수 없는 파일은 후보가 아니다.
+        AiCuts.note("건너뜀", "읽지 못해 후보에서 뺀 파일: " + e.getKey());
       }
     }
     said.forEach((p, all) -> routed.merge(key(p), String.join(" ", all), (a, b) -> a + " " + b));
@@ -300,6 +301,7 @@ public final class AiWork {
       }
       catch (IOException e) {
         // 지금 읽을 수 없는 파일은 후보가 아니다.
+        AiCuts.note("건너뜀", "읽지 못해 후보에서 뺀 파일: " + p);
         continue;
       }
       for (Unit u : units(p, text, title(p, text))) {

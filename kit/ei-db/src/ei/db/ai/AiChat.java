@@ -296,6 +296,7 @@ public final class AiChat {
         }
         catch (IllegalArgumentException | IllegalStateException e) {
           // 끊긴 인자다. 닫아서도 못 읽으면 나머지 호출만 쓴다.
+          AiCuts.note("실패", "도구 호출의 인자를 읽지 못해 그 호출을 버림: " + e.getMessage());
         }
       }
     }

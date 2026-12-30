@@ -140,6 +140,21 @@ public final class AiWorkCheck {
     asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");
     eq(asked.asking(), "## 확인한 사실\n- A.java 10: 초기값이 빈 목록\n\n## 새로 확인한 사실\n- B.vue 20: 버튼 조건", "묻는 답: 요청 글 없이, 같은 사실은 한 번만");
     eq(new AiNote("q").asking(), "", "찾은 것이 없으면 빈 글");
+    // 자르는 곳은 남은 것의 이름을 알리고 기록을 남긴다.
+    AiCuts.drain();
+    StringBuilder longMapper = new StringBuilder("<mapper namespace=\"a.M\">\n");
+    for (int k = 0; k < 60; k++) longMapper.append("<select id=\"selectVeryLongQueryName").append(k).append("\">\n  SELECT 1 FROM DUAL\n</select>\n");
+    String map = AiLines.map(longMapper.append("</mapper>\n").toString(), "M.xml", 400);
+    if (!map.contains("selectVeryLongQueryName59")) throw new AssertionError("파일 지도: 줄 범위를 못 적은 쿼리도 이름은 적는다\n" + map);
+    AiNote read = new AiNote("q");
+    read.sent("── M.xml ──\n<mapper namespace=\"a.M\">\n<select id=\"getA\">\n SELECT 1 FROM DUAL\n</select>\n<select id=\"getB\">\n SELECT 2 FROM DUAL\n</select>\n</mapper>\n");
+    if (!read.text().contains("M.xml (전체 · 쿼리 · 메서드 2개: getA, getB)")) throw new AssertionError("메모: 통째로 읽은 파일의 쿼리 이름\n" + read.text());
+    AiCuts.note("규칙 3개", "a.xml 의\n  2곳");
+    eq(AiCuts.drain(), List.of("[규칙 3개] a.xml 의 2곳"), "기록 한 줄");
+    eq(AiCuts.drain(), List.of(), "꺼낸 기록은 비운다");
+    StringBuilder cand = new StringBuilder();
+    AiPick.line(cand, new AiPick.File(Path.of("/w/M.xml"), "w/M.xml", "", List.of(), 1, List.of("getA", "getB")));
+    if (!cand.toString().contains("그 밖의 쿼리 · 메서드: getA, getB")) throw new AssertionError("후보 줄: 나머지 이름\n" + cand);
     eq(AiLinks.listed(List.of("검색 「a|b」", "back/src/npp/NppPartMapper.xml", "back/src/npp/NppPartMapper.xml (23~102줄)", "back/src/A.java", "front/src/A.java", "검색 「a|b」", "검색 「c」")),
        "NppPartMapper.xml (2번)\nback/…/A.java\nfront/…/A.java\n\n검색 「a|b」 (2번)\n검색 「c」", "보낸 목록: 같은 파일은 한 줄에 횟수, 이름만, 검색은 따로");
     String whole = "a\n  void run() {\n\tint x = 1;\n    return;\n  }\nz\n";

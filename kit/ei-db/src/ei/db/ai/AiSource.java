@@ -195,6 +195,7 @@ public final class AiSource {
           }
           catch (IOException e) {
             // 읽을 수 없는 파일(잠김 · 권한)은 건너뛴다. 다음에 다시 읽을 때 또 본다.
+            AiCuts.note("건너뜀", "색인하다 읽지 못한 파일: " + file);
           }
           return FileVisitResult.CONTINUE;
         }
@@ -783,6 +784,7 @@ public final class AiSource {
         text = read(d.path());
       }
       catch (IOException ex) {
+        AiCuts.note("건너뜀", "읽지 못한 파일: " + d.relative());
         continue;
       }
       Hit h = best(d.relative(), text, idf, named.contains(e.getKey()) ? NAME_WINDOW : WINDOW, limit - used);
@@ -832,15 +834,24 @@ public final class AiSource {
     List<Match> found = matches(asked, under, skip);
     List<Hit> out = new ArrayList<>();
     int used = 0;
+    skipped = new ArrayList<>();
     for (Match m : found) {
-      if (out.size() >= GREP) break;
-      Hit h = around(m.doc().relative(), m.text(), m.at());
-      if (used + h.text().length() > limit) continue;
+      Hit h = out.size() >= GREP ? null : around(m.doc().relative(), m.text(), m.at());
+      if (h == null || used + h.text().length() > limit) {
+        skipped.add(m.doc().relative() + " " + AiLinks.line(m.text(), m.at()) + "줄");
+        continue;
+      }
       out.add(h);
       used += h.text().length();
     }
+    if (!skipped.isEmpty()) AiCuts.note("검색 조각 " + GREP + "곳 · " + limit + "자", "「" + asked + "」 " + skipped.size() + "곳을 보내지 않음: " + String.join(", ", skipped));
     return out;
   }
+
+  private List<String> skipped = List.of();
+
+  /** 바로 앞 grep 이 한도 때문에 보내지 않은 곳(「경로 N줄」). AI 에게 어디에 더 있는지 알리는 데 쓴다. */
+  public synchronized List<String> skipped() { return List.copyOf(skipped); }
 
   /** hit: 「a | b」 · 정규식으로 찾았으면 그 패턴. */
   private record Match(Doc doc, String text, int at, double rank, Pattern hit) {}
@@ -875,10 +886,11 @@ public final class AiSource {
           try {
             Pattern.compile(plain);
             each.add(plain);
+            AiCuts.note("대신함", "정규식 「" + part + "」 이 틀려 괄호를 글자로 읽어 찾음: " + e.getDescription());
             continue;
           }
           catch (java.util.regex.PatternSyntaxException again) {
-            // 글자 그대로
+            AiCuts.note("대신함", "정규식 「" + part + "」 이 틀려 글자 그대로 찾음: " + e.getDescription());
           }
         }
       }
@@ -968,6 +980,8 @@ public final class AiSource {
   private static final int LINE = 180;
 
   private static final int ELSEWHERE = 5;
+  /** 줄을 못 적은 파일의 이름을 알리는 길이(글자). */
+  private static final int REST_FILES = 1_500;
 
   /** 범위(「@ 파일」 · under)를 건 검색이 하나도 못 찾았을 때, 범위 밖에서 그 글자가 든 파일들을 알리는 글. 범위가 없었거나 밖에도 없으면 빈 글. */
   public synchronized String elsewhere(String asked, List<Path> under) {
@@ -1017,15 +1031,35 @@ public final class AiSource {
         seen.add(line);
         int from = m.text().lastIndexOf('\n', x.start()) + 1;
         int to = m.text().indexOf('\n', x.start());
-        String text = m.text().substring(from, to < 0 ? m.text().length() : to).strip();
-        one.append("  ").append(line).append(in == null ? "" : " [" + in.name() + "]").append("  ").append(text.length() > LINE ? text.substring(0, LINE) + "…" : text).append('\n');
+        String raw = m.text().substring(from, to < 0 ? m.text().length() : to);
+        String text = raw.strip();
+        // 긴 줄은 앞에서 자르지 않고 맞은 글자 둘레를 보인다.
+        int hit = Math.max(0, x.start() - from - (raw.length() - raw.stripLeading().length()));
+        int cut = text.length() <= LINE ? 0 : Math.max(0, Math.min(hit - LINE / 3, text.length() - LINE));
+        String shown = text.length() <= LINE ? text : (cut > 0 ? "…" : "") + text.substring(cut, cut + LINE) + (cut + LINE < text.length() ? "…" : "");
+        one.append("  ").append(line).append(in == null ? "" : " [" + in.name() + "]").append("  ").append(shown).append('\n');
       }
-      if (more > 0) one.append("  … ").append(more).append("곳 더: ").append(String.join(", ", hidden)).append(more > hidden.size() ? ", …" : "").append('\n');
+      if (more > 0) {
+        one.append("  … ").append(more).append("곳 더: ").append(String.join(", ", hidden)).append(more > hidden.size() ? ", …" : "").append('\n');
+        AiCuts.note("검색 줄 " + LINES + "줄", "「" + asked + "」 " + m.doc().relative() + " 의 " + more + "곳은 줄 글 없이 번호만 적음: " + String.join(", ", hidden) + (more > hidden.size() ? " (번호도 못 적은 곳 " + (more - hidden.size()) + ")" : ""));
+      }
       if (files == LINE_FILES || b.length() + one.length() > limit) break;
       b.append(one);
       files++;
     }
-    if (files < found.size()) b.append("… 이 글자가 든 파일이 ").append(found.size() - files).append("개 더 있다. 더 긴 글자로 다시 찾으면 좁혀진다.\n");
+    if (files < found.size()) {
+      // 줄을 못 적은 파일도 이름은 알린다. 「글자 @ 파일이름」 으로 그 파일만 다시 찾을 수 있다.
+      List<String> rest = new ArrayList<>();
+      for (Match m : found.subList(files, found.size())) rest.add(m.doc().relative());
+      StringBuilder names = new StringBuilder();
+      int told = 0;
+      for (String r : rest) {
+        if (names.length() + r.length() > REST_FILES) break;
+        names.append(told++ == 0 ? "" : ", ").append(r);
+      }
+      b.append("… 이 글자가 든 파일이 ").append(rest.size()).append("개 더 있다: ").append(names).append(told < rest.size() ? ", …" : "").append("\n  그 파일만 보려면 「검색: 글자 @ 파일이름」 으로 다시 찾는다.\n");
+      AiCuts.note("검색 파일 " + LINE_FILES + "개 · " + limit + "자", "「" + asked + "」 파일 " + rest.size() + "개의 줄을 적지 못함: " + String.join(", ", rest));
+    }
     return b.toString();
   }
 
@@ -1040,6 +1074,17 @@ public final class AiSource {
     to = Math.min(to, lines.length);
     StringBuilder b = new StringBuilder();
     for (int k = from; k <= to; k++) b.append(lines[k - 1]).append('\n');
+    if (in == null) {
+      // 통째로 못 보낸 긴 메서드 · 쿼리는 어디서 어디까지인지 알려 나머지를 달라고 할 수 있게 한다.
+      AiMethods.Method big = null;
+      for (AiMethods.Method m : AiMethods.all(text)) if (m.from() <= at && at < m.to() && (big == null || m.to() - m.from() < big.to() - big.from())) big = m;
+      if (big != null) {
+        int first = AiLinks.line(text, big.from());
+        int last = AiLinks.line(text, Math.max(big.from(), big.to() - 1));
+        b.append("(「").append(big.name()).append("」 ").append(first).append('~').append(last).append("줄 가운데 ").append(from).append('~').append(to).append("줄만 보냈다)\n");
+        AiCuts.note("긴 메서드 " + WHOLE + "자", relative + " 「" + big.name() + "」 " + first + "~" + last + "줄 가운데 " + from + "~" + to + "줄만 보냄");
+      }
+    }
     return new Hit(relative, from, to, b.toString());
   }
 

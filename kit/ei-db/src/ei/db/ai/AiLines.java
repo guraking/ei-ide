@@ -123,7 +123,10 @@ public final class AiLines {
     return head + b + (k <= last ? "…(자리가 모자라 여기까지. 이어서 보려면 「필요: " + name + " " + new Range(k, last) + "」)\n" : "");
   }
 
-  /** 일부만 보낸 파일의 메서드 · 쿼리가 있는 줄들과 이어서 읽는 법. limit 글자까지. */
+  /** 줄 범위를 못 적은 메서드 · 쿼리의 이름만 적는 길이(글자). */
+  private static final int MAP_NAMES = 1_500;
+
+  /** 일부만 보낸 파일의 메서드 · 쿼리가 있는 줄들과 이어서 읽는 법. 줄 범위는 limit 글자까지, 남은 것은 이름만. */
   public static String map(String text, String name, int limit) {
     int[] at = {0, 1};
     StringBuilder b = new StringBuilder("[" + name + " 전체 " + line(text, at, text.length()) + "줄] 못 받은 곳은 「필요: " + name + " 120~260」 처럼 줄 범위로 달라고 한다.");
@@ -133,7 +136,17 @@ public final class AiLines {
     for (AiMethods.Method m : all) {
       String one = open + m.name() + " " + new Range(line(text, at, m.from()), line(text, at, m.to() - 1));
       if (b.length() + one.length() > limit) {
-        b.append(" …");
+        // 줄 범위를 적을 자리가 없어도 남은 이름은 알린다. 이름을 알아야 달라고 할 수 있다.
+        List<String> rest = new java.util.ArrayList<>();
+        for (AiMethods.Method r : all.subList(all.indexOf(m), all.size())) rest.add(r.name());
+        StringBuilder names = new StringBuilder();
+        int told = 0;
+        for (String r : rest) {
+          if (names.length() + r.length() > MAP_NAMES) break;
+          names.append(told++ == 0 ? "" : ", ").append(r);
+        }
+        b.append(" … 그 뒤 ").append(rest.size()).append("개(이름만): ").append(names).append(told < rest.size() ? ", …" : "");
+        if (told < rest.size()) AiCuts.note("파일 지도 " + (limit + MAP_NAMES) + "자", name + " 의 쿼리 · 메서드 이름 " + (rest.size() - told) + "개를 적지 못함: " + String.join(", ", rest.subList(told, rest.size())));
         break;
       }
       b.append(one);

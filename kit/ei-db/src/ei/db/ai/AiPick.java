@@ -18,7 +18,10 @@ public final class AiPick {
   private AiPick() {}
 
   /** 후보 파일 하나와, 그 안에서 질문과 맞은 메서드 · 쿼리들. */
-  public record File(Path path, String relative, String label, List<AiWork.Found> members, double score) {}
+  /** rest: 질문 낱말에는 안 맞았지만 그 파일에 있는 나머지 쿼리 · 메서드 이름. */
+  public record File(Path path, String relative, String label, List<AiWork.Found> members, double score, List<String> rest) {
+    public File(Path path, String relative, String label, List<AiWork.Found> members, double score) { this(path, relative, label, members, score, List.of()); }
+  }
 
   /** 한 가지 일(번호를 매긴 요청의 한 항목, 없으면 질문 전체)과 그 후보들. */
   public record Group(String title, List<File> files) {}
@@ -66,7 +69,7 @@ public final class AiPick {
         if (f.member().isEmpty()) label = f.label();
         else if (f.score() >= top * CLOSE && members.size() < MEMBERS && seen.add(f.member())) members.add(f);
       }
-      out.add(new File(e.getKey(), source.relative(e.getKey()), label, members, top));
+      out.add(new File(e.getKey(), source.relative(e.getKey()), label, members, top, rest(e.getKey(), seen)));
     }
     return out;
   }
@@ -199,12 +202,38 @@ public final class AiPick {
     return b.toString();
   }
 
-  /** 후보 하나를 적는다: 종류 · 경로 · 설명, 그 아래 맞은 메서드 · 쿼리. */
+  /** 후보 한 줄에 적는 나머지 이름의 길이(글자). */
+  private static final int REST = 1_500;
+
+  /** 파일에 있는 쿼리 · 메서드 이름 가운데 shown 에 없는 것. 설명은 MEMBERS 개만 적어도 이름은 모두 알려, 낱말이 안 맞은 쿼리도 고를 수 있게 한다. */
+  private static List<String> rest(Path file, Set<String> shown) {
+    List<String> out = new ArrayList<>();
+    try {
+      for (AiMethods.Method m : AiMethods.all(AiSource.read(file))) if (!m.name().isBlank() && !shown.contains(m.name()) && !out.contains(m.name())) out.add(m.name());
+    }
+    catch (IOException | RuntimeException e) {
+      // 색인한 뒤 지워졌거나 읽을 수 없는 파일은 이름 없이 둔다.
+      AiCuts.note("후보 이름", file.getFileName() + " 을 읽지 못해 나머지 쿼리 · 메서드 이름을 적지 못함");
+    }
+    return out;
+  }
+
+  /** 후보 하나를 적는다: 종류 · 경로 · 설명, 그 아래 맞은 메서드 · 쿼리, 그 밖의 이름들. */
   static void line(StringBuilder b, File f) {
     b.append('(').append(kind(f.relative())).append(") ").append(f.relative());
     if (!f.label().isBlank()) b.append(" : ").append(cut(f.label()));
     b.append('\n');
     for (AiWork.Found m : f.members()) b.append("    - ").append(m.member()).append(m.label().isBlank() ? "" : " : " + cut(m.label())).append('\n');
+    if (f.rest().isEmpty()) return;
+    StringBuilder names = new StringBuilder();
+    int shown = 0;
+    for (String n : f.rest()) {
+      if (names.length() + n.length() > REST) break;
+      names.append(shown++ == 0 ? "" : ", ").append(n);
+    }
+    int more = f.rest().size() - shown;
+    if (more > 0) AiCuts.note("후보 이름 " + REST + "자", f.relative() + " 의 이름 " + more + "개를 적지 못함: " + String.join(", ", f.rest().subList(shown, f.rest().size())));
+    b.append("    - 그 밖의 쿼리 · 메서드: ").append(names).append(more > 0 ? " … " + more + "개 더" : "").append('\n');
   }
 
   private static String cut(String s) {
@@ -236,6 +265,9 @@ public final class AiPick {
     // 「고름:」 없이 번호만 적은 답.
     if (files.isEmpty() && !CHOSEN.matcher(said).find()) files = numbers(NUMBERS, said, all);
     List<File> screens = files.isEmpty() ? numbers(SCREENS, said, all) : List.of();
+    List<String> chosen = new ArrayList<>();
+    for (File f : files) chosen.add(f.relative());
+    AiCuts.note("후보 고르기", "후보 " + all.size() + "개 가운데 AI 가 고른 것 " + files.size() + "개: " + String.join(", ", chosen));
     List<String> words = new ArrayList<>();
     Matcher m = SEARCH.matcher(said);
     while (m.find()) {
@@ -273,6 +305,9 @@ public final class AiPick {
       double top = g.files().get(0).score();
       for (File f : g.files()) if (n < FALLBACK && f.score() >= top * CLOSE && n++ >= 0) out.putIfAbsent(f.path(), f);
     }
+    List<String> names = new ArrayList<>();
+    for (File f : out.values()) names.add(f.relative());
+    AiCuts.note("고르지 못함 → 앞 " + FALLBACK + "개", "AI 가 번호를 고르지 못해 점수 앞쪽을 보냄: " + String.join(", ", names));
     return List.copyOf(out.values());
   }
 

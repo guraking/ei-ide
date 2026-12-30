@@ -4,6 +4,7 @@ import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.progress.EmptyProgressIndicator;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiLines;
 import ei.db.ai.AiNote;
 import ei.db.ai.AiParts;
@@ -113,6 +114,8 @@ public final class SourceShare {
       }
       b.append(searched(word)).append(AiSource.format(hits));
       for (AiSource.Hit h : hits) sent.add(new Sent(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")", h.path()));
+      List<String> rest = source.skipped();
+      if (!rest.isEmpty()) notes.add("검색 「" + word + "」: 이 밖에 " + rest.size() + "곳에 더 있다. " + String.join(", ", rest.subList(0, Math.min(rest.size(), MORE_PLACES))) + (rest.size() > MORE_PLACES ? ", …" : "") + " 볼 곳은 「필요: 파일이름 줄~줄」 로 읽는다.");
     }
     if (!notes.isEmpty()) b.append("[알림]\n- ").append(String.join("\n- ", notes)).append('\n');
     return new Shared(b.toString(), sent);
@@ -146,6 +149,8 @@ public final class SourceShare {
   }
 
   /** 후보 하나에서 보내는 길이(글자)와, 그 파일에 무엇이 더 있는지 적는 길이. */
+  /** 조각으로 못 보낸 곳 가운데 자리를 알리는 수. */
+  private static final int MORE_PLACES = 30;
   private static final int CANDIDATE = 12_000;
   private static final int CANDIDATE_MAP = 400;
 
@@ -156,7 +161,10 @@ public final class SourceShare {
     List<Sent> sent = new ArrayList<>();
     for (AiNote.Candidate c : all) {
       int left = Math.min(CANDIDATE, room - b.length() - HEAD - CANDIDATE_MAP);
-      if (left < LEAST) break;
+      if (left < LEAST) {
+        AiCuts.note("후보 소스 자리 " + room + "자", "자리가 모자라 후보 " + (all.size() - all.indexOf(c)) + "개를 이번 차례에 보내지 않음: " + c.path() + " 부터");
+        break;
+      }
       done.add(c);
       Path file = source.file(c.path());
       if (file == null || !inside(file, scope)) continue;
@@ -173,7 +181,10 @@ public final class SourceShare {
       String label = SourceFinder.path(project, file.toString().replace('\\', '/'));
       String some = asked.isEmpty() ? text.length() <= left ? text : null : AiParts.pick(text, asked, left);
       if (some == null) some = AiLines.slice(text, new AiLines.Range(1, Integer.MAX_VALUE), label, left / 2);
-      if (some.length() < text.length()) some = some.stripTrailing() + "\n" + AiLines.map(text, label, CANDIDATE_MAP);
+      if (some.length() < text.length()) {
+        some = some.stripTrailing() + "\n" + AiLines.map(text, label, CANDIDATE_MAP);
+        AiCuts.note("후보 소스 " + CANDIDATE + "자", label + " " + text.length() + "자 가운데 " + (asked.isEmpty() ? "앞부분" : "맞은 쿼리 · 메서드 " + asked) + " 만 보냄");
+      }
       if (!already.add(label + "\0" + some)) continue;
       b.append("── ").append(label).append(" ──\n").append(some.stripTrailing()).append("\n\n");
       sent.add(new Sent(label, label));

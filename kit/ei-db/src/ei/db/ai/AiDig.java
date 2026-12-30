@@ -292,7 +292,13 @@ public final class AiDig {
   public static List<String> alike(String cause, Set<String> searched) {
     List<String> out = new ArrayList<>();
     Matcher m = NAMED.matcher(cause);
-    while (m.find() && out.size() < ALIKE) if (!searched.contains(m.group()) && !out.contains(m.group())) out.add(m.group());
+    List<String> rest = new ArrayList<>();
+    while (m.find()) {
+      if (searched.contains(m.group()) || out.contains(m.group()) || rest.contains(m.group())) continue;
+      if (out.size() < ALIKE) out.add(m.group());
+      else rest.add(m.group());
+    }
+    if (!rest.isEmpty()) AiCuts.note("다시 확인 이름 " + ALIKE + "개", "원인에 적힌 이름 가운데 찾아 주지 않은 것: " + String.join(", ", rest));
     return out;
   }
 

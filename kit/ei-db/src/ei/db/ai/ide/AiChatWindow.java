@@ -89,6 +89,7 @@ import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.AiChat;
 import ei.db.ai.AiColumns;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiDig;
 import ei.db.ai.AiEngine;
 import ei.db.ai.AiGpus;
@@ -1285,6 +1286,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
         catch (IndexNotReadyException e) {
           // 인덱싱이 막 시작됐으면 그때까지 붙인 것만 보낸다.
+          AiCuts.note("건너뜀", "인덱싱 중이라 소스를 일부만 붙임");
         }
         // 유틸 · 빌더의 메서드를 지어내지 않게, 소스가 라이브러리(jar)에 있어도 실제 메서드를 보낸다.
         if (given == null) a.real().append(RealMethods.describe(project, attach ? a.current() : null, naming.equals(question) ? question : naming + "\n" + question, a.surelyWhole(), RealMethods.LIMIT));
@@ -2384,12 +2386,24 @@ public final class AiChatWindow extends JPanel implements Disposable {
     traced("글 " + k.msgs().size() + "개 " + sent.role(), sent.content(), answer);
   }
 
+  private static final String PLUGIN = "ei.database";
+  /** 앞 기록을 쓴 때. 한 차례가 얼마나 걸렸는지 본다. */
+  private volatile long tracedAt;
+
   private void traced(String what, String sent, String answer) {
     try {
       Path file = Path.of(System.getProperty("user.home"), AiRules.DIR, TRACE_FILE);
       Files.createDirectories(file.getParent());
       if (Files.exists(file) && Files.size(file) > TRACE_MOST) Files.delete(file);
+      // 이 글을 만드는 동안 Moa 가 고르고 · 자르고 · 건너뛴 것도 같이 남긴다.
+      List<String> cuts = AiCuts.drain();
+      long now = System.currentTimeMillis();
+      String took = tracedAt == 0 ? "" : " · 앞 기록 뒤 " + (now - tracedAt) / 1000 + "초";
+      tracedAt = now;
+      var plugin = com.intellij.ide.plugins.PluginManagerCore.getPlugin(com.intellij.openapi.extensions.PluginId.getId(PLUGIN));
       String text = "\n===== " + java.time.LocalDateTime.now().withNano(0) + " " + what + (finding ? " 찾기" : "") + (tidying ? " 메모 정리" : "") + (noTools ? " 도구 없음" : "") +
+                    "\n----- 판 " + (plugin == null ? "?" : plugin.getVersion()) + " · 모델 " + AiEngine.running().map(r -> r.model()).orElse("?") + " · " + (planMode.isSelected() ? "Plan" : "Act") + " · 생각 " + effort() + took +
+                    (cuts.isEmpty() ? "" : "\n----- Moa 가 정한 것 · 자른 것\n" + String.join("\n", cuts)) +
                     "\n----- 보냄\n" + sent + "\n----- 받음\n" + answer + "\n";
       Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
     }
@@ -3790,7 +3804,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   private static String cut(String text, int limit) {
-    return text.length() <= limit ? text : text.substring(0, limit) + "\n…(길어서 " + (text.length() - limit) + "자 줄임)";
+    if (text.length() <= limit) return text;
+    AiCuts.note("글 길이 " + limit + "자", (text.length() - limit) + "자를 줄임. 줄인 곳의 첫머리: " + text.substring(limit, Math.min(text.length(), limit + 80)));
+    return text.substring(0, limit) + "\n…(길어서 " + (text.length() - limit) + "자 줄임)";
   }
 
   /** 답의 코드를 넣는다. shown 은 원본과 견준 것(없으면 null). */

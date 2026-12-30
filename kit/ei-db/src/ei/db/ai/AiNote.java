@@ -20,6 +20,8 @@ public final class AiNote {
   private static final int AGAIN = 2;
   /** 고쳐 쓴 메모가 앞의 메모를 이 수로 나눈 것보다 짧으면 전체를 다시 쓴 것이 아니라 바뀐 것만 적은 것이다. */
   private static final int SHRUNK = 2;
+  /** 통째로 읽은 파일 하나에 적는 쿼리 · 메서드 이름의 길이(글자). */
+  private static final int NAMES = 600;
   private static final Pattern HEAD = Pattern.compile("(?m)^── (.+?) ──\\n(?:\\(전체 (\\d+)줄 가운데 (\\d+)~(\\d+)줄)?");
   private static final Pattern NOTE = Pattern.compile("(?m)^[\\s>*#-]*메모[*\\s]*[::][*\\s]*(\\S.*)$");
   private static final Pattern CAUSE = Pattern.compile("(?ms)^[\\s>*#-]*원인[*\\s]*[::].*");
@@ -37,6 +39,8 @@ public final class AiNote {
     int times;
     /** 비운 뒤에 보냈는가. */
     boolean fresh;
+    /** 통째로 보냈을 때 그 안에 있던 쿼리 · 메서드 이름. */
+    final Set<String> names = new java.util.LinkedHashSet<>();
   }
 
   private final String question;
@@ -103,7 +107,17 @@ public final class AiNote {
       if (m.group(3) != null) mark(path, Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)));
       // 메서드만 골라 보낸 큰 파일은 어느 줄인지 모른다.
       else if (text.contains("[" + path + " 전체 ")) at(path);
-      else mark(path, 1, WHOLE);
+      else {
+        mark(path, 1, WHOLE);
+        int end = text.indexOf("\n── ", m.end());
+        try {
+          for (AiMethods.Method k : AiMethods.all(text.substring(m.end(), end < 0 ? text.length() : end))) if (!k.name().isBlank()) read.get(path).names.add(k.name());
+        }
+        catch (RuntimeException e) {
+          // 이름을 못 읽어도 읽은 줄은 그대로 적는다.
+          AiCuts.note("메모 이름", path + " 의 쿼리 · 메서드 이름을 읽지 못함");
+        }
+      }
     }
   }
 
@@ -250,7 +264,17 @@ public final class AiNote {
   }
 
   private static String lines(Read r) {
-    if (r.whole) return " (전체)";
+    if (r.whole) {
+      // 「전체」 만 적으면 그 안의 쿼리를 다 따져 본 것처럼 보인다. 무엇이 들어 있었는지 이름을 적는다.
+      if (r.names.size() < 2) return " (전체)";
+      StringBuilder names = new StringBuilder();
+      int told = 0;
+      for (String n : r.names) {
+        if (names.length() + n.length() > NAMES) break;
+        names.append(told++ == 0 ? "" : ", ").append(n);
+      }
+      return " (전체 · 쿼리 · 메서드 " + r.names.size() + "개: " + names + (told < r.names.size() ? ", …" : "") + ")";
+    }
     if (r.ever.isEmpty()) return " (일부)";
     List<String> out = new ArrayList<>();
     for (int from = r.ever.nextSetBit(0); from >= 0; ) {
