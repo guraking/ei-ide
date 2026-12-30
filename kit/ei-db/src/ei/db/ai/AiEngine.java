@@ -82,6 +82,10 @@ public final class AiEngine {
   private static final String DRAFT_PREFIX = "dflash-";
   /** DFlash 계열(DFlash2 등) 보조 모델을 모두 켜는 이름. */
   private static final String DRAFT_TYPE = "draft-dflash";
+  /** 앞 글에서 같은 자리를 찾아 그 뒤를 베껴 짐작하는 방법. 그래픽 메모리를 쓰지 않고, 찾은 자리가 있을 때는 보조 모델보다 먼저 쓴다. */
+  private static final String COPY_TYPE = "ngram-mod";
+  /** 엔진이 COPY_TYPE 을 몰라 켜지지 않았다. IDE 를 다시 켤 때까지 빼고 켠다. */
+  private static boolean copyRefused;
   /** 한 번에 미리 짐작하는 토큰 수. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
   private static final int DRAFT_MAX = 15;
   /** 같이 켜지 못한 보조 모델과 까닭. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
@@ -626,6 +630,7 @@ public final class AiEngine {
   /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), draft 는 답을 빠르게 하는 보조 모델(없으면 null), helper 면 남는 카드의 작은 AI. */
   private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, Draft draft, int context, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
+    boolean copies = draft != null && !copyRefused;
     int port = freePort();
     Path log = stateDir().resolve("engine-" + (helper ? "helper" : variant) + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
@@ -650,7 +655,7 @@ public final class AiEngine {
     // 4 GB 가 넘는 ngram 표는 엔진이 디스크에서 필요한 줄만 읽는다(메모리에 다 올리지 않음).
     if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
     if (draft != null) {
-      cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
+      cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", copies ? DRAFT_TYPE + "," + COPY_TYPE : DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
       if (extra != null) cmd.addAll(List.of("--spec-draft-device", draft.card() == null ? String.join(",", names) : extraDevice));
     }
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
@@ -673,6 +678,10 @@ public final class AiEngine {
     while (System.nanoTime() < deadline) {
       if (!p.isAlive()) {
         int code = p.exitValue();
+        if (copies && tail(log).contains(COPY_TYPE)) {
+          copyRefused = true;
+          return tryStart(exe, variant, model, ngram, cards, vision, draft, context, helper, progress);
+        }
         String why = code == DLL_NOT_FOUND ? "DLL 을 읽지 못했습니다(보안 프로그램 또는 그래픽 드라이버)." : "엔진이 꺼졌습니다(종료 번호 " + code + ").";
         return why + tail(log);
       }
