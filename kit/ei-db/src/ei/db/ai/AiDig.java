@@ -21,8 +21,10 @@ public final class AiDig {
   /** 작은 엔진에서는 처음에 채우는 길이와 한 번에 보내는 길이를 자리의 이만큼으로 줄인다. */
   private static final int FIRST_SHARE = 3;
   private static final int READ_SHARE = 6;
-  /** AI 가 짚어 달라고 한 것은 자리의 이만큼까지 한 번에 보낸다. */
+  /** AI 가 한 차례에 달라고 할 수 있는 검색 · 읽기의 수. */
   private static final int ASK_SHARE = 8;
+  /** AI 가 짚어 달라고 한 것에 한 차례에 쓰는 길이는 자리의 이만큼까지다. 파일 하나가 한 차례를 다 써서 같이 달라고 한 검색이 빠지지 않게 넉넉히 둔다. */
+  private static final int ASK_ROOM = 3;
   /** 이만큼 차면 읽은 소스를 비우고 메모만 다시 읽는다. */
   private static final double FULL = 0.4;
   /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
@@ -215,7 +217,7 @@ public final class AiDig {
   public static int room(int used, int more) { return Math.min(read(more), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
 
   /** AI 가 이름을 짚어 달라고 한 소스 · 검색에 한 번에 보낼 길이. 자리가 넓은 엔진일수록 길고, 비운 뒤에도 같은 식으로 다시 센다. */
-  public static int asked(int used, int more) { return Math.min(Math.max(read(more), more / ASK_SHARE), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
+  public static int asked(int used, int more) { return Math.min(Math.max(read(more), more / ASK_ROOM), Math.max(read(more) / 4, (int)(more * PEAK) - used)); }
 
   /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
   public static String tidy(AiNote note) {

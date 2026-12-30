@@ -162,7 +162,7 @@ public final class AiWorkCheck {
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
     check(AiDig.question("질문: 창고가 없는 주문도 넣을까요? 추천: 뺀다\n질문: 지난 주문에도 적용할까요?").equals("\n1. 창고가 없는 주문도 넣을까요? 추천: 뺀다\n2. 지난 주문에도 적용할까요?"), "여러 개를 번호로 묻는 글");
     check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
-    check(AiDig.asked(0, 400_000) == 50_000 && AiDig.asked(0, 120_000) == AiDig.read(120_000) && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
+    check(AiDig.asked(0, 400_000) == 133_333 && AiDig.asked(0, 120_000) == 40_000 && AiDig.asked(28_000, 128_991) > 2 * 16_223 && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
     eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");
     eq(AiDig.facts("## 다음에 볼 곳\n- C.java"), "", "확인한 사실이 없는 메모");
     eq(AiDig.places(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java")), List.of("A.java"), "상관없는 파일은 다시 붙이지 않는다");
