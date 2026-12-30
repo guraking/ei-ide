@@ -13,6 +13,8 @@ public final class AiKeep {
   private final List<Block> blocks = new ArrayList<>();
   /** 뺀 적이 있는 파일들. */
   private final Set<String> gone = new HashSet<>();
+  /** 마지막 free 가 뺀 파일들. */
+  private final List<String> freed = new ArrayList<>();
 
   /** 처음 질문의 차례. 처음 질문에 붙인 것은 이어 보낸 것이 없어도 뺀다. */
   private final int first;
@@ -40,6 +42,7 @@ public final class AiKeep {
   /** want 글자가 넘게 비울 때까지 빼고 already 에서도 지운다. 마지막으로 보낸 글은 아직 읽는 중이라 남긴다. 뺀 글자 수를 돌려준다. */
   public int free(List<AiChat.Message> msgs, Set<String> already, int want) {
     int freed = 0;
+    this.freed.clear();
     for (int k = 0; k < blocks.size() && freed < want; ) {
       Block b = blocks.get(k);
       if (b.at() == last && b.at() > first) {
@@ -54,9 +57,16 @@ public final class AiKeep {
       if (left.length() >= b.text().length()) continue;
       msgs.set(b.at(), m.content(m.content().substring(0, from) + left + m.content().substring(from + b.text().length())));
       already.removeAll(b.keys());
-      for (String key : b.keys()) gone.add(file(key));
+      for (String key : b.keys()) {
+        gone.add(file(key));
+        this.freed.add(file(key));
+      }
       freed += b.text().length() - left.length();
+      AiCuts.note("자리 비우기", "앞에 보낸 소스를 대화에서 뺌: " + b.name());
     }
     return freed;
   }
+
+  /** 마지막 free 가 뺀 파일들의 경로. */
+  public List<String> freed() { return List.copyOf(freed); }
 }

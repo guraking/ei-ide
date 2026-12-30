@@ -77,21 +77,6 @@ public final class AiWork {
     Map.entry("일정", "schedule"), Map.entry("계획", "plan"), Map.entry("알림", "notify|notification|alarm"), Map.entry("메일", "mail"), Map.entry("권한", "auth|permission|role"), Map.entry("사용자", "user"),
     Map.entry("주문", "order"), Map.entry("상품", "product|item|goods"), Map.entry("이슈", "issue"), Map.entry("요청", "request|req"), Map.entry("배치", "batch|job"), Map.entry("코드", "code"), Map.entry("메뉴", "menu"));
 
-  /** DB 가 준 에러 번호 → 그 에러가 날 수 있는 문장인가. */
-  private static final Map<String, Predicate<String>> ERRORS = Map.of(
-    "ORA-01427", AiWork::manyRows,
-    "ORA-00001", has("\\b(?:INSERT|MERGE)\\s+INTO\\b"),
-    "ORA-01400", has("\\b(?:INSERT|MERGE)\\s+INTO\\b"),
-    "ORA-12899", has("\\b(?:INSERT|MERGE)\\s+INTO\\b|\\bUPDATE\\b"),
-    "ORA-01722", has("\\bTO_NUMBER\\s*\\("),
-    "ORA-01476", has("[\\w)]\\s*/\\s*[\\w(]"),
-    "ORA-30926", has("\\bMERGE\\s+INTO\\b"),
-    "ORA-01489", has("\\bLISTAGG\\s*\\("));
-  private static final Pattern ORA = Pattern.compile("(?i)ORA-?\\s?(\\d{5})|(?<!\\d)(\\d{5})(?=\\s*(?:번\\s*)?(?:에러|오류))");
-  private static final Pattern SCALAR = Pattern.compile("(?i)(?<!\\bIN)(?<!\\bEXISTS)(?<!\\bFROM)(?<!\\bJOIN)(?<!\\bUNION)(?<!\\bALL)\\s*\\(\\s*(SELECT\\s+)");
-  /** 언제나 한 줄인 조회: 첫 칼럼이 집계이거나 ROWNUM 으로 자른 것. */
-  private static final Pattern ONE_ROW = Pattern.compile("(?is)^SELECT\\s+(?:(?:NVL|NVL2|COALESCE|TO_CHAR|ROUND|DECODE|TRIM|CASE\\s+WHEN)\\s*\\(?\\s*)*(?:MAX|MIN|COUNT|SUM|AVG|LISTAGG|WM_CONCAT)\\s*\\(.*|.*\\bROWNUM\\b.*|.*\\bFROM\\s+DUAL\\b.*");
-  private static final Pattern SQL_NOTES = Pattern.compile("(?s)<!--.*?-->|/\\*.*?\\*/|--[^\n]*");
   /** 공통 기능: 이름이 그 기능인 파일에 더하는 몫, 그것을 부르는 파일 하나마다 더하는 몫(로그), 여러 계층의 입구 이름. */
   private static final double FEATURE = 3;
   private static final double USED = 1;
@@ -107,31 +92,6 @@ public final class AiWork {
   private static final Pattern ROUTED = Pattern.compile("//([^\n]*[가-힣][^\n]*)\n(?:(?!//|import\\s*\\()[\\s\\S]){0,400}?import\\(\\s*[\"']([^\"']+)[\"']");
   private static final Pattern DOCTYPE = Pattern.compile("<!DOCTYPE[^>]*>");
   private static final Pattern HANGUL = Pattern.compile("[가-힣]");
-
-  private static Predicate<String> has(String regex) {
-    Pattern p = Pattern.compile("(?i)" + regex);
-    return sql -> p.matcher(SQL_NOTES.matcher(sql).replaceAll(" ")).find();
-  }
-
-  /** 값 하나를 쓰는 자리에 여러 줄이 나올 수 있는 조회가 있는가. */
-  private static boolean manyRows(String sql) {
-    String text = SQL_NOTES.matcher(sql).replaceAll(" ");
-    Matcher m = SCALAR.matcher(text);
-    while (m.find()) {
-      String before = text.substring(0, m.start()).stripTrailing();
-      // FROM 절의 조회(FROM a, (SELECT …) b)는 뒤에 별칭만 온다. 값을 쓰는 자리는 앞이 비교 · SELECT 목록이다.
-      if (before.isEmpty() || before.matches("(?is).*\\b(?:IN|EXISTS|FROM|AS)$")) continue;
-      int depth = 1;
-      int k = m.start(1);
-      while (k < text.length() && depth > 0) {
-        if (text.charAt(k) == '(') depth++;
-        if (text.charAt(k) == ')') depth--;
-        k++;
-      }
-      if (!ONE_ROW.matcher(text.substring(m.start(1), Math.max(m.start(1), k - 1))).matches()) return true;
-    }
-    return false;
-  }
 
   /** question 이 가리키는 것들을 맞는 차례로 limit 개. */
   public static List<Found> find(AiSource source, String question, int limit) { return find(source, question, scope(source, question), limit); }
@@ -172,8 +132,7 @@ public final class AiWork {
       String all = String.join("\n", e.getValue());
       for (Word w : words) if (w.in().matcher(all).find()) near.merge(e.getKey(), w.weight(), Double::sum);
     }
-    Matcher ora = ORA.matcher(question);
-    Predicate<String> error = ora.find() ? ERRORS.get("ORA-" + (ora.group(1) == null ? ora.group(2) : ora.group(1))) : null;
+    Predicate<String> error = AiSuspects.error(question);
     // 에러 번호가 있으면 그 에러가 날 수 있는 쿼리를 모두 본다.
     if (error != null) return failing(source, words, error, limit);
     Map<String, String> routed = new HashMap<>();
@@ -191,8 +150,12 @@ public final class AiWork {
     List<Map.Entry<Path, Double>> order = new ArrayList<>(near.entrySet());
     order.sort(Map.Entry.<Path, Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()));
     Map<Path, String> texts = new LinkedHashMap<>();
+    List<Path> unread = new ArrayList<>();
     for (Map.Entry<Path, Double> e : order) {
-      if (texts.size() >= READ) break;
+      if (texts.size() >= READ) {
+        unread.add(e.getKey().getFileName());
+        continue;
+      }
       if (!shared.isEmpty() && shared.stream().noneMatch(e.getKey()::startsWith)) continue;
       try {
         texts.put(e.getKey(), AiSource.read(e.getKey()));
@@ -202,6 +165,7 @@ public final class AiWork {
         AiCuts.note("건너뜀", "읽지 못해 후보에서 뺀 파일: " + e.getKey());
       }
     }
+    AiCuts.left("후보를 고르려고 읽는 파일 " + READ + "개", unread);
     said.forEach((p, all) -> routed.merge(key(p), String.join(" ", all), (a, b) -> a + " " + b));
     Map<Path, String> titles = new HashMap<>();
     for (Map.Entry<Path, String> e : texts.entrySet()) titles.put(e.getKey(), title(e.getKey(), e.getValue()) + " " + routed.getOrDefault(key(e.getKey()), ""));
@@ -244,7 +208,15 @@ public final class AiWork {
     }
     out.sort(ORDER);
     if (shared.isEmpty()) out = followed(out, words, total, follow);
-    return out.size() > limit ? List.copyOf(out.subList(0, limit)) : out;
+    return top(out, limit);
+  }
+
+  /** 앞에서 limit 개. 뺀 것은 이름을 적어 둔다. */
+  private static List<Found> top(List<Found> all, int limit) {
+    List<String> past = new ArrayList<>();
+    for (Found f : all.subList(Math.min(limit, all.size()), all.size())) past.add(f.path().getFileName() + (f.member().isEmpty() ? "" : "#" + f.member()));
+    AiCuts.left("찾은 자리 " + limit + "개", past);
+    return all.size() > limit ? List.copyOf(all.subList(0, limit)) : all;
   }
 
   private static final Comparator<Found> ORDER = Comparator.comparingDouble(Found::score).reversed().thenComparing(Found::path).thenComparing(Found::line);
@@ -262,13 +234,19 @@ public final class AiWork {
     Map<Path, Double> screens = new LinkedHashMap<>();
     List<Found> methods = new ArrayList<>();
     Map<String, Found> all = new LinkedHashMap<>();
+    Set<String> past = new LinkedHashSet<>();
     for (Found f : found) {
       if (PAGE.matcher(f.path().toString()).matches()) {
         if (screens.size() < SCREENS) screens.putIfAbsent(f.path(), f.score());
+        else if (!screens.containsKey(f.path())) past.add(f.path().getFileName().toString());
       }
-      else if (methods.size() < METHODS && !f.member().isEmpty() && SERVER.matcher(f.path().toString()).matches()) methods.add(f);
+      else if (!f.member().isEmpty() && SERVER.matcher(f.path().toString()).matches()) {
+        if (methods.size() < METHODS) methods.add(f);
+        else past.add(f.path().getFileName() + "#" + f.member());
+      }
       all.putIfAbsent(f.path() + "#" + f.member(), f);
     }
+    AiCuts.left("부르는 곳을 따라가는 화면 " + SCREENS + "개 · 메서드 " + METHODS + "개", past);
     screens.forEach((p, score) -> reached(follow.from(p), p, score, words, total, all));
     for (Found f : methods) reached(follow.from(f.path(), f.member()), f.path(), f.score(), words, total, all);
     List<Found> out = new ArrayList<>(all.values());
@@ -315,7 +293,7 @@ public final class AiWork {
       }
     }
     out.sort(Comparator.comparingDouble(Found::score).reversed().thenComparing(Found::path).thenComparing(Found::line));
-    return out.size() > limit ? List.copyOf(out.subList(0, limit)) : out;
+    return top(out, limit);
   }
 
   /** 공통 기능 하나를 쓰는 데 필요한 파일들: 이름이 그 기능인 것 가운데 많이 부르는 입구부터, 공통 안에서 그 입구를 부르는 파일까지. */
@@ -342,7 +320,7 @@ public final class AiWork {
     List<Found> out = new ArrayList<>();
     score.forEach((p, v) -> out.add(new Found(p, "", 1, labels.get(p), v)));
     out.sort(Comparator.comparingDouble(Found::score).reversed().thenComparing(Found::path));
-    return out.size() > limit ? List.copyOf(out.subList(0, limit)) : out;
+    return top(out, limit);
   }
 
   /** question 이 「공통 …」 을 물었으면 찾을 폴더들(공통 소스의 뿌리). 아니면 빈 목록. */
@@ -435,7 +413,7 @@ public final class AiWork {
     List<String> out = new ArrayList<>(also.keySet());
     out.sort(Comparator.comparing((String n) -> -also.get(n)).thenComparing(n -> noted.get(n).length()));
     out.replaceAll(n -> n.toLowerCase(Locale.ROOT));
-    return out.size() > AiWords.NAMES ? out.subList(0, AiWords.NAMES) : out;
+    return AiCuts.first(out, AiWords.NAMES, "「" + word + "」 의 칼럼 이름");
   }
 
   private static List<Word> words(AiSource source, String question, Map<String, List<String>> names, Map<String, String> noted) {

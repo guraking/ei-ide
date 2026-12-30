@@ -103,6 +103,11 @@ public final class PlanCheck {
     // 도구로 받은 검색은 정규식 · 괄호 · 쉼표를 그대로 둔다.
     eq(Plan.searches(tooled, true), "[WH_CD | whCd @ *Mapper.xml, handleFileUpload]");
     eq(Plan.searches("검색: 이슈.*공유|공유.*이슈\n검색: MAX(SEQ), 1 @ *Mapper.xml", true), "[이슈.*공유|공유.*이슈, MAX(SEQ), 1 @ *Mapper.xml]");
+    // 글로 적은 검색도 여러 줄에 걸쳐 찾는 「.*」 과 「\\(」 는 그대로 둔다.
+    eq(Plan.searches("검색: `\\(SELECT.*FROM TB_PIECE`"), "[\\(SELECT.*FROM TB_PIECE]");
+    StringBuilder nine = new StringBuilder();
+    for (int i = 1; i <= 9; i++) nine.append("필요: File").append(i).append(".java\n");
+    eq(Plan.needs(nine.toString()).size(), 9);
     eq(tooled.startsWith("메모: OrderList.vue 120, 창고 조건이 빠짐\n메모: OrderMapper.xml selectList"), true);
     String done = AiDig.TOOLS.said().apply(List.of(new AiChat.Call("finish", java.util.Map.of("cause", "창고 조건이 쿼리에 없다. a.b 는 그대로다. 그래서 다 나온다.", "places", List.of("OrderMapper.xml selectList: WH_CD 조건 추가", "OrderList.vue search")))));
     eq(done, "원인:\n- 창고 조건이 쿼리에 없다.\n- a.b 는 그대로다.\n- 그래서 다 나온다.\n\n고칠 곳:\n- OrderMapper.xml selectList: WH_CD 조건 추가\n- OrderList.vue search\n");

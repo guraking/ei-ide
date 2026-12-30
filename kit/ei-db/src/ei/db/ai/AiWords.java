@@ -83,10 +83,14 @@ public final class AiWords {
   static Map<Path, Set<String>> used(AiSource source, List<Pattern> want, Map<String, String> spoken) {
     Map<Path, Set<String>> out = new HashMap<>();
     int n = 0;
+    List<String> past = new ArrayList<>();
     Map<Path, String> texts = new HashMap<>();
     for (Map.Entry<String, String> e : spoken.entrySet()) {
       if (want.stream().noneMatch(w -> w.matcher(e.getValue()).find())) continue;
-      if (n++ >= KEYS) break;
+      if (n++ >= KEYS) {
+        past.add(e.getKey());
+        continue;
+      }
       String key = e.getKey();
       // js · ts 의 언어 파일은 ko.order.title 처럼 언어 이름부터 적기도 한다.
       String bare = key.replaceFirst("^(?:ko|kr|ko[-_]KR|messages?|default)\\.", "");
@@ -104,6 +108,7 @@ public final class AiWords {
         if (written.matcher(text).find()) out.computeIfAbsent(f.getKey(), k -> new LinkedHashSet<>()).add(e.getValue());
       }
     }
+    AiCuts.left("글이 맞은 다국어 키 " + KEYS + "개", past);
     return out;
   }
 
@@ -146,7 +151,8 @@ public final class AiWords {
       if (!strange.contains(word)) continue;
       List<String> names = new ArrayList<>();
       Matcher n = NAME.matcher(m.group(2));
-      while (n.find() && names.size() < NAMES) if (!names.contains(n.group().toLowerCase(Locale.ROOT))) names.add(n.group().toLowerCase(Locale.ROOT));
+      while (n.find()) if (!names.contains(n.group().toLowerCase(Locale.ROOT))) names.add(n.group().toLowerCase(Locale.ROOT));
+      names = AiCuts.first(names, NAMES, "「" + word + "」 의 영문 이름");
       if (!names.isEmpty()) out.put(word, names);
     }
     return out;

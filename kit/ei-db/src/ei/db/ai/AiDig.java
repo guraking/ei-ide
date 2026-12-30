@@ -25,8 +25,11 @@ public final class AiDig {
   private static final int ASK_SHARE = 8;
   /** AI 가 짚어 달라고 한 것에 한 차례에 쓰는 길이는 자리의 이만큼까지다. 파일 하나가 한 차례를 다 써서 같이 달라고 한 검색이 빠지지 않게 넉넉히 둔다. */
   private static final int ASK_ROOM = 3;
-  /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. */
-  private static final double PEAK = 0.6;
+  /** 한 번 더 보낸 뒤에도 이만큼은 넘기지 않는다. 자리의 85% 쯤에서 메모를 정리하게 된다. 일찍 정리할수록 읽은 것을 자주 잃는다. */
+  private static final double PEAK = 0.9;
+  /** 메모를 정리한 뒤에도 그대로 남기는 마지막 주고받은 글의 길이(글자)와, 작은 엔진에서 자리의 몫. */
+  private static final int TAIL = 40_000;
+  private static final int TAIL_SHARE = 8;
   /** 검색 · 읽기를 되풀이하는 수. */
   public static final int ROUNDS = 40;
   /** 새로 보낸 것이 없는 검색 · 읽기가 이만큼 이어지면 그만 찾게 한다. */
@@ -36,13 +39,14 @@ public final class AiDig {
   /** 한 번의 답(생각 글 포함)에 쓰게 두는 토큰. 끝내지 못하고 되풀이하는 모델을 멈춘다. 실제로 잰 가장 긴 답(사진 읽기 2,500 · 찾는 한 차례 2,500 · 코드 쓰기 16,000)보다 넉넉히 둔다. */
   /**
    * 원인을 찾는 차례의 답을 받는 도구들. 엔진이 이 틀에 맞는 호출만 내게 하므로 모델마다 적는 모양이 달라도 읽을 수 있다.
-   * 받은 호출은 Moa 가 읽는 줄(메모: · 필요: · 검색: · 질문: · 원인: · 고칠 곳:)로 바꾼다.
+   * 받은 호출은 Moa 가 읽는 줄(메모: · 필요: · 검색: · 판정: · 질문: · 원인: · 고칠 곳:)로 바꾼다.
    */
   public static final AiChat.Tools TOOLS = new AiChat.Tools("""
       [{"type":"function","function":{"name":"note","description":"읽은 소스에서 확인한 사실을 메모에 남긴다. 「파일 이름과 줄이나 메서드, 사실」 로 적는다. 소스를 읽은 차례마다 다른 도구와 같이 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"read_file","description":"소스를 읽는다(「필요:」 와 같다). path 는 파일이름.확장자, 클래스이름.메서드이름, 매퍼파일이름.쿼리id 가운데 하나. from · to 는 수천 줄짜리 파일에서 줄 범위로 읽을 때만 준다. 여러 개를 한 번에 부른다.","parameters":{"type":"object","properties":{"path":{"type":"string"},"from":{"type":"integer"},"to":{"type":"integer"}},"required":["path"]}}},
-      {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
+      {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. 정규식도 되고, 「.*」 는 쿼리 · 메서드 하나 안에서 여러 줄에 걸쳐 맞는다(「\\\\(SELECT.*FROM 테이블이름」 으로 그 테이블을 읽는 서브쿼리를 모두 찾는다). scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 묻는다(「질문:」 과 같다). 물을 기회는 한 번뿐이라 정해 줄 것이 여럿이면 한 번에 여러 개 부른다. 동작을 바꿔 달라는 요청이면 질문마다 추천과 까닭을 같이 적는다.","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
+      {"type":"function","function":{"name":"judge","description":"Moa 가 [판정할 것] 으로 번호를 붙여 물은 것에 답한다(「판정 번호: 맞음 — 까닭」 과 같다). 묻지 않았으면 부르지 않는다. 번호마다 하나씩, 물은 것을 모두 넣는다. reason 에는 그렇게 본 까닭을 소스에 적힌 조건 · 줄로 적는다.","parameters":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"no":{"type":"integer"},"verdict":{"type":"string","enum":["맞음","아님","모름"]},"reason":{"type":"string"}},"required":["no","verdict","reason"]}}},"required":["items"]}}},
       {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 에는 근거가 된 파일 이름과 줄 번호나 메서드 · 쿼리 id 를 같이 적고, 읽지 않고 짐작한 부분은 「확인 안 됨:」 으로 적는다. cause 는 원인(설명 · 검토 질문이면 지금 소스가 그 일을 어떻게 하는지, 새 기능이면 지금 있는 것과 없는 것), places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것(새 기능이면 본뜰 파일과 새로 만들 파일).","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
       """.strip(), AiDig::said);
 
@@ -84,6 +88,9 @@ public final class AiDig {
 
   /** 앞에서 원인을 이미 적었는데 메모만 남겼을 때. 할 일이 없어 읽은 곳을 다시 달라고 하지 않게 한다. */
   public static final String GO_ON_KNOWN = "아직 끝나지 않았다. 원인은 앞에서 이미 적었다. 더 확인할 것이 없으면 finish 를 그 원인과 고칠 곳으로 부른다. 이미 읽은 파일 · 줄은 다시 달라고 하지 않는다. 아직 읽지 않은 곳이 꼭 필요할 때만 read_file · search 를 부른다.";
+
+  /** 판정을 마저 받을 때 뒤에 붙이는 글. */
+  public static final String JUDGED = "판정을 모두 하고, 읽어야 하면 읽는다. 맞음으로 판정한 자리는 고칠 곳에 넣어 finish 를 그 원인과 고칠 곳으로 다시 부른다.";
 
   /** 한도에서 끊긴 답 · 되풀이해서 끊은 답 뒤에 다시 물을 때 앞에 두는 글. */
   public static final String CUT_REPLY = "(끊긴 답이라 버렸다)";
@@ -129,6 +136,11 @@ public final class AiDig {
         case "ask_user" -> {
           String question = one(arg(c, "question", "text"));
           if (!question.isEmpty()) b.append("질문: ").append(question).append('\n');
+        }
+        case "judge" -> {
+          if (c.args().get("items") instanceof List<?> l) for (Object o : l) {
+            if (o instanceof Map<?, ?> i && i.get("no") != null && i.get("verdict") instanceof String v) b.append("판정 ").append(i.get("no") instanceof Number n ? n.longValue() : i.get("no")).append(": ").append(one(v)).append(" — ").append(i.get("reason") instanceof String w ? one(w) : "").append('\n');
+          }
         }
         case "finish" -> {
           List<String> places = new ArrayList<>();
@@ -212,6 +224,7 @@ public final class AiDig {
       Moa 는 달라고 한 것만 보낸다. 서로 이어진 검색은 한 번에 여러 줄로 던지고(한 차례에 8개까지), 검색으로 자리를 찾고 그 자리의 메서드 · 쿼리만 읽기를 원인이 나올 때까지 되풀이한다. 횟수는 넉넉하다.
       검색: 찾을 글자 (소스에 적힌 그대로. 테이블 · 칼럼 · 함수 · 이벤트 이름 · 화면 글자. 그 글자가 있는 파일 · 줄 · 그 줄이 든 메서드나 쿼리 id 를 모두 알려 준다)
       검색: 글자1 | 글자2 | 글자3 (어느 하나라도 든 줄. 비슷한 이름 여럿을 한 번에 찾는다)
+      검색: \\(SELECT.*FROM 테이블이름 (정규식. 「.*」 는 쿼리 · 메서드 하나 안에서 여러 줄에 걸쳐 맞는다)
       검색: 글자 @ *Service.java (뒤에 파일 이름이나 폴더를 적으면 그 안에서만 찾는다. 「*」 는 아무 글자)
       필요: 클래스이름.메서드이름 (또는 매퍼파일이름.쿼리id. 검색 결과와 후보 목록에 적힌 이름 그대로)
       필요: 파일이름.확장자 (화면 하나 · 클래스 하나 크기의 파일은 이름만 적어 통째로 읽는다. 조각으로 나눠 달라고 하지 않는다)
@@ -288,17 +301,24 @@ public final class AiDig {
   /** 되짚을 때 Moa 가 찾아 붙이는 검색 결과의 머리 글. */
   public static final String ALIKE_HEAD = "[같은 이름을 쓰는 다른 곳] 원인에 적힌 칼럼 · 테이블 · 함수가 쓰인 곳이다. 같은 잘못이 있는 곳이 더 없는지 본다. 읽지 않은 곳은 「필요:」 로 읽고 확인한 뒤에 고칠 곳에 넣는다.\n";
 
-  /** 원인을 말한 글에 적힌 칼럼 · 테이블 · 함수 이름 가운데 아직 검색하지 않은 것. 적힌 차례로 ALIKE 개까지. */
-  public static List<String> alike(String cause, Set<String> searched) {
-    List<String> out = new ArrayList<>();
-    Matcher m = NAMED.matcher(cause);
+  /** 파일이 이보다 많은 이름은 어디에나 있어, 찾아 줘도 볼 곳이 묻힌다. */
+  private static final int COMMON = 40;
+
+  /**
+   * 원인을 말한 글에 적힌 칼럼 · 테이블 · 함수 이름 가운데 아직 검색하지 않은 것. 드문 이름부터 ALIKE 개까지.
+   * spread: 그 이름이 든 파일의 수. 드문 이름이 있으면 흔한 이름은 찾아 주지 않는다.
+   */
+  public static List<String> alike(String cause, Set<String> searched, java.util.function.ToIntFunction<String> spread) {
+    Map<String, Integer> files = new LinkedHashMap<>();
+    for (Matcher m = NAMED.matcher(cause); m.find(); ) if (!searched.contains(m.group()) && !files.containsKey(m.group())) files.put(m.group(), spread.applyAsInt(m.group()));
+    List<String> out = new ArrayList<>(files.keySet());
+    out.removeIf(n -> files.get(n) == 0);
+    out.sort(java.util.Comparator.comparing(files::get));
+    if (!out.isEmpty() && files.get(out.get(0)) <= COMMON) out.removeIf(n -> files.get(n) > COMMON);
+    if (out.size() > ALIKE) out = new ArrayList<>(out.subList(0, ALIKE));
     List<String> rest = new ArrayList<>();
-    while (m.find()) {
-      if (searched.contains(m.group()) || out.contains(m.group()) || rest.contains(m.group())) continue;
-      if (out.size() < ALIKE) out.add(m.group());
-      else rest.add(m.group());
-    }
-    if (!rest.isEmpty()) AiCuts.note("다시 확인 이름 " + ALIKE + "개", "원인에 적힌 이름 가운데 찾아 주지 않은 것: " + String.join(", ", rest));
+    for (Map.Entry<String, Integer> e : files.entrySet()) if (!out.contains(e.getKey())) rest.add(e.getKey() + "(" + e.getValue() + "개 파일)");
+    if (!rest.isEmpty()) AiCuts.note("다시 확인 이름 " + ALIKE + "개", "찾아 준 이름 " + String.join(", ", out) + ". 드문 이름부터 고르느라 찾아 주지 않은 것: " + String.join(", ", rest));
     return out;
   }
 
@@ -322,17 +342,29 @@ public final class AiDig {
 
   /** 비우기 전에 메모를 고쳐 쓰게 하는 글. */
   public static String tidy(AiNote note) {
-    return "자리가 차서 지금까지 읽은 소스를 모두 지운다. 다음에는 [질문] 과 아래 메모만 보고 이어 간다. 메모를 고쳐 처음부터 끝까지 다시 쓴다. 바뀐 것만 적으면 적지 않은 사실은 사라진다.\n" +
+    return "자리가 차서 맨 뒤에 읽은 것만 남기고 지금까지 읽은 소스를 지운다. 다음에는 [질문] 과 아래 메모, 맨 뒤에 읽은 것만 보고 이어 간다. 메모를 고쳐 처음부터 끝까지 다시 쓴다. 바뀐 것만 적으면 적지 않은 사실은 사라진다.\n" +
            "- 「## 확인한 사실」: 답에 쓸 사실만. 파일 이름 · 줄 번호 · 메서드나 쿼리 id 와 함께 적고, 조건식 · 칼럼은 소스에 적힌 그대로 옮긴다. 틀린 메모는 지운다.\n" +
            "- 「## 상관없는 것」: 읽어 보니 상관없던 파일과 까닭을 한 줄씩.\n" +
-           "- 「## 다음에 볼 곳」: 원인을 확정하려면 무엇을 더 봐야 하는지.\n" +
-           "읽지 않은 것을 사실로 적지 않는다. 고칠 코드는 쓰지 않는다. 읽은 파일 · 검색한 글자 · 안 본 후보 목록은 따로 남으니 적지 않는다.\n\n[지금 메모]\n" + note.text();
+           "- 「## 다음에 볼 곳」: 원인을 확정하려면 무엇을 더 봐야 하는지. 파일 이름마다 한 줄씩. 여기 적은 파일은 읽거나 「상관없는 것」 에 까닭을 적을 때까지 남는다.\n" +
+           "읽지 않은 것을 사실로 적지 않는다. 고칠 코드는 쓰지 않는다. 읽은 파일 · 검색한 글자 · 판정 · 안 본 후보 목록은 따로 남으니 적지 않는다.\n\n[지금 메모]\n" + note.text();
   }
 
-  /** 비운 뒤 이어 가게 하는 글. base 는 소스를 뺀 처음 질문. */
-  /** kept 는 메모의 「확인한 사실」 에 적힌 곳의 지금 소스. */
+  /** 정리한 뒤에도 그대로 남기는, 맨 뒤에 주고받은 글들. msgs 의 마지막은 AI 의 답이고 first 는 처음 질문의 차례다. more 는 쓸 수 있는 자리(글자). */
+  public static List<AiChat.Message> tail(List<AiChat.Message> msgs, int first, int more) {
+    int at = msgs.size() - 1;
+    int used = msgs.get(at).content().length();
+    // AI 의 답과 그 뒤에 보낸 글을 한 짝으로 남긴다.
+    while (at - 2 > first && msgs.get(at - 2).role().equals("assistant") && msgs.get(at - 1).role().equals("user")) {
+      used += msgs.get(at - 2).content().length() + msgs.get(at - 1).content().length();
+      if (used > Math.min(TAIL, more / TAIL_SHARE)) break;
+      at -= 2;
+    }
+    return List.copyOf(msgs.subList(at, msgs.size()));
+  }
+
+  /** 비운 뒤 이어 가게 하는 글. base 는 소스를 뺀 처음 질문, kept 는 메모의 「확인한 사실」 에 적힌 곳의 지금 소스. */
   public static String resume(String base, AiNote note, String kept) {
-    return base + "\n\n[메모] 지금까지 찾은 것이다. 읽은 소스는 자리를 비우려고 지웠다. 읽은 파일을 처음부터 다시 읽지 말고 이어서 찾는다.\n" + note.text() +
+    return base + "\n\n[메모] 지금까지 찾은 것이다. 읽은 소스는 자리를 비우려고 지우고 맨 뒤에 읽은 것만 아래에 남겼다. 읽은 파일을 처음부터 다시 읽지 말고 이어서 찾는다.\n" + note.text() +
            (kept.isBlank() ? "" : "\n[메모에 적힌 곳의 지금 소스] 이 소스는 다시 달라고 하지 않는다.\n" + kept) + FIND;
   }
 

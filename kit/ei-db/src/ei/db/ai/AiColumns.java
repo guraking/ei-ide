@@ -38,11 +38,9 @@ public final class AiColumns {
     Map<String, Set<String>> split = new LinkedHashMap<>();
     for (Mapper m : all) each(SPLIT, m, (column, at) -> { if (equal.containsKey(column)) split.computeIfAbsent(column, k -> new LinkedHashSet<>()).add(at); });
     StringBuilder b = new StringBuilder();
-    int n = 0;
-    for (Map.Entry<String, Set<String>> e : split.entrySet()) {
-      if (n++ >= COLUMNS) break;
+    for (Map.Entry<String, Set<String>> e : AiCuts.first(List.copyOf(split.entrySet()), COLUMNS, "다르게 찾는 칼럼")) {
       b.append("- ").append(e.getKey()).append("\n  = 로 찾는 곳: ").append(equal.get(e.getKey())).append('\n');
-      for (String at : List.copyOf(e.getValue()).subList(0, Math.min(PLACES, e.getValue().size()))) b.append("  여러 값으로 보고 찾는 곳: ").append(at).append('\n');
+      for (String at : AiCuts.first(List.copyOf(e.getValue()), PLACES, "칼럼 " + e.getKey() + " 을 찾는 곳")) b.append("  여러 값으로 보고 찾는 곳: ").append(at).append('\n');
       List<String> saved = saved(e.getKey(), all);
       if (!saved.isEmpty()) b.append("  저장하는 곳: ").append(String.join(", ", saved)).append('\n');
     }

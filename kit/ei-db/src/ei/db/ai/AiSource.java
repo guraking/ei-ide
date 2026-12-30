@@ -529,7 +529,10 @@ public final class AiSource {
     if (own || found.isEmpty()) return;
     List<Path> use = told(m, found);
     if (use.size() > 1) use = closest(use, near);
-    if (use.size() > NAMED_FILES) return;
+    if (use.size() > NAMED_FILES) {
+      AiCuts.note("이름이 있는 파일 " + NAMED_FILES + "개", "「" + m.name() + "」 이 파일 " + use.size() + "개에 있어 어느 것인지 몰라 고르지 않음");
+      return;
+    }
     use = new ArrayList<>(use);
     use.sort(null);
     for (Path p : use) out.files().computeIfAbsent(p, k -> new HashSet<>()).add(low);
@@ -573,7 +576,10 @@ public final class AiSource {
       for (Path p : found) if (!c.owner().isEmpty() && baseName(p).toLowerCase(Locale.ROOT).startsWith(c.owner().toLowerCase(Locale.ROOT))) own.add(p);
       if (!own.isEmpty()) found = own;
       // 앞에 적은 이름으로 못 가린 이름은 정의가 UNSURE 개 안일 때만 그 파일로 본다(getCode · from 처럼 여러 곳에 있는 이름은 엉뚱한 파일이다).
-      else if (found.size() > UNSURE) continue;
+      else if (found.size() > UNSURE) {
+        AiCuts.note("이름의 정의 " + UNSURE + "개", "「" + c.name() + "」 의 정의가 " + (found.size() > LIKELY ? LIKELY + "개보다 많아" : found.size() + "개여서") + " 어느 것인지 몰라 보내지 않음");
+        continue;
+      }
       if (!found.isEmpty() && found.size() <= LIKELY) out.put(c.name(), found);
     }
     return out;
@@ -590,7 +596,11 @@ public final class AiSource {
     Map<Path, Set<String>> out = new LinkedHashMap<>();
     for (String block : AiMention.blocks(question)) {
       Matcher m = LIKE.matcher(block);
-      while (m.find() && out.size() < LIKE_FILES) {
+      while (m.find()) {
+        if (out.size() >= LIKE_FILES) {
+          AiCuts.note("본보기 " + LIKE_FILES + "개", "더 찾지 않은 본보기: " + m.group(1));
+          break;
+        }
         // 파일 · 클래스 이름으로 말한 본보기는 이미 이름으로 골랐다.
         String last = m.group(1).replaceFirst(".*\\s", "");
         int at = m.end(1) - last.length();
@@ -771,7 +781,10 @@ public final class AiSource {
     int used = 0;
     double top = -1;
     for (Map.Entry<Integer, Double> e : ranked) {
-      if (out.size() >= TOP_FILES || used >= limit) break;
+      if (out.size() >= TOP_FILES || used >= limit) {
+        AiCuts.note("찾은 조각 " + TOP_FILES + "개 · " + limit + "자", "점수가 낮은 파일은 보지 않음. 다음 파일: " + docs.get(e.getKey()).relative());
+        break;
+      }
       boolean related = named.contains(e.getKey())
                         || (covered == null ? containing.contains(e.getKey()) : covered.getOrDefault(e.getKey(), 0.0) >= COVER_CUT);
       if (!related) continue;
@@ -853,8 +866,8 @@ public final class AiSource {
   /** 바로 앞 grep 이 한도 때문에 보내지 않은 곳(「경로 N줄」). AI 에게 어디에 더 있는지 알리는 데 쓴다. */
   public synchronized List<String> skipped() { return List.copyOf(skipped); }
 
-  /** hit: 「a | b」 · 정규식으로 찾았으면 그 패턴. */
-  private record Match(Doc doc, String text, int at, double rank, Pattern hit) {}
+  /** hit: 「a | b」 · 정규식으로 찾았으면 그 패턴(글자 그대로 찾았으면 null), spans: 쿼리 · 메서드 하나 안에서 여러 줄에 걸쳐 맞은 {시작, 끝}. */
+  private record Match(Doc doc, String text, int at, double rank, Pattern hit, List<int[]> spans) {}
 
   private static final Pattern SCOPE = Pattern.compile("\\s+@\\s+");
   private static final Pattern REGEX_LIKE = Pattern.compile("\\[[^\\]]+]|\\\\[wsdb]|\\.[*+]");
@@ -868,16 +881,15 @@ public final class AiSource {
     return path -> globs.stream().anyMatch(g -> g.matcher(path).find());
   }
 
-  /** 「a | b | c」 의 어느 하나, 또는 정규식. 정규식으로 읽을 수 없는 것은 글자 그대로. */
-  private static Pattern either(String word) {
+  /** 「a | b | c」 의 어느 하나, 또는 정규식. 정규식으로 읽을 수 없는 것은 글자 그대로. wide 에는 여러 줄에 걸쳐 찾을 패턴을 더한다. */
+  private static Pattern either(String word, List<AiSpans> wide) {
     List<String> each = new ArrayList<>();
-    for (String one : word.split("\\|")) {
-      if (one.isBlank()) continue;
-      String part = one.strip();
+    for (String part : AiSpans.parts(word)) {
       if (REGEX_LIKE.matcher(part).find()) {
         try {
           Pattern.compile(part);
           each.add(part);
+          AiSpans.of(part, wide);
           continue;
         }
         catch (java.util.regex.PatternSyntaxException e) {
@@ -886,6 +898,7 @@ public final class AiSource {
           try {
             Pattern.compile(plain);
             each.add(plain);
+            AiSpans.of(plain, wide);
             AiCuts.note("대신함", "정규식 「" + part + "」 이 틀려 괄호를 글자로 읽어 찾음: " + e.getDescription());
             continue;
           }
@@ -906,7 +919,8 @@ public final class AiSource {
     if (word.isEmpty()) return List.of();
     List<Match> found = word.contains("|") ? List.of() : literal(word, under, skip, in);
     if (!found.isEmpty() || !word.contains("|") && !REGEX_LIKE.matcher(word).find()) return found;
-    Pattern hit = either(word);
+    List<AiSpans> wide = new ArrayList<>();
+    Pattern hit = either(word, wide);
     found = new ArrayList<>();
     // shortcut: 색인으로 좁히지 않고 범위 안의 파일을 모두 읽는다, 큰 프로젝트에서 검색 하나가 몇 초를 넘으면 낱말별 색인으로 좁힌다.
     for (Doc d : docs) {
@@ -921,8 +935,10 @@ public final class AiSource {
         AiCuts.note("건너뜀", "검색하다 읽지 못한 파일: " + d.relative());
         continue;
       }
+      List<int[]> spans = AiSpans.find(wide, text, d.relative());
       Matcher m = hit.matcher(text);
-      if (m.find()) found.add(new Match(d, text, m.start(), hit.matcher(baseName(d.path())).find() ? 2 : 0, hit));
+      boolean one = m.find();
+      if (one || !spans.isEmpty()) found.add(new Match(d, text, one ? m.start() : spans.get(0)[0], hit.matcher(baseName(d.path())).find() ? 2 : 0, hit, spans));
     }
     found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
     return found;
@@ -968,16 +984,14 @@ public final class AiSource {
       if (!all) continue;
       String base = baseName(d.path());
       double rank = (base.equalsIgnoreCase(word) ? 4 : together.matcher(base).find() ? 2 : 0) + (defines(d.path(), word) ? 2 : 0) + (m.reset().find() ? 1 : 0);
-      found.add(new Match(d, text, at, rank, null));
+      found.add(new Match(d, text, at, rank, null, List.of()));
     }
     found.sort(Comparator.comparingDouble(Match::rank).reversed().thenComparing(x -> x.doc().relative()));
     return found;
   }
 
-  /** 검색 하나에 적는 파일 수 · 파일마다 줄 수 · 한 줄 길이(글자). */
-  private static final int LINE_FILES = 40;
+  /** 자리가 모자랄 때 파일마다 글을 적는 줄 수, 줄 번호를 적는 수, 한 줄 길이(글자). */
   private static final int LINES = 6;
-  /** 가려진 곳 가운데 줄 번호를 적는 수. */
   private static final int HIDDEN = 30;
   private static final int LINE = 180;
 
@@ -999,70 +1013,140 @@ public final class AiSource {
     return "그 범위에는 없지만 범위 밖 " + found.size() + "개 파일에 있다: " + String.join(", ", names) + (found.size() > names.size() ? " …" : "");
   }
 
-  /** asked 가 든 줄들: 파일마다 「줄 번호 [든 메서드 · 쿼리] 글」. limit 글자까지 적고 남은 파일 수를 알린다. 없으면 빈 글. */
+  /** 찾은 곳 하나: 줄 번호(여러 줄에 걸쳤으면 끝 줄까지) · 든 쿼리나 메서드(없으면 빈 글) · 글. */
+  private record Line(int from, int to, String in, String text) {}
+
+  /** 글을 얼마나 적는가. 자리에 다 들어가는 첫 번째 것으로 적는다. */
+  private enum Detail {
+    /** 찾은 곳 모두. */
+    ALL("모든 줄"),
+    /** 앞의 LINES 줄과, 쿼리 · 메서드마다 처음 나온 줄. */
+    EACH("쿼리 · 메서드마다 한 줄"),
+    /** 파일마다 한 줄. */
+    ONE("파일마다 한 줄");
+    final String label;
+    Detail(String label) { this.label = label; }
+  }
+
+  /**
+   * asked 가 든 줄들: 파일마다 「줄 번호 [든 메서드 · 쿼리] 글」. 정규식의 「.*」 는 쿼리 · 메서드 하나 안에서 줄을 넘어간다. 없으면 빈 글.
+   * limit 글자에 다 들어가면 모두 적는다. 모자라면 모든 파일을 고르게 줄이고, 글을 못 적은 곳은 줄 번호와 이름을, 못 적은 파일은 이름을 알린다.
+   */
   public synchronized String lines(String asked, int limit, List<Path> under) {
     List<Match> found = matches(asked, under, Set.of());
+    if (found.isEmpty()) return "";
     String[] parts = SCOPE.split(asked.strip(), 2)[0].strip().split("\\s+");
     List<String> each = new ArrayList<>();
     for (String p : parts) each.add(Pattern.quote(p));
     Pattern together = Pattern.compile("(?i)" + String.join("\\s*", each));
     Pattern any = Pattern.compile("(?i)" + String.join("|", each));
-    StringBuilder b = new StringBuilder();
-    int files = 0;
+    List<List<Line>> hits = new ArrayList<>();
+    int all = 0;
     for (Match m : found) {
-      Pattern p = m.hit() != null ? m.hit() : together.matcher(m.text()).find() ? together : any;
-      List<AiMethods.Method> methods = AiMethods.all(m.text());
-      StringBuilder one = new StringBuilder(m.doc().relative()).append('\n');
-      Set<Integer> seen = new HashSet<>();
-      int more = 0;
-      // 줄 글은 LINES 줄만 보이지만, 가려진 곳도 줄 번호와 쿼리 · 메서드 이름은 적는다. 가려진 한 곳이 찾던 곳일 수 있다.
-      List<String> hidden = new ArrayList<>();
-      Set<Integer> past = new HashSet<>();
-      for (Matcher x = p.matcher(m.text()); x.find(); ) {
-        int line = AiLinks.line(m.text(), x.start());
-        if (seen.contains(line)) continue;
-        AiMethods.Method in = null;
-        for (AiMethods.Method k : methods) if (k.from() <= x.start() && x.start() < k.to() && (in == null || k.to() - k.from() < in.to() - in.from())) in = k;
-        if (seen.size() == LINES) {
-          if (past.add(line)) {
-            more++;
-            if (hidden.size() < HIDDEN) hidden.add(line + (in == null ? "" : " [" + in.name() + "]"));
-          }
-          continue;
-        }
-        seen.add(line);
-        int from = m.text().lastIndexOf('\n', x.start()) + 1;
-        int to = m.text().indexOf('\n', x.start());
-        String raw = m.text().substring(from, to < 0 ? m.text().length() : to);
-        String text = raw.strip();
-        // 긴 줄은 앞에서 자르지 않고 맞은 글자 둘레를 보인다.
-        int hit = Math.max(0, x.start() - from - (raw.length() - raw.stripLeading().length()));
-        int cut = text.length() <= LINE ? 0 : Math.max(0, Math.min(hit - LINE / 3, text.length() - LINE));
-        String shown = text.length() <= LINE ? text : (cut > 0 ? "…" : "") + text.substring(cut, cut + LINE) + (cut + LINE < text.length() ? "…" : "");
-        one.append("  ").append(line).append(in == null ? "" : " [" + in.name() + "]").append("  ").append(shown).append('\n');
-      }
-      if (more > 0) {
-        one.append("  … ").append(more).append("곳 더: ").append(String.join(", ", hidden)).append(more > hidden.size() ? ", …" : "").append('\n');
-        AiCuts.note("검색 줄 " + LINES + "줄", "「" + asked + "」 " + m.doc().relative() + " 의 " + more + "곳은 줄 글 없이 번호만 적음: " + String.join(", ", hidden) + (more > hidden.size() ? " (번호도 못 적은 곳 " + (more - hidden.size()) + ")" : ""));
-      }
-      if (files == LINE_FILES || b.length() + one.length() > limit) break;
-      b.append(one);
-      files++;
+      List<Line> one = hits(m, m.hit() != null ? m.hit() : together.matcher(m.text()).find() ? together : any);
+      hits.add(one);
+      all += one.size();
     }
-    if (files < found.size()) {
-      // 줄을 못 적은 파일도 이름은 알린다. 「글자 @ 파일이름」 으로 그 파일만 다시 찾을 수 있다.
+    for (Detail d : Detail.values()) {
+      List<String> blocks = new ArrayList<>();
+      int size = 0;
+      for (int k = 0; k < found.size(); k++) {
+        String one = block(found.get(k).doc().relative(), hits.get(k), d);
+        blocks.add(one);
+        size += one.length();
+      }
+      if (size > limit && d != Detail.ONE) continue;
+      StringBuilder b = new StringBuilder("모두 " + found.size() + "개 파일 " + all + "곳\n");
       List<String> rest = new ArrayList<>();
-      for (Match m : found.subList(files, found.size())) rest.add(m.doc().relative());
-      StringBuilder names = new StringBuilder();
-      int told = 0;
-      for (String r : rest) {
-        if (names.length() + r.length() > REST_FILES) break;
-        names.append(told++ == 0 ? "" : ", ").append(r);
+      for (int k = 0; k < found.size(); k++) {
+        if (b.length() + blocks.get(k).length() <= limit) b.append(blocks.get(k));
+        else rest.add(found.get(k).doc().relative() + " " + hits.get(k).size() + "곳");
       }
-      b.append("… 이 글자가 든 파일이 ").append(rest.size()).append("개 더 있다: ").append(names).append(told < rest.size() ? ", …" : "").append("\n  그 파일만 보려면 「검색: 글자 @ 파일이름」 으로 다시 찾는다.\n");
-      AiCuts.note("검색 파일 " + LINE_FILES + "개 · " + limit + "자", "「" + asked + "」 파일 " + rest.size() + "개의 줄을 적지 못함: " + String.join(", ", rest));
+      if (d != Detail.ALL) AiCuts.note("검색 " + limit + "자", "「" + asked + "」 " + found.size() + "개 파일 " + all + "곳이 다 들어가지 않아 " + d.label + "만 글로 적고 나머지는 줄 번호로 적음");
+      if (!rest.isEmpty()) {
+        // 줄을 못 적은 파일도 이름은 알린다. 「글자 @ 파일이름」 으로 그 파일만 다시 찾을 수 있다.
+        StringBuilder names = new StringBuilder();
+        int told = 0;
+        for (String r : rest) {
+          if (names.length() + r.length() > REST_FILES) break;
+          names.append(told++ == 0 ? "" : ", ").append(r);
+        }
+        b.append("… 이 글자가 든 파일이 ").append(rest.size()).append("개 더 있다: ").append(names).append(told < rest.size() ? ", …" : "").append("\n  그 파일만 보려면 「검색: 글자 @ 파일이름」 으로 다시 찾는다.\n");
+        AiCuts.note("검색 " + limit + "자", "「" + asked + "」 파일 " + rest.size() + "개의 줄을 적지 못함: " + String.join(", ", rest));
+      }
+      return b.toString();
     }
+    throw new IllegalStateException();
+  }
+
+  /** 파일 하나에서 찾은 곳들. 같은 줄에서 시작하는 것은 한 번만. */
+  private static List<Line> hits(Match m, Pattern p) {
+    String text = m.text();
+    List<AiMethods.Method> methods = AiMethods.all(text);
+    List<int[]> at = new ArrayList<>(m.spans());
+    java.util.BitSet seen = new java.util.BitSet();
+    for (int[] s : at) seen.set(AiLinks.line(text, s[0]));
+    for (Matcher x = p.matcher(text); x.find(); ) {
+      int line = AiLinks.line(text, x.start());
+      if (seen.get(line)) continue;
+      seen.set(line);
+      at.add(new int[] {x.start(), Math.max(x.start() + 1, x.end())});
+    }
+    at.sort(Comparator.comparingInt(s -> s[0]));
+    List<Line> out = new ArrayList<>();
+    for (int[] s : at) {
+      AiMethods.Method in = null;
+      for (AiMethods.Method k : methods) if (k.from() <= s[0] && s[0] < k.to() && (in == null || k.to() - k.from() < in.to() - in.from())) in = k;
+      int first = AiLinks.line(text, s[0]);
+      int last = AiLinks.line(text, Math.min(s[1], text.length()) - 1);
+      out.add(new Line(first, last, in == null ? "" : in.name(), shown(text, s[0], s[1], last > first)));
+    }
+    return out;
+  }
+
+  /** 찾은 곳의 글. 여러 줄이면 한 줄로 잇고, 길면 맞은 글자 둘레(여러 줄이면 앞과 뒤)를 보인다. */
+  private static String shown(String text, int start, int end, boolean many) {
+    int from = text.lastIndexOf('\n', start) + 1;
+    int to = text.indexOf('\n', many ? Math.min(end, text.length()) - 1 : start);
+    String raw = text.substring(from, to < 0 ? text.length() : to);
+    if (many) {
+      String one = raw.replaceAll("\\s+", " ").strip();
+      return one.length() <= LINE * 2 ? one : one.substring(0, LINE) + " … " + one.substring(one.length() - LINE);
+    }
+    String line = raw.strip();
+    // 긴 줄은 앞에서 자르지 않고 맞은 글자 둘레를 보인다.
+    int hit = Math.max(0, start - from - (raw.length() - raw.stripLeading().length()));
+    int cut = line.length() <= LINE ? 0 : Math.max(0, Math.min(hit - LINE / 3, line.length() - LINE));
+    return line.length() <= LINE ? line : (cut > 0 ? "…" : "") + line.substring(cut, cut + LINE) + (cut + LINE < line.length() ? "…" : "");
+  }
+
+  /** 파일 하나의 결과. 글을 적지 않은 곳도 줄 번호와 쿼리 · 메서드 이름은 적는다. 가려진 한 곳이 찾던 곳일 수 있다. */
+  private static String block(String path, List<Line> hits, Detail d) {
+    StringBuilder b = new StringBuilder(path).append('\n');
+    List<String> hidden = new ArrayList<>();
+    Set<String> names = new HashSet<>();
+    int shown = 0;
+    int more = 0;
+    for (Line l : hits) {
+      String where = l.from() + (l.to() > l.from() ? "~" + l.to() : "") + (l.in().isEmpty() ? "" : " [" + l.in() + "]");
+      boolean first = names.add(l.in());
+      if (d == Detail.ALL || d == Detail.EACH && (shown < LINES || first && !l.in().isEmpty()) || shown == 0) {
+        b.append("  ").append(where).append("  ").append(l.text()).append('\n');
+        shown++;
+        continue;
+      }
+      more++;
+      if (hidden.size() < HIDDEN) hidden.add(where);
+    }
+    if (more > 0) b.append("  … 글을 적지 않은 ").append(more).append("곳: ").append(String.join(", ", hidden)).append(more > hidden.size() ? ", …" : "").append('\n');
     return b.toString();
+  }
+
+  /** name 이 든 파일의 수. */
+  public synchronized int spread(String name) {
+    int n = 0;
+    for (double d : holding(name).values()) if (d >= 1) n++;
+    return n;
   }
 
   /** at 이 든 메서드 · 쿼리. 없거나 너무 길면 앞뒤 줄. */

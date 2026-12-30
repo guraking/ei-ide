@@ -1,6 +1,7 @@
 package ei.db.ai;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
@@ -19,6 +20,21 @@ public final class AiCuts {
   public static void note(String rule, String what) {
     LINES.add("[" + rule + "] " + what.replaceAll("\\s*\\R\\s*", " ").strip());
     while (LINES.size() > MOST) LINES.poll();
+  }
+
+  /** all 의 앞에서 limit 개. 넘친 것은 이름을 적어 둔다. */
+  public static <T> List<T> first(List<T> all, int limit, String rule) {
+    if (all.size() <= limit) return all;
+    left(rule + " " + limit + "개", all.subList(limit, all.size()));
+    return List.copyOf(all.subList(0, limit));
+  }
+
+  /** 뺀 것들을 이름으로 적는다. 뺀 것이 없으면 적지 않는다. */
+  public static void left(String rule, Collection<?> names) {
+    if (names.isEmpty()) return;
+    List<String> out = new ArrayList<>();
+    for (Object n : names) out.add(String.valueOf(n));
+    note(rule, "뺀 것 " + out.size() + "개: " + String.join(", ", out));
   }
 
   /** 쌓인 줄을 모두 꺼낸다. */

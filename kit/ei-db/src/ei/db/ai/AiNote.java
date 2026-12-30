@@ -14,10 +14,6 @@ import java.util.regex.Pattern;
 public final class AiNote {
   /** 끝을 모르는 파일을 통째로 읽었을 때의 줄 수. */
   private static final int WHOLE = 100_000;
-  /** 달라고 한 줄이 이만큼 겹치면 이미 읽은 것이다. */
-  private static final double SAME = 0.8;
-  /** 파일 하나를 이만큼 보냈으면 읽은 줄은 다시 보내지 않는다. */
-  private static final int AGAIN = 2;
   /** 고쳐 쓴 메모가 앞의 메모를 이 수로 나눈 것보다 짧으면 전체를 다시 쓴 것이 아니라 바뀐 것만 적은 것이다. */
   private static final int SHRUNK = 2;
   /** 통째로 읽은 파일 하나에 적는 쿼리 · 메서드 이름의 길이(글자). */
@@ -29,16 +25,14 @@ public final class AiNote {
   private static final Pattern FENCE = Pattern.compile("(?m)^```\\w*\\s*$\\n?");
   private static final Pattern ASKING = Pattern.compile("(?m)^[\\s>*-]*(?:필요|검색)\\s*[::].*$");
 
-  /** 파일 하나에서 읽은 줄. now: 비운 뒤 다시 읽은 줄, twice: 두 번 읽은 줄. */
+  /** 파일 하나에서 읽은 줄. now: 지금 대화에 있는 줄, ever: 한 번이라도 보낸 줄. */
   private static final class Read {
     final BitSet now = new BitSet();
     final BitSet ever = new BitSet();
-    final BitSet twice = new BitSet();
+    /** 통째로 보낸 적이 있는가. */
     boolean whole;
-    /** 보낸 횟수. */
-    int times;
-    /** 비운 뒤에 보냈는가. */
-    boolean fresh;
+    /** 파일의 줄 수. 모르면 WHOLE. */
+    int total = WHOLE;
     /** 통째로 보냈을 때 그 안에 있던 쿼리 · 메서드 이름. */
     final Set<String> names = new java.util.LinkedHashSet<>();
   }
@@ -55,6 +49,7 @@ public final class AiNote {
   /** AI 가 고쳐 쓴 글. */
   private String body = "";
   private String cause = "";
+  private final AiJudge judge = new AiJudge();
 
   public AiNote(String question) { this.question = question; }
 
@@ -72,7 +67,70 @@ public final class AiNote {
     for (Matcher m = NOTE.matcher(text); m.find(); ) facts.add(m.group(1).replace("**", "").strip().replaceFirst("^[-•]\\s+", ""));
     Matcher c = CAUSE.matcher(text);
     if (c.find()) cause = c.group().strip();
+    judge.said(text);
   }
+
+  private static final Pattern NEXT = section("다음에 볼 곳");
+  private static final Pattern APART = section("상관없는 것");
+  private static final Pattern DOUBT = Pattern.compile("(?m)^(?!\\s*#)[\\s>*-]*(.*?확인\\s*(?:안\\s*됨|필요)[*」\\s]*[:：]?(.*))$");
+  /** 「확인 안 됨」 으로 적은 것 하나의 길이(글자): 이보다 짧으면 제목이고, 길면 자른다. */
+  private static final int DOUBT_LEAST = 4;
+  private static final int DOUBT_MOST = 240;
+
+  private static Pattern section(String title) { return Pattern.compile("(?ms)^[ \\t]*#+[ \\t]*「?" + title + "」?[^\\n]*\\n(.*?)(?=^[ \\t]*#+[ \\t]|\\z)"); }
+
+  /** 메모의 「다음에 볼 곳」 에 적힌 파일을 읽을 것으로 남긴다. 읽거나 「상관없는 것」 에 까닭과 같이 적어야 지워진다. under 가 있으면 그 폴더 안의 것만. */
+  public void follow(AiSource source, List<java.nio.file.Path> under, String memo) {
+    for (Matcher m = NEXT.matcher(memo); m.find(); ) {
+      for (String line : m.group(1).split("\\R")) for (java.nio.file.Path p : source.asked(line, null).files().keySet()) if (under.isEmpty() || under.stream().anyMatch(p::startsWith)) next(source.relative(p), line.strip().replaceFirst("^[-•*]\\s+", ""));
+    }
+    for (Matcher m = APART.matcher(memo); m.find(); ) {
+      for (String line : m.group(1).split("\\R")) for (java.nio.file.Path p : source.asked(line, null).files().keySet()) judge.apart(source.relative(p), line.strip());
+    }
+  }
+
+  private void next(String path, String line) {
+    AiLines.Range range = AiLines.after(line.replaceFirst(".*?\\.\\w{2,5}(?!\\w)", ""));
+    for (Map.Entry<String, Read> e : read.entrySet()) {
+      Read r = e.getValue();
+      if (same(e.getKey(), path) && (r.whole || r.ever.nextClearBit(1) > r.total || range != null && r.ever.nextClearBit(range.from()) > Math.min(range.to(), r.total))) return;
+    }
+    unread(path, line);
+  }
+
+  /** 아직 보내지 않은 파일을 읽을 것으로 남긴다. */
+  public void unread(String path, String why) { judge.add(AiJudge.Kind.UNREAD, path, path, why.contains(path.substring(path.lastIndexOf('/') + 1)) ? why : path + ": " + why, ""); }
+
+  /** 이 파일을 한 번이라도 보냈는가. */
+  public boolean had(String path) {
+    for (String r : read.keySet()) if (same(r, path)) return true;
+    return false;
+  }
+
+  /** 원인을 말한 뒤에 하나씩 판정할 것을 더한다: 같은 에러가 날 수 있는 자리들과, 메모 · 원인에 「확인 안 됨」 으로 적은 것들. */
+  public void doubt(List<AiSuspects.Suspect> suspects) {
+    for (AiSuspects.Suspect s : suspects) {
+      String file = s.path().substring(s.path().lastIndexOf('/') + 1);
+      judge.add(AiJudge.Kind.SAME, s.path() + ":" + s.from(), file.replaceFirst("\\.\\w+$", "") + "." + s.id(), file + " [" + s.id() + "] " + s.from() + "~" + s.to() + "줄", s.text());
+    }
+    for (Matcher m = DOUBT.matcher(body + "\n" + String.join("\n", facts) + "\n" + cause); m.find(); ) {
+      if (m.group(2).strip().length() < DOUBT_LEAST) continue;
+      String line = m.group(1).replace("**", "").strip();
+      judge.add(AiJudge.Kind.UNSURE, line, "", line.length() > DOUBT_MOST ? line.substring(0, DOUBT_MOST) + "…" : line, "");
+    }
+  }
+
+  /** 아직 판정하지 않은 수. */
+  public int waiting() { return judge.waiting(); }
+
+  /** 남은 것을 판정하게 하는 글. 없으면 빈 글. */
+  public String judging() { return judge.ask(); }
+
+  /** 고쳐야 한다고 판정했는데 said 의 「고칠 곳」 에 없는 자리들. 없으면 빈 글. */
+  public String forgotten(String said) { return judge.forgotten(said); }
+
+  /** 답 끝에 붙일, 끝내 확인하지 못한 것들. change: 코드 · 계획으로 답하는 요청이면 고칠 자리가 answer 에 빠졌는지도 본다. 없으면 빈 글. */
+  public String left(String answer, boolean change) { return judge.left(answer, change); }
 
   /** AI 가 고쳐 쓴 메모로 바꾼다. 쓰지 못했으면 적어 둔 것을 그대로 둔다. */
   public void rewrite(String text) {
@@ -104,7 +162,10 @@ public final class AiNote {
   public void sent(String text) {
     for (Matcher m = HEAD.matcher(text); m.find(); ) {
       String path = m.group(1);
-      if (m.group(3) != null) mark(path, Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)));
+      if (m.group(3) != null) {
+        mark(path, Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)));
+        read.get(path).total = Integer.parseInt(m.group(2));
+      }
       // 메서드만 골라 보낸 큰 파일은 어느 줄인지 모른다.
       else if (text.contains("[" + path + " 전체 ")) at(path);
       else {
@@ -128,54 +189,43 @@ public final class AiNote {
 
   private Read at(String path) {
     left.keySet().removeIf(l -> same(l, path));
-    Read r = read.computeIfAbsent(path, k -> new Read());
-    r.times++;
-    r.fresh = true;
-    return r;
+    judge.read(p -> same(p, path));
+    return read.computeIfAbsent(path, k -> new Read());
   }
 
   private void mark(String path, int from, int to) {
     Read r = at(path);
-    BitSet lines = new BitSet();
-    lines.set(from, to + 1);
     r.whole |= to >= WHOLE;
-    r.now.or(lines);
-    BitSet again = (BitSet)lines.clone();
-    again.and(r.ever);
-    r.twice.or(again);
-    r.ever.or(lines);
+    r.now.set(from, to + 1);
+    r.ever.set(from, to + 1);
   }
 
-  /** 지금 대화에 있거나 두 번 읽은 자리를 또 달라고 하는가. 줄 범위만 조금 바꿔 달라고 해도, 이미 두 번 보낸 파일에서 거의 다 읽은 줄이면 같다. want 는 「파일」 이나 「파일:120~260」. */
+  /** 달라고 한 줄이 모두 지금 대화에 있는가. want 는 「파일」 이나 「파일:120~260」. 비운 자리는 몇 번이든 다시 보낸다. */
   public boolean known(String want) {
     AiLines.Want w = AiLines.want(want);
-    String name = w.name().replace('\\', '/');
-    if (!name.matches(".*\\.\\w{2,5}")) return false;
+    Read r = one(w.name());
+    if (r == null) return false;
     int from = w.lines() == null ? 1 : w.lines().from();
-    int to = w.lines() == null ? WHOLE : w.lines().to();
-    List<Read> same = new ArrayList<>();
-    for (Map.Entry<String, Read> e : read.entrySet()) if (same(e.getKey(), name)) same.add(e.getValue());
-    // 이름이 같은 파일이 여럿이면 어느 것인지 모른다.
-    if (same.size() != 1) return false;
-    Read r = same.get(0);
-    if (w.lines() == null) return r.whole && r.fresh || r.times >= AGAIN;
-    int all = to - from + 1;
-    return r.now.get(from, to + 1).cardinality() >= all * SAME || r.twice.get(from, to + 1).cardinality() >= all * SAME
-           || r.times >= AGAIN && r.ever.get(from, to + 1).cardinality() >= all * SAME;
+    int to = Math.min(w.lines() == null ? WHOLE : w.lines().to(), r.total);
+    return from <= to && r.now.nextClearBit(from) > to;
   }
 
-  /** want 의 줄 범위에서 지금 보이는 줄(두 번 넘게 보낸 파일은 한 번이라도 보낸 줄)을 앞뒤로 덜어 낸 요청. 덜 것이 없으면 want 그대로. */
-  public String rest(String want) {
-    AiLines.Want w = AiLines.want(want);
-    String name = w.name().replace('\\', '/');
-    if (w.lines() == null || !name.matches(".*\\.\\w{2,5}")) return want;
+  /** 이 이름의 파일 하나. 읽지 않았거나, 이름이 같은 파일이 여럿이라 어느 것인지 모르면 null. */
+  private Read one(String asked) {
+    String name = asked.replace('\\', '/');
+    if (!name.matches(".*\\.\\w{2,5}")) return null;
     List<Read> same = new ArrayList<>();
     for (Map.Entry<String, Read> e : read.entrySet()) if (same(e.getKey(), name)) same.add(e.getValue());
-    if (same.size() != 1) return want;
-    Read r = same.get(0);
-    BitSet seen = r.times >= AGAIN ? r.ever : r.now;
-    int from = seen.nextClearBit(w.lines().from());
-    int to = seen.previousClearBit(w.lines().to());
+    return same.size() == 1 ? same.get(0) : null;
+  }
+
+  /** want 의 줄 범위에서 지금 보이는 줄을 앞뒤로 덜어 낸 요청. 덜 것이 없으면 want 그대로. */
+  public String rest(String want) {
+    AiLines.Want w = AiLines.want(want);
+    Read r = w.lines() == null ? null : one(w.name());
+    if (r == null) return want;
+    int from = r.now.nextClearBit(w.lines().from());
+    int to = r.now.previousClearBit(w.lines().to());
     return from > to || from == w.lines().from() && to == w.lines().to() ? want : w.name() + ":" + from + "~" + to;
   }
 
@@ -186,13 +236,11 @@ public final class AiNote {
   public void skip(List<Candidate> done) { left.values().removeAll(done); }
 
   /** 토큰을 비웠다. 지금 대화에 없는 줄은 달라고 하면 다시 보낸다. */
-  public void cleared() {
-    for (Read r : read.values()) {
-      r.now.clear();
-      r.twice.clear();
-      r.times = 0;
-      r.fresh = false;
-    }
+  public void cleared() { for (Read r : read.values()) r.now.clear(); }
+
+  /** 자리를 비우려고 대화에서 뺀 파일들. 달라고 하면 다시 보낸다. */
+  public void cleared(List<String> paths) {
+    for (Map.Entry<String, Read> e : read.entrySet()) if (paths.stream().anyMatch(p -> same(e.getKey(), p))) e.getValue().now.clear();
   }
 
   /** 화면에 보일 글. 질문 줄은 뺀다. */
@@ -250,6 +298,7 @@ public final class AiNote {
       for (Map.Entry<String, Read> e : read.entrySet()) b.append("- ").append(e.getKey()).append(lines(e.getValue())).append('\n');
     }
     if (!searched.isEmpty()) b.append("\n## 검색한 글자\n- ").append(String.join("\n- ", searched)).append('\n');
+    b.append(judge.text());
     return b.append(candidates()).toString();
   }
 

@@ -13,6 +13,7 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiLines;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
@@ -287,8 +288,9 @@ public final class SourceFinder {
     List<VirtualFile> linked = new ArrayList<>();
     for (VirtualFile f : files) if (linked(f)) linked.add(f);
     if (linked.size() == 1) return linked.get(0);
-    List<String> paths = new ArrayList<>();
-    for (VirtualFile f : linked.isEmpty() ? files : linked) if (paths.size() < CANDIDATES) paths.add(path(project, f));
+    List<String> same = new ArrayList<>();
+    for (VirtualFile f : linked.isEmpty() ? files : linked) same.add(path(project, f));
+    List<String> paths = new ArrayList<>(AiCuts.first(same, CANDIDATES, "「" + name + "」 과 이름이 같은 파일"));
     List<VirtualFile> home = home(linked.isEmpty() ? files : linked);
     if (home.size() == 1) {
       paths.remove(path(project, home.get(0)));

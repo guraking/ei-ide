@@ -40,8 +40,8 @@ public final class AiLinks {
   public static List<String> files(String text) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = FILE.matcher(text);
-    while (m.find() && out.size() < MAX_FILES) out.add(m.group(1));
-    return List.copyOf(out);
+    while (m.find()) out.add(m.group(1));
+    return AiCuts.first(List.copyOf(out), MAX_FILES, "글에 적힌 파일");
   }
 
   private static final Pattern MEMBER = Pattern.compile("(?:[a-z][\\w$]*\\.)*([A-Za-z_$][\\w$]*)[.#]([A-Za-z_$][\\w$]*)");

@@ -75,7 +75,7 @@ public final class AiSpots {
       one.sort(Comparator.comparingInt(Spot::line));
       out.addAll(one);
     }
-    return out.size() > MOST ? List.copyOf(out.subList(0, MOST)) : out;
+    return AiCuts.first(out, MOST, "먼저 볼 자리");
   }
 
   private static void add(AiLinks.Source s, int at, String what, String key, List<Spot> out) {

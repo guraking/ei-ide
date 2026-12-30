@@ -1,6 +1,7 @@
 package ei.db.front;
 
 import ei.db.DbKind;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiLines;
 import ei.db.ai.AiPrompt;
 
@@ -75,8 +76,10 @@ public record Plan(List<String> questions, List<Step> steps) {
       검색: 찾을 낱말 (이름을 모를 때. 이름의 일부 · 에러 글 · 업무 낱말)
       """;
 
-  /** 한 번에 찾아 주는 이름 수. */
-  static final int NEEDS = 8;
+  /** 한 번에 찾아 주는 이름 수. 보낼 길이는 남은 자리로 따로 정한다. 끝없이 되풀이하는 답만 여기서 막는다. */
+  static final int NEEDS = 40;
+  /** 찾는 중이라고 화면 한 줄에 보이는 이름 수. */
+  private static final int SHOW = 8;
 
   private static final Pattern THINK = Pattern.compile("(?s)<think>.*?(?:</think>|$)");
   private static final Pattern FENCED = Pattern.compile("(?ms)^[ \\t]*```[^\\n]*\\n.*?(?:^[ \\t]*```[ \\t]*$|\\z)");
@@ -485,16 +488,16 @@ public record Plan(List<String> questions, List<Step> steps) {
         Matcher n = NAME.matcher(part);
         // 「A.java 10~20, 50~60」 의 뒤 범위는 앞 파일의 것이다.
         AiLines.Range more = before == null ? null : AiLines.after(part);
-        if (more != null && out.size() < NEEDS) out.add(new AiLines.Want(before, more).toString());
+        if (more != null) out.add(new AiLines.Want(before, more).toString());
         if (more != null || !n.find()) continue;
         String name = n.group().replaceAll("\\(\\s*\\)$", "").replace('#', '.').replaceAll("[./-]+$", "");
-        if (name.length() > 1 && name.matches(".*[A-Za-z].*") && out.size() < NEEDS) {
+        if (name.length() > 1 && name.matches(".*[A-Za-z].*")) {
           out.add(new AiLines.Want(name, AiLines.after(part.substring(n.end()))).toString());
           before = name;
         }
       }
     }
-    return List.copyOf(out);
+    return AiCuts.first(List.copyOf(out), NEEDS, "달라고 한 이름");
   }
 
   /** AI 가 찾아 달라고 한 낱말들. 코드 안의 글은 보지 않는다. */
@@ -505,19 +508,19 @@ public record Plan(List<String> questions, List<Step> steps) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = SEARCH.matcher(FENCED.matcher(THINK.matcher(answer.replace("\r", "")).replaceAll("")).replaceAll(""));
     while (m.find()) {
-      for (String part : exact ? new String[] {m.group(1)} : m.group(1).replaceAll("[`*「」\"']", "").replaceAll("\\([^)]*\\)", " ").split("[,、]")) {
+      for (String part : exact ? new String[] {m.group(1)} : m.group(1).replaceAll("[`「」\"']|(?<!\\.)\\*", "").replaceAll("(?<!\\\\)\\([^)]*\\)", " ").split("[,、]")) {
         String word = part.strip();
-        if (word.length() > 1 && !word.equals("없음") && out.size() < NEEDS) out.add(word);
+        if (word.length() > 1 && !word.equals("없음")) out.add(word);
       }
     }
-    return List.copyOf(out);
+    return AiCuts.first(List.copyOf(out), NEEDS, "달라고 한 검색");
   }
 
   /** 화면에 적을, 달라고 한 이름과 찾을 낱말들. */
   public static String wanted(List<String> names, List<String> searches) {
     List<String> out = new ArrayList<>(names);
     for (String s : searches) out.add("「" + s + "」");
-    return String.join(", ", out);
+    return String.join(", ", out.subList(0, Math.min(SHOW, out.size()))) + (out.size() > SHOW ? " 외 " + (out.size() - SHOW) + "개" : "");
   }
 
   /** 소스만 달라고 한 답인가. 수정 내용까지 답했으면 그 답을 쓴다. */

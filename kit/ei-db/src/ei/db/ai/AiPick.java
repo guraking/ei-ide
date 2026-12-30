@@ -58,6 +58,11 @@ public final class AiPick {
   public static List<File> files(AiSource source, List<AiWork.Found> found, Set<Path> except, int limit) {
     Map<Path, List<AiWork.Found>> by = new LinkedHashMap<>();
     for (AiWork.Found f : found) if (!except.contains(f.path())) by.computeIfAbsent(f.path(), k -> new ArrayList<>()).add(f);
+    if (by.size() > limit) {
+      List<String> past = new ArrayList<>();
+      for (Path p : List.copyOf(by.keySet()).subList(limit, by.size())) past.add(source.relative(p));
+      AiCuts.note("후보 " + limit + "개", "찾은 파일 " + by.size() + "개 가운데 뒤의 " + past.size() + "개는 후보에 넣지 않음: " + String.join(", ", past));
+    }
     List<File> out = new ArrayList<>();
     for (Map.Entry<Path, List<AiWork.Found>> e : by.entrySet()) {
       if (out.size() >= limit) break;

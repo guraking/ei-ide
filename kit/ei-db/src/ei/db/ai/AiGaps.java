@@ -29,13 +29,13 @@ public final class AiGaps {
       boolean doubt = DOUBT.matcher(line).find();
       if (doubt || list && BULLET.matcher(line).find()) {
         Matcher m = NAME.matcher(line);
-        while (m.find()) if (out.size() < MOST) out.add(m.group().replace('#', '.'));
+        while (m.find()) out.add(m.group().replace('#', '.'));
       }
       // 「받지 못한 파일:」 다음의 목록까지 본다.
       if (doubt) list = line.strip().matches(".*[:：]\\W*") || HEADING.matcher(line).find();
       else if (!BULLET.matcher(line).find()) list = false;
     }
-    return List.copyOf(out);
+    return AiCuts.first(List.copyOf(out), MOST, "되짚는 이름");
   }
 
   private static final Pattern EDIT = Pattern.compile("(?ms)^[ \\t]*<{5,}[ \\t]*SEARCH[^\\n]*\\n(.*?)^[ \\t]*={5,9}[ \\t]*\\n(.*?)^[ \\t]*>{5,}[^\\n]*$");

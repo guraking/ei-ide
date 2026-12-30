@@ -188,18 +188,18 @@ public final class AiWorkCheck {
     check(n.text().contains("- w/api/OrderMapper.xml : 주문 selectOrderList\n- w/api/B.java\n"), "후보: " + n.text());
     n.sent("[보낸 소스]\n── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~128줄. 왼쪽 숫자는 줄 번호다)\n71\ta\n\n── api/Big.java ──\nx\n[api/Big.java 전체 900줄] 못 받은 곳은\n");
     eq(n.unseen().stream().map(AiNote.Candidate::path).toList(), List.of("w/api/B.java"), "보낸 것은 후보에서 빠진다");
-    check(n.known("OrderMapper.xml:71~130") && !n.known("OrderMapper.xml:120~260") && !n.known("OrderMapper.xml") && !n.known("Big.java") && !n.known("Order.list"), "이미 읽은 줄");
+    check(n.known("OrderMapper.xml:71~128") && !n.known("OrderMapper.xml:71~130") && !n.known("OrderMapper.xml:120~260") && !n.known("OrderMapper.xml") && !n.known("Big.java") && !n.known("Order.list"), "이미 읽은 줄");
     n.cleared();
     check(!n.known("OrderMapper.xml:71~130"), "비운 뒤에는 한 번 더 볼 수 있다");
     n.sent("── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~130줄. 왼쪽 숫자는 줄 번호다)\n");
     n.cleared();
     check(!n.known("OrderMapper.xml:71~128") && !n.known("OrderMapper.xml"), "비워서 지금 대화에 없는 자리는 몇 번이든 다시 보낸다");
     n.sent("── api/OrderMapper.xml ──\n(전체 300줄 가운데 71~130줄. 왼쪽 숫자는 줄 번호다)\n");
-    check(n.known("OrderMapper.xml:75~135") && !n.known("OrderMapper.xml:120~260"), "지금 보이는 줄은 범위를 조금 바꿔도 다시 보내지 않는다");
+    check(n.known("OrderMapper.xml:75~130") && !n.known("OrderMapper.xml:75~135") && !n.known("OrderMapper.xml:120~260"), "한 줄이라도 안 보인 줄이 있으면 읽었다고 하지 않는다");
     eq(n.rest("OrderMapper.xml:120~260"), "OrderMapper.xml:131~260", "읽은 줄은 덜고 달라고 한다");
     eq(n.rest("OrderMapper.xml:140~260"), "OrderMapper.xml:140~260", "덜 것이 없으면 그대로");
-    eq(AiDig.alike("원인: TB_ORDER_LINK 의 STATUS 를 안 보고 LATEST_REV 를 읽는다. getOrder() 가 TB_ORDER_LINK 를", Set.of("LATEST_REV")), List.of("TB_ORDER_LINK", "getOrder"), "원인에 적힌 이름");
-    check(!n.shown().startsWith("# ") && AiDig.room(0, 120_000) == AiDig.read(120_000) && AiDig.room(70_000, 120_000) == AiDig.read(120_000) / 4 && AiDig.full(57_000, 10_000, 120_000) && !AiDig.full(49_000, 10_000, 120_000), "화면 메모 · 한 번에 보내는 길이");
+    eq(AiDig.alike("원인: TB_ORDER_LINK 의 STATUS 를 안 보고 LATEST_REV 를 읽는다. getOrder() 가 TB_ORDER_LINK 를", Set.of("LATEST_REV"), x -> 1), List.of("TB_ORDER_LINK", "getOrder"), "원인에 적힌 이름");
+    check(!n.shown().startsWith("# ") && AiDig.room(0, 120_000) == AiDig.read(120_000) && AiDig.room(106_000, 120_000) == AiDig.read(120_000) / 4 && AiDig.full(93_000, 10_000, 120_000) && !AiDig.full(91_000, 10_000, 120_000), "화면 메모 · 한 번에 보내는 길이");
     n.said("<think>메모: 생각</think>- **메모:** OrderMapper.xml 80줄 서브쿼리에 상태 조건이 없다\n필요: B");
     n.searched("ORDER_NO");
     check(n.text().contains("- OrderMapper.xml 80줄") && !n.text().contains("생각") && n.text().contains("(71~130줄)") && n.text().contains("# 주문 삭제하면 ORA-01427\n") && n.text().contains("- ORDER_NO"), n.text());
@@ -212,7 +212,7 @@ public final class AiWorkCheck {
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
     check(AiDig.question("질문: 창고가 없는 주문도 넣을까요? 추천: 뺀다\n질문: 지난 주문에도 적용할까요?").equals("\n1. 창고가 없는 주문도 넣을까요?\n   - 추천: 뺀다\n\n2. 지난 주문에도 적용할까요?"), "여러 개를 번호로 묻는 글");
     check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
-    check(AiDig.asked(0, 400_000) == 133_333 && AiDig.asked(0, 120_000) == 40_000 && AiDig.asked(28_000, 128_991) > 2 * 16_223 && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
+    check(AiDig.asked(0, 400_000) == 133_333 && AiDig.asked(0, 120_000) == 40_000 && AiDig.asked(28_000, 128_991) > 2 * 16_223 && AiDig.asked(350_000, 400_000) == 10_000 && AiDig.asked(359_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
     eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");
     eq(AiDig.facts("## 다음에 볼 곳\n- C.java"), "", "확인한 사실이 없는 메모");
     eq(AiDig.question("질문: 1) 적용 범위는? (추천: 신규만. 저장값은 둔다) 2) 버튼을 숨기나? (추천: 숨김) 3) 이전 PM 은?"), "\n1. 적용 범위는?\n   - 추천: 신규만. 저장값은 둔다\n\n2. 버튼을 숨기나?\n   - 추천: 숨김\n\n3. 이전 PM 은?", "한 줄에 몰아 적은 질문은 번호마다 나눈다");
@@ -244,7 +244,7 @@ public final class AiWorkCheck {
     eq(AiParts.wholeOnly(List.of(small, big, small), 250), List.of(small, small), "통째로 들어가는 후보만");
     eq(AiParts.wholeOnly(List.of(big, small), 250), List.of(big), "맨 앞 후보는 넘쳐도 둔다");
     check(AiDig.photo(" 화면 제목: 이슈 ").contains("\n화면 제목: 이슈\n") && AiDig.TOGETHER.contains("8개"), "사진에서 읽은 글 · 묶어 요청 안내");
-    check(AiDig.full(170_000, 60_000, 300_000) && !AiDig.full(150_000, 60_000, 300_000) && !AiDig.full(53_000, 45_000, 130_000) && AiDig.full(63_000, 45_000, 130_000), "비울 때");
+    check(AiDig.full(255_000, 60_000, 300_000) && !AiDig.full(253_000, 60_000, 300_000) && !AiDig.full(100_000, 45_000, 130_000) && AiDig.full(102_000, 45_000, 130_000), "비울 때");
   }
 
   /** 주석이 하나도 없는 프로젝트: 화면 제목만 업무 말이고, 나머지는 주소와 이름이 이어 준다. */
