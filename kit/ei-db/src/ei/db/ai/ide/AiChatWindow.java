@@ -1487,6 +1487,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (answer.used().isEmpty() && schema != null && !schema.names().isEmpty()) lastTables = schema.names();
         remember(shown);
         history.add(AiChat.Message.assistant(answer.noted()));
+        // 계획 대신 되묻고 멈췄으면 그 요청을 이어 받는다. 사용자의 다음 글은 대답이다.
+        if (request != null && dig && answer.stopped() && !stop.get()) planTalk.add(question);
         tokens.soon(AiParts.old(history.subList(memoTo, history.size())) > 0);
         if (!fix.isEmpty()) turn = transcript.again();
         else if (fixed.edited()) buildable(mine, question);
@@ -3037,7 +3039,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     // 나눠 묻는 중에는 되묻지 않고 후보 화면을 모두 보낸다.
     if (pick != null && !pick.screens().isEmpty() && batch != null) pick = new AiPick.Result(pick.screens(), List.of(), pick.open(), pick.photo(), pick.found());
     if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens(), false, null, "");
-    boolean dig = !plan && pick != null && !pick.open() && !NEW_FEATURE.matcher(question).find() && (!explain || Plan.symptoms(question));
+    // 계획을 세울 때도 AI 가 검색하고 읽으며 원인을 찾은 뒤에 계획을 쓴다.
+    boolean dig = pick != null && !pick.open() && !NEW_FEATURE.matcher(question).find() && (!explain || Plan.symptoms(question));
     String photo = pick == null ? "" : pick.photo();
     AiPick.Result before = lastPick;
     boolean follows = now.files().isEmpty() && !before.files().isEmpty() && !AiPick.here(question);
