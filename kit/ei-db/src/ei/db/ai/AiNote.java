@@ -200,8 +200,22 @@ public final class AiNote {
     return b.toString();
   }
 
+  private static final java.util.regex.Pattern INNER = java.util.regex.Pattern.compile("(?ms)^[ \\t]*#+[ \\t]*「?(?:상관없는 것|다음에 볼 곳)」?[^\\n]*\\n.*?(?=^[ \\t]*#+[ \\t]|\\z)");
+
+  /** 답에 보이는 메모 글. 「상관없는 것」 · 「다음에 볼 곳」 절은 AI 가 찾을 때만 쓰는 것이라 뺀다(접힌 메모에는 남는다). */
+  public static String seen(String memo) {
+    return INNER.matcher(memo).replaceAll("").strip();
+  }
+
+  /** 답 대신 메모를 보일 때의 글. 요청 글 제목과 AI 가 찾을 때만 쓰는 절은 뺀다. */
+  public String told() {
+    String text = found();
+    return seen(text.substring(text.indexOf('\n') + 1));
+  }
+
   /** 사용자에게 묻고 멈출 때 질문 위에 보이는 글. 요청 글은 다시 적지 않고, 메모에 이미 있는 사실은 한 번만 적는다. */
   public String asking() {
+    String body = seen(this.body);
     StringBuilder b = new StringBuilder(body);
     List<String> fresh = new ArrayList<>();
     for (String f : facts) if (!body.contains(f.strip())) fresh.add(f);

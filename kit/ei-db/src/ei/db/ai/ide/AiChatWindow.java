@@ -1652,8 +1652,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
         // 이어 가라고 해도 원인을 적지 못했으면 찾은 것만 보이고 끝낸다. 원인 없이 코드를 쓰게 하지 않는다.
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && caused != null) return caused;
         // 설명 · 검토만 바라는 질문은 코드를 쓰지 않으니 읽은 것으로 답한다.
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && !k.change() && !k.planning() && !note.found().isBlank()) return r.with(note.found());
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.found()).cut();
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && !k.change() && !k.planning() && !note.told().isBlank()) return r.with(note.told());
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.told()).cut();
         if (checked) return r;
         checked = true;
         onTurn(t -> t.restart(EiDbBundle.message("ai.dig.check")));
@@ -1705,7 +1705,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     List<String> names = Plan.needs(r.text());
     List<String> searches = Plan.searches(r.text());
     if (r.stopped() || names.isEmpty() && searches.isEmpty()) return r;
-    return r.with(EiDbBundle.message("ai.dig.unfinished", Plan.wanted(names, searches)) + (note == null ? "" : "\n\n" + note.found()));
+    return r.with(EiDbBundle.message("ai.dig.unfinished", Plan.wanted(names, searches)) + (note == null ? "" : "\n\n" + note.told()));
   }
 
   /** 주고받은 글과 생각 글이 쓴 길이(글자). */

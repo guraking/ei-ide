@@ -140,6 +140,8 @@ public final class AiWorkCheck {
     asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");
     eq(asked.asking(), "## 확인한 사실\n- A.java 10: 초기값이 빈 목록\n\n## 새로 확인한 사실\n- B.vue 20: 버튼 조건", "묻는 답: 요청 글 없이, 같은 사실은 한 번만");
     eq(new AiNote("q").asking(), "", "찾은 것이 없으면 빈 글");
+    eq(AiNote.seen("## 확인한 사실\n- A.java: 초기값\n\n## 상관없는 것\n- B.java: 필드뿐\n\n## 다음에 볼 곳\n- C.vue 10~20\n\n## 찾은 원인\nPM 만 채운다"), "## 확인한 사실\n- A.java: 초기값\n\n## 찾은 원인\nPM 만 채운다", "답에 보이는 메모: 찾을 때만 쓰는 절은 뺀다");
+    eq(AiNote.seen("## 확인한 사실\n- A.java: 초기값\n## 다음에 볼 곳\n(없음)"), "## 확인한 사실\n- A.java: 초기값", "끝에 있는 절도 뺀다");
     AiNote n = new AiNote("주문 삭제하면\nORA-01427");
     n.whole("api/A.java");
     n.candidate("w/api/A.java", "이미 읽은 것", Set.of());
