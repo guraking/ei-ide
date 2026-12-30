@@ -53,6 +53,7 @@ public final class AiWorkCheck {
     memo.rewrite("## 확인한 사실\n- A.java 10 조건이 반대\n- B.xml selectList 는 WH_CD 를 안 본다\n- C.vue 120 은 값을 그대로 넘긴다\n## 상관없는 것\n- D.java");
     memo.rewrite("메모 갱신:\n- 다음에 볼 곳: E.java");
     eq(memo.found().contains("B.xml selectList") && memo.found().contains("E.java"), true, "바뀐 것만 적은 메모는 덧붙인다");
+    check(!memo.found().contains("메모 갱신"), "메모 머리말은 뺀다: " + memo.found());
     root = Files.createTempDirectory("ai-work");
     vueMapper();
     reactJpa();
@@ -159,6 +160,7 @@ public final class AiWorkCheck {
     n.rewrite("  ");
     check(n.text().contains("- 정리함"), "빈 글로는 바꾸지 않는다");
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
+    check(AiDig.question("질문: 이전 PM 을 뺄까요? 추천: 뺀다\n질문: 기존 데이터에도 적용할까요?").equals("\n1. 이전 PM 을 뺄까요? 추천: 뺀다\n2. 기존 데이터에도 적용할까요?"), "여러 개를 번호로 묻는 글");
     check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
     check(AiDig.asked(0, 400_000) == 50_000 && AiDig.asked(0, 120_000) == AiDig.read(120_000) && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
     eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");

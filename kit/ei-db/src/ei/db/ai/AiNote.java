@@ -73,6 +73,8 @@ public final class AiNote {
   /** AI 가 고쳐 쓴 메모로 바꾼다. 쓰지 못했으면 적어 둔 것을 그대로 둔다. */
   public void rewrite(String text) {
     String made = ASKING.matcher(FENCE.matcher(THINK.matcher(text).replaceAll("")).replaceAll("")).replaceAll("").strip();
+    // 모델이 메모 앞에 붙인 「메모 갱신:」 같은 머리말은 메모가 아니다.
+    made = made.replaceFirst("^#*\\s*메모(?:\\s*갱신)?\\s*[:：]?\\s*\\R+", "");
     if (made.isEmpty()) return;
     // 바뀐 것만 적은 글로 메모 전체를 바꾸면 앞서 확인한 사실이 사라진다. 그때는 적어 둔 것 뒤에 덧붙인다.
     if (made.length() * SHRUNK < body.length()) {

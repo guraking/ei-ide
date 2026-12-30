@@ -42,7 +42,7 @@ public final class AiDig {
       [{"type":"function","function":{"name":"note","description":"읽은 소스에서 확인한 사실을 메모에 남긴다. 「파일 이름과 줄이나 메서드, 사실」 로 적는다. 소스를 읽은 차례마다 다른 도구와 같이 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"read_file","description":"소스를 읽는다(「필요:」 와 같다). path 는 파일이름.확장자, 클래스이름.메서드이름, 매퍼파일이름.쿼리id 가운데 하나. from · to 는 수천 줄짜리 파일에서 줄 범위로 읽을 때만 준다. 여러 개를 한 번에 부른다.","parameters":{"type":"object","properties":{"path":{"type":"string"},"from":{"type":"integer"},"to":{"type":"integer"}},"required":["path"]}}},
       {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
-      {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 한 번 묻는다(「질문:」 과 같다).","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
+      {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 묻는다(「질문:」 과 같다). 물을 기회는 한 번뿐이라 정해 줄 것이 여럿이면 한 번에 여러 개 부른다. 동작을 바꿔 달라는 요청이면 질문마다 추천과 까닭을 같이 적는다.","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
       {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 는 원인, places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것.","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
       """.strip(), AiDig::said);
 
@@ -146,7 +146,8 @@ public final class AiDig {
       - 함수 안에서는 실제로 실행되는 차례를 본다. 비동기 호출이 끝나기 전 · 실패했을 때 · 빈 값이 왔을 때 무엇이 이미 바뀌었고 무엇이 안 바뀌는가.
       - 값이 이상하면 그 칼럼 · 변수를 검색해 저장하는 곳과 읽는 곳을 모두 본다. 저장하는 모양과 찾는 조건이 맞는가, 상태가 바뀌어도 그대로 남는 값은 없는가.
       - 에러 번호가 있으면 그 에러를 낼 수 있는 식을 찾아, 어떤 데이터일 때 나는지 말할 수 있어야 한다. 화면에 들어갈 때 나는 에러면 그 화면이 부르는 조회를 모두 본다. 에러의 뜻은 위에 적힌 설명을 따르고 지어내지 않는다.
-      소스를 찾아봐도 정할 수 없는 것(어느 화면에서 한 일인지, 에러가 난 쿼리를 알려 줄 서버 로그, 여러 후보 가운데 어느 것인지)은 짐작하지 말고 사용자에게 묻는다. 한 번만 물을 수 있으니 가장 필요한 것 하나를 묻고, 그 줄에는 「필요:」 · 「검색:」 을 같이 쓰지 않는다. 소스로 알 수 있는 것은 묻지 않는다.
+      소스를 찾아봐도 정할 수 없는 것(어느 화면에서 한 일인지, 에러가 난 쿼리를 알려 줄 서버 로그, 여러 후보 가운데 어느 것인지)은 짐작하지 말고 사용자에게 묻는다. 한 번만 물을 수 있으니 꼭 필요한 것만 묻고, 그 답에는 「필요:」 · 「검색:」 을 같이 쓰지 않는다. 소스로 알 수 있는 것은 묻지 않는다.
+      요청이 버그가 아니라 동작을 바꿔 달라는 것이고 만드는 방법에 따라 결과가 달라지면(누구에게 · 어느 경우까지 적용할지, 이미 있는 값 · 저장된 데이터를 어떻게 할지, 같이 바꿀 화면이 더 있는지), 코드로 가기 전에 지금 동작을 읽어 메모에 적고 정해 줄 것을 모두 한 번에 묻는다. 질문마다 한 줄씩, 추천과 까닭을 같이 적는다. 정할 것이 없으면 묻지 않는다.
       질문: 사용자가 바로 답할 수 있는 한 문장 (에러 로그면 어느 줄이 필요한지까지)
       원인을 읽은 줄로 설명할 수 있을 때만 「필요:」 · 「검색:」 없이 아래처럼 쓴다. 코드는 쓰지 않는다.
       원인: 파일의 어느 줄이 왜 그 증상을 만드는지. 요청에 적힌 증상을 직접 만드는 한 곳을 먼저 확정한다. 읽다가 본 다른 문제는 원인에 섞지 않는다.
@@ -157,10 +158,15 @@ public final class AiDig {
 
   private static final Pattern QUESTION = Pattern.compile("(?m)^\\s*(?:[-•]\\s+)?\\**질문\\**\\s*[:：]\\s*(\\S.*)$");
 
-  /** AI 가 사용자에게 물은 글. 없으면 빈 글. */
+  /** AI 가 사용자에게 물은 글. 여럿이면 줄마다 번호를 붙인다. 없으면 빈 글. */
   public static String question(String reply) {
-    Matcher m = QUESTION.matcher(reply.replaceAll("(?s)<think>.*?</think>", ""));
-    return m.find() ? m.group(1).strip() : "";
+    List<String> all = new ArrayList<>();
+    for (Matcher m = QUESTION.matcher(reply.replaceAll("(?s)<think>.*?</think>", "")); m.find(); ) all.add(m.group(1).strip());
+    if (all.size() < 2) return all.isEmpty() ? "" : all.get(0);
+    // 정해 줄 것이 여럿이면 번호를 붙여 사용자가 번호로 답하게 한다.
+    StringBuilder b = new StringBuilder();
+    for (int k = 0; k < all.size(); k++) b.append('\n').append(k + 1).append(". ").append(all.get(k));
+    return b.toString();
   }
 
   /** 처음 말한 원인을 되짚게 하는 글. */
