@@ -140,6 +140,19 @@ public final class AiWorkCheck {
     asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");
     eq(asked.asking(), "## 확인한 사실\n- A.java 10: 초기값이 빈 목록\n\n## 새로 확인한 사실\n- B.vue 20: 버튼 조건", "묻는 답: 요청 글 없이, 같은 사실은 한 번만");
     eq(new AiNote("q").asking(), "", "찾은 것이 없으면 빈 글");
+    eq(AiLinks.listed(List.of("검색 「a|b」", "back/src/npp/NppPartMapper.xml", "back/src/npp/NppPartMapper.xml (23~102줄)", "back/src/A.java", "front/src/A.java", "검색 「a|b」", "검색 「c」")),
+       "NppPartMapper.xml (2번)\nback/…/A.java\nfront/…/A.java\n\n검색 「a|b」 (2번)\n검색 「c」", "보낸 목록: 같은 파일은 한 줄에 횟수, 이름만, 검색은 따로");
+    String whole = "a\n  void run() {\n\tint x = 1;\n    return;\n  }\nz\n";
+    eq(AiLines.at(whole, "void run() {\n  int x = 1;\n  return;\n}"), 1, "조각이 원본에서 시작하는 줄: 들여쓰기는 보지 않는다");
+    eq(AiLines.at("x\ny\nx\ny\n", "x\ny"), -1, "여러 곳이면 모른다");
+    eq(AiLines.at(whole, ""), -1, "빈 조각은 모른다");
+    // 고치기 전 4줄(원본 2~5줄)에서 둘째 줄을 두 줄로 바꿨다.
+    eq(java.util.Arrays.toString(AiLines.numbers(List.of(new int[] {1, 2, 1, 3}), 5, 1)), "[2, 0, 0, 4, 5]", "고친 코드의 줄마다 원본 줄 번호, 새 줄은 0");
+    eq(AiLines.first(List.of(new int[] {1, 2, 1, 3}), 1), 3, "처음 바뀌는 원본 줄");
+    eq(java.util.Arrays.toString(AiLines.numbers(List.of(), 3, 9)), "[10, 11, 12]", "바뀐 것이 없으면 이어서 센다");
+    check(!AiDig.conditional("개발 품목에 부품 삭제했다가 같은 부품 다시 추가하고 들어가면 에러 나. 고쳐줘"), "증상만 적은 글은 조건을 견주지 않는다");
+    check(AiDig.conditional("목록이 하나일 때만 버튼을 숨겨줘") && AiDig.conditional("3번 추천대로") && AiDig.conditional("완료 상태는 제외하고 보여줘"), "조건을 적은 글은 견준다");
+    check(AiDig.match("하나일 때만 숨겨줘").endsWith("사용자가 쓴 글:\n하나일 때만 숨겨줘\n"), "견주기 글에 사용자가 쓴 글을 싣는다");
     String wrote = "설명\n<<<<<<< SEARCH\n  a > 0,\n=======\n  a > 0 &&\n  list.length > 1,\n>>>>>>> REPLACE\n끝\n<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE";
     String redo = "- 요청: 1개일 때만 숨김 / 코드: list.length > 1 / 다름: 0개일 때도 숨긴다\n- 요청: PL 유지 / 코드: new Set / 같음\n<<<<<<< SEARCH\n  a > 0,\n=======\n  a > 0 &&\n  list.length !== 1,\n>>>>>>> REPLACE";
     eq(AiDig.differs(redo), List.of("요청: 1개일 때만 숨김 / 코드: list.length > 1 / 다름: 0개일 때도 숨긴다"), "견준 답에서 다름 줄만");

@@ -246,4 +246,30 @@ public final class AiLinks {
     }
     return out;
   }
+  /**
+   * 찾는 동안 보낸 것들(파일 경로 · 「경로 (a~b줄)」 · 「검색 「…」」)을 사람이 보는 목록으로 줄인다.
+   * 같은 파일은 한 줄에 모아 횟수를 적고 파일 이름만 보인다(이름이 같은 파일이 있으면 맨 앞 폴더를 붙인다). 검색은 아래에 따로 모은다.
+   */
+  public static String listed(java.util.List<String> sent) {
+    java.util.Map<String, Integer> files = new java.util.LinkedHashMap<>();
+    java.util.Map<String, Integer> searches = new java.util.LinkedHashMap<>();
+    for (String one : sent) {
+      String line = one.strip();
+      if (line.isEmpty()) continue;
+      if (line.startsWith("검색")) searches.merge(line, 1, Integer::sum);
+      else files.merge(line.replaceAll("\\s*\\([^()]*줄\\)\\s*$", ""), 1, Integer::sum);
+    }
+    java.util.Map<String, Integer> names = new java.util.HashMap<>();
+    for (String path : files.keySet()) names.merge(path.substring(path.lastIndexOf('/') + 1), 1, Integer::sum);
+    StringBuilder b = new StringBuilder();
+    for (java.util.Map.Entry<String, Integer> e : files.entrySet()) {
+      String path = e.getKey();
+      String name = path.substring(path.lastIndexOf('/') + 1);
+      boolean twin = names.get(name) > 1 && path.contains("/");
+      b.append(twin ? path.substring(0, path.indexOf('/')) + "/…/" + name : name).append(e.getValue() > 1 ? " (" + e.getValue() + "번)" : "").append('\n');
+    }
+    if (!searches.isEmpty() && b.length() > 0) b.append('\n');
+    for (java.util.Map.Entry<String, Integer> e : searches.entrySet()) b.append(e.getKey()).append(e.getValue() > 1 ? " (" + e.getValue() + "번)" : "").append('\n');
+    return b.toString().stripTrailing();
+  }
 }

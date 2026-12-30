@@ -48,6 +48,12 @@ import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
 import ei.db.front.AiEdits;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.LineNumberConverter;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerMerge;
@@ -452,18 +458,22 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private int moreCount;
 
     /** 찾는 동안 더 읽은 소스. 차례마다 줄이 늘지 않게 한 줄에 모으고 수만 고친다. */
+    private final List<String> moreSent = new ArrayList<>();
+
     void more(List<String> lines) {
       if (lines.isEmpty()) return;
-      moreCount += lines.size();
+      moreSent.addAll(lines);
+      String text = AiLinks.listed(moreSent);
+      moreCount = (int)text.lines().filter(l -> !l.isBlank()).count();
       String title = EiDbBundle.message("ai.need.sent.all", moreCount);
       if (moreList == null || moreLink == null) {
-        moreList = folded(title, lines);
+        moreList = folded(title, List.of(text));
         return;
       }
       JBTextArea list = moreList;
       ActionLink link = moreLink;
       following(() -> {
-        list.append("\n" + String.join("\n", lines));
+        list.setText(text);
         link.setText(title);
         link.setToolTipText(title);
         AiTranscript.this.revalidate();
@@ -998,9 +1008,34 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       boolean fresh = s != null && s.created != null;
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
       if (s != null) fold(editor, s.was, panel);
+      if (s != null) numbered(s);
       links.setVisible(true);
       links.revalidate();
       links.repaint();
+    }
+
+    /** 원본 파일의 줄 번호를 코드 왼쪽과 제목에 보인다. 새로 넣거나 바꾼 줄은 「+」. 원본에서 자리를 못 찾으면 번호 없이 둔다. */
+    private void numbered(Shown s) {
+      Document real = s.file == null || s.was.isBlank() ? null : FileDocumentManager.getInstance().getDocument(s.file);
+      int start = real == null ? -1 : AiLines.at(real.getText(), s.was);
+      if (start < 0) return;
+      List<int[]> changes = new ArrayList<>();
+      for (Hunks.Change c : PlanRun.changes(stripped(s.was), stripped(doc.getText()))) changes.add(new int[] {c.fromA(), c.toA(), c.fromB(), c.toB()});
+      int[] numbers = AiLines.numbers(changes, doc.getLineCount(), start);
+      int first = AiLines.first(changes, start);
+      editor.getGutter().setLineNumberConverter(new LineNumberConverter() {
+        @Override public Integer convert(Editor e, int line) { return line >= 1 && line <= numbers.length && numbers[line - 1] > 0 ? numbers[line - 1] : null; }
+        @Override public String convertLineNumberToString(Editor e, int line) { Integer n = convert(e, line); return n == null ? "+" : String.valueOf(n); }
+        @Override public Integer getMaxLineNumber(Editor e) { return start + numbers.length; }
+      });
+      editor.getSettings().setLineNumbersShown(true);
+      name.setText(EiDbBundle.message("ai.code.line", name.getText(), first));
+      name.setToolTipText(EiDbBundle.message("ai.code.line.tip"));
+      name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+      name.addMouseListener(new MouseAdapter() {
+        @Override public void mouseClicked(MouseEvent e) { new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true); }
+      });
+      panel.revalidate();
     }
 
     @Override

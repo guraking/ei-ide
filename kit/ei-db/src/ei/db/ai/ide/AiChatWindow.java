@@ -1469,7 +1469,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         return;
       }
       if (change && !first.stopped()) first = items(talk, first, Plan.goes(question) ? listed(past, question) : question, false);
-      if (change && !first.stopped()) first = matched(talk, first);
+      if (change && !first.stopped()) first = matched(talk, first, question);
       if (explain && !first.stopped()) first = items(talk, first, question, true);
       if (explain && AiSpots.sweep(question) && !first.stopped()) first = rest(talk, first, spots, lines);
       if (lines != null) first = first.with(AiSpots.placed(first.text(), spots, lines));
@@ -1939,11 +1939,14 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 코드가 요청 · 사용자 답의 조건과 같은지 한 번 견주게 하고, 다르게 쓴 묶음만 바꾼다. */
-  private Reply matched(Talk k, Reply first) throws IOException, InterruptedException {
-    if (!AiEdits.marked(first.text()) || k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first;
+  private Reply matched(Talk k, Reply first, String question) throws IOException, InterruptedException {
+    StringBuilder said = new StringBuilder();
+    for (AiChat.Message m : k.before()) if (m.role().equals("user")) said.append(m.content().strip()).append("\n\n");
+    said.append(question);
+    if (!AiDig.conditional(said.toString()) || !AiEdits.marked(first.text()) || k.room().left(k.msgs()) - first.text().length() < SourceShare.LEAST) return first;
     onTurn(t -> t.restart(EiDbBundle.message("ai.match.checking")));
     k.msgs().add(AiChat.Message.assistant(first.text()));
-    k.msgs().add(AiChat.Message.user(AiDig.MATCH));
+    k.msgs().add(AiChat.Message.user(AiDig.match(said.toString())));
     Reply more = reply(k);
     List<String> differs = AiDig.differs(more.text());
     k.msgs().remove(k.msgs().size() - 1);

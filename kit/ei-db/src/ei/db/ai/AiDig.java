@@ -54,7 +54,7 @@ public final class AiDig {
 
   /** 코드를 쓴 뒤, 요청과 사용자가 답한 조건을 코드의 조건식과 견주게 하는 글. */
   public static final String MATCH = """
-      [Moa 확인] 요청 글과 사용자가 답한 글에 적힌 조건을 하나씩, 방금 쓴 코드와 견준다.
+      [Moa 확인] 아래 「사용자가 쓴 글」 에 적힌 조건을 하나씩, 방금 쓴 코드와 견준다. 「요청:」 에는 사용자가 쓴 글에 있는 말만 옮긴다. 내가 세운 계획 · 고칠 곳은 요청이 아니다.
       조건은 개수 · 범위 · 「~일 때만」 · 「이상 / 이하 / 초과 / 미만」 · 상태 · 대상 · 「유지 / 삭제」 같은 것이다.
       - 조건마다 한 줄로 쓴다: 「- 요청: (요청의 말 그대로) / 코드: (그 조건을 쓴 코드 한 줄) / 같음」 또는 「… / 다름: (어떻게 다른지)」.
       - 요청보다 넓거나 좁게 쓴 것은 다름이다. 값이 없을 때 · 0개일 때 · 경계값에서 요청과 다르게 움직이면 다름이다.
@@ -62,6 +62,15 @@ public final class AiDig {
       - 다름이 없으면 줄들 뒤에 「모두 같음」 한 줄을 쓰고 끝낸다. 코드를 다시 쓰지 않는다.
       - 다름이 있으면 그 묶음만 다시 쓴다. SEARCH 는 앞에서 쓴 그 묶음의 SEARCH 와 글자 하나 다르지 않게 쓰고 REPLACE 만 고친다. 다름이 아닌 묶음은 다시 쓰지 않는다.
       """;
+
+  // shortcut: 조건을 말하는 낱말로만 가린다. 놓치는 요청이 보이면 낱말을 더하거나 늘 견주게 한다.
+  private static final Pattern CONDITION = Pattern.compile("\\d|일\\s*때|때만|에만|경우|이상|이하|초과|미만|유지|제외|포함|모두|전부|상관없이|빼고|말고|아니");
+
+  /** 사용자가 쓴 글에 코드와 견줄 조건이 있는가. 증상만 적은 글은 견줄 것이 없다. */
+  public static boolean conditional(String said) { return CONDITION.matcher(said).find(); }
+
+  /** 견주기 차례에 보내는 글. said 는 사용자가 쓴 요청과 답. */
+  public static String match(String said) { return MATCH + "\n사용자가 쓴 글:\n" + said.strip() + "\n"; }
 
   private static final Pattern DIFFERS = Pattern.compile("(?m)^\\s*[-*]\\s*요청\\s*[:：].*/\\s*다름.*$");
 
@@ -104,7 +113,7 @@ public final class AiDig {
     for (AiChat.Call c : calls) {
       switch (c.name()) {
         case "note" -> {
-          for (String line : arg(c, "text", "note", "content").split("\\R")) if (!line.isBlank()) b.append("메모: ").append(line.strip()).append('\n');
+          for (String line : arg(c, "text", "note", "content").split("\\R")) if (!line.isBlank()) b.append("메모: ").append(line.strip().replaceFirst("^(?:메모\\s*[:：]\\s*)+", "")).append('\n');
         }
         case "read_file" -> {
           long from = number(c, "from", "start", "offset");

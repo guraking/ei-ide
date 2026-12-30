@@ -870,7 +870,16 @@ public final class AiSource {
           continue;
         }
         catch (java.util.regex.PatternSyntaxException e) {
-          // 정규식이 아니면 글자 그대로 찾는다.
+          // 괄호 짝이 안 맞는 정규식(「(SELECT .*FROM」)은 괄호를 글자로 읽어 한 번 더 본다. 그래도 아니면 글자 그대로 찾는다.
+          String plain = part.replaceAll("(?<!\\\\)([()])", "\\\\$1");
+          try {
+            Pattern.compile(plain);
+            each.add(plain);
+            continue;
+          }
+          catch (java.util.regex.PatternSyntaxException again) {
+            // 글자 그대로
+          }
         }
       }
       each.add(String.join("\\s*", List.of(part.split("\\s+")).stream().map(Pattern::quote).toList()));
@@ -954,6 +963,8 @@ public final class AiSource {
   /** 검색 하나에 적는 파일 수 · 파일마다 줄 수 · 한 줄 길이(글자). */
   private static final int LINE_FILES = 40;
   private static final int LINES = 6;
+  /** 가려진 곳 가운데 줄 번호를 적는 수. */
+  private static final int HIDDEN = 30;
   private static final int LINE = 180;
 
   private static final int ELSEWHERE = 5;
@@ -988,22 +999,28 @@ public final class AiSource {
       StringBuilder one = new StringBuilder(m.doc().relative()).append('\n');
       Set<Integer> seen = new HashSet<>();
       int more = 0;
+      // 줄 글은 LINES 줄만 보이지만, 가려진 곳도 줄 번호와 쿼리 · 메서드 이름은 적는다. 가려진 한 곳이 찾던 곳일 수 있다.
+      List<String> hidden = new ArrayList<>();
+      Set<Integer> past = new HashSet<>();
       for (Matcher x = p.matcher(m.text()); x.find(); ) {
         int line = AiLinks.line(m.text(), x.start());
         if (seen.contains(line)) continue;
+        AiMethods.Method in = null;
+        for (AiMethods.Method k : methods) if (k.from() <= x.start() && x.start() < k.to() && (in == null || k.to() - k.from() < in.to() - in.from())) in = k;
         if (seen.size() == LINES) {
-          more++;
+          if (past.add(line)) {
+            more++;
+            if (hidden.size() < HIDDEN) hidden.add(line + (in == null ? "" : " [" + in.name() + "]"));
+          }
           continue;
         }
         seen.add(line);
-        AiMethods.Method in = null;
-        for (AiMethods.Method k : methods) if (k.from() <= x.start() && x.start() < k.to() && (in == null || k.to() - k.from() < in.to() - in.from())) in = k;
         int from = m.text().lastIndexOf('\n', x.start()) + 1;
         int to = m.text().indexOf('\n', x.start());
         String text = m.text().substring(from, to < 0 ? m.text().length() : to).strip();
         one.append("  ").append(line).append(in == null ? "" : " [" + in.name() + "]").append("  ").append(text.length() > LINE ? text.substring(0, LINE) + "…" : text).append('\n');
       }
-      if (more > 0) one.append("  … ").append(more).append("곳 더\n");
+      if (more > 0) one.append("  … ").append(more).append("곳 더: ").append(String.join(", ", hidden)).append(more > hidden.size() ? ", …" : "").append('\n');
       if (files == LINE_FILES || b.length() + one.length() > limit) break;
       b.append(one);
       files++;

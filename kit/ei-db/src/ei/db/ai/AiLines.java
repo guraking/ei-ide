@@ -19,6 +19,45 @@ public final class AiLines {
     @Override public String toString() { return lines == null ? name : name + ":" + lines; }
   }
 
+  /** 조각 was 가 파일 글 file 의 몇 번째 줄(0부터)에서 시작하는가. 들여쓰기는 보지 않는다. 없거나 여러 곳이면 -1. */
+  public static int at(String file, String was) {
+    String[] all = file.split("\n", -1);
+    List<String> want = new java.util.ArrayList<>();
+    for (String l : was.strip().split("\n", -1)) want.add(l.strip());
+    if (was.isBlank()) return -1;
+    int found = -1;
+    for (int k = 0; k + want.size() <= all.length; k++) {
+      boolean same = true;
+      for (int j = 0; same && j < want.size(); j++) same = all[k + j].strip().equals(want.get(j));
+      if (!same) continue;
+      if (found >= 0) return -1;
+      found = k;
+    }
+    return found;
+  }
+
+  /**
+   * 고친 코드의 줄마다 원본 파일의 줄 번호(1부터). 새로 넣거나 바꾼 줄은 0.
+   * changes 는 {fromA, toA, fromB, toB}(A 는 고치기 전 조각, B 는 고친 코드, 0부터 · to 는 안 들어감), start 는 조각이 원본에서 시작하는 줄(0부터).
+   */
+  public static int[] numbers(List<int[]> changes, int lines, int start) {
+    int[] out = new int[lines];
+    int a = 0;
+    int b = 0;
+    for (int[] c : changes) {
+      while (b < Math.min(c[2], lines)) out[b++] = start + ++a;
+      b = Math.min(c[3], lines);
+      a = c[1];
+    }
+    while (b < lines) out[b++] = start + ++a;
+    return out;
+  }
+
+  /** 고치기 전 조각에서 처음 바뀌는 줄의 원본 줄 번호(1부터). 바뀐 것이 없으면 조각의 첫 줄. */
+  public static int first(List<int[]> changes, int start) {
+    return start + 1 + (changes.isEmpty() ? 0 : changes.get(0)[0]);
+  }
+
   /**
    * 바뀐 줄들(changed, 0부터 · to 는 안 들어감) 사이에서 접어 둘 안 바뀐 줄 범위(0부터 · to 는 안 들어감).
    * 바뀐 줄 앞뒤 keep 줄과 맨 첫 줄은 남기고, least 줄보다 짧은 곳은 접지 않는다.

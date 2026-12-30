@@ -193,6 +193,9 @@ public final class AnswerWhole {
         String name = label(told.isEmpty() ? s : new Source(s.name(), null, s.text(), s.answer()), p, sources);
         // 설명 줄이 이미 그 이름으로 시작하면 코드 위에 또 적지 않는다.
         if (!name.isEmpty()) for (String t : told) if (t.startsWith(name.strip())) { name = ""; break; }
+        // 저장한 답에서도 어디를 고치는지 보이게 원본 파일에서 처음 달라지는 줄을 적는다. 새로 넣는 조각 · 대화에 붙인 글은 줄이 정해지지 않아 적지 않는다.
+        int line = s.path() == null ? 0 : changed(s.text(), p);
+        if (line > 0) name = name.isEmpty() ? "\n`" + line + "줄`" : name.substring(0, name.length() - 1) + " · " + line + "줄`";
         made.append(name).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       }
       if (pieces.isEmpty()) first = k;
@@ -1007,6 +1010,18 @@ public final class AnswerWhole {
     int from = text.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
     boolean alone = start >= from && text.substring(from, start).isBlank();
     return lines(text.substring(alone ? from : start, end).replaceFirst("^\\s*\\n", "").split("\n", -1), 0, Integer.MAX_VALUE);
+  }
+
+  /** 원본 파일에서 이 조각이 처음 달라지는 줄(1부터). 원본에서 자리를 못 찾으면 0. */
+  static int changed(String file, Piece p) {
+    if (file == null || p.was() == null || p.was().isBlank()) return 0;
+    int start = ei.db.ai.AiLines.at(file, p.was());
+    if (start < 0) return 0;
+    String[] was = p.was().strip().split("\n", -1);
+    String[] now = p.code().strip().split("\n", -1);
+    int same = 0;
+    while (same < Math.min(was.length, now.length) && was[same].strip().equals(now[same].strip())) same++;
+    return start + Math.min(same, was.length - 1) + 1;
   }
 
   private static String label(Source s, Piece p, List<Source> sources) {

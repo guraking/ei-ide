@@ -86,6 +86,10 @@ public final class AnswerWholeCheck {
     """;
 
   public static void main(String[] args) {
+    // 조각이 원본에서 처음 달라지는 줄. 들여쓰기가 달라도 찾고, 새 조각 · 못 찾은 조각은 0.
+    eq(AnswerWhole.changed("a\nb\n  void f() {\n    x();\n  }\n", new AnswerWhole.Piece("void f() {\n  y();\n}", "void f() {\n  x();\n}", 0)), 4);
+    eq(AnswerWhole.changed("a\nb\n", new AnswerWhole.Piece("void g() {}", null, 0)), 0);
+    eq(AnswerWhole.changed("a\nb\n", new AnswerWhole.Piece("c", "zz", 0)), 0);
     String svc = "package a.b;\nimport java.util.List;\npublic class S {\n  List<String> all() { return List.of(); }\n}\n";
     eq(AnswerLoss.unimported(svc, svc.replace("return List.of();", "Optional<Project> p = find(); Map.Entry<String, Long> e = null; String s = StringUtils.trim(\"Abc\"); // Zebra\n return List.of();")), List.of("Optional", "Project", "Map", "StringUtils"));
     eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.*;").replace("return List.of();", "Optional<Integer> p = null; Thread t; return List.of();")), List.of());
@@ -102,7 +106,7 @@ public final class AnswerWholeCheck {
     eq(r.failed(), List.of());
     eq(r.lost(), List.of());
     eq(r.pieces().size(), 1);
-    has(r.text(), "범위 비교로 바꿉니다.", "`StockMapper.xml · selectStockList`\n```xml\n<select id=\"selectStockList\"", "ELSE '' END AS HOLD_NM   /* 보류 여부 */", "<!-- 공장을 고른 때만 -->", "TO_DATE(#{toDt}, 'YYYYMMDD') + 1\n</select>\n```");
+    has(r.text(), "범위 비교로 바꿉니다.", "`StockMapper.xml · selectStockList · 17줄`\n```xml\n<select id=\"selectStockList\"", "ELSE '' END AS HOLD_NM   /* 보류 여부 */", "<!-- 공장을 고른 때만 -->", "TO_DATE(#{toDt}, 'YYYYMMDD') + 1\n</select>\n```");
     hasNot(r.text(), "SEARCH", "REPLACE", "=======");
     eq(r.after().get(0).equals(MAPPER.replaceFirst("SUBSTR\\(s.IN_DTM, 1, 8\\) <!\\[CDATA\\[<=]]> #\\{toDt}", "s.IN_DTM <![CDATA[<]]> TO_DATE(#{toDt}, 'YYYYMMDD') + 1")), true);
     // AI 가 묶음 위에 적은 파일 이름은 두 번 보이지 않는다.
@@ -170,7 +174,7 @@ public final class AnswerWholeCheck {
     // 자바: 고친 메서드를 완성된 채로
     AnswerWhole.Source java = new AnswerWhole.Source("StockService.java", "/p/StockService.java", JAVA, false);
     r = AnswerWhole.of("목록이 없을 때를 막습니다.\n<<<<<<< SEARCH\n    return mapper.selectStockList(cond);\n=======\n    List<StockDto> list = mapper.selectStockList(cond);\n    return list == null ? List.of() : list;\n>>>>>>> REPLACE", List.of(file, java), "");
-    has(r.text(), "`StockService.java · list`\n```java\n/** 재고 목록. */\n@Transactional(readOnly = true)\npublic List<StockDto> list(", "    // 공장은 필수다".substring(2), "return list == null ? List.of() : list;\n}\n```");
+    has(r.text(), "`StockService.java · list · 14줄`\n```java\n/** 재고 목록. */\n@Transactional(readOnly = true)\npublic List<StockDto> list(", "    // 공장은 필수다".substring(2), "return list == null ? List.of() : list;\n}\n```");
     eq(r.lost(), List.of());
     has(r.after().get(1), "import a.b.StockDto;", "private void check(");
     has(String.join("\n", AnswerLoss.of("StockService.java", JAVA, JAVA.replace("    // 공장은 필수다\n", "").replace("  @Transactional(readOnly = true)\n", "").replace("import java.util.List;\n", "").replaceAll("(?s)\n  private void check.*?\n  }\n", ""))),
@@ -1838,6 +1842,6 @@ public final class AnswerWholeCheck {
     StringBuilder answer = new StringBuilder();
     for (String[] e : new String[][]{{"orderNew/List.vue", "a"}, {"orderDetail/tab/List.vue", "b"}, {"Other.vue", "c"}}) answer.append("`").append(e[0]).append("`:\n<<<<<<< SEARCH\nconst ").append(e[1]).append(" = 1;\n=======\nconst ").append(e[1]).append(" = 2;\n>>>>>>> REPLACE\n\n");
     String text = AnswerWhole.of(answer.toString(), two, "고쳐줘").text();
-    for (String title : List.of("`orderNew/List.vue`", "`tab/List.vue`", "`Other.vue`")) if (!text.contains("\n" + title + "\n```")) throw new AssertionError("제목 " + title + "\n" + text);
+    for (String title : List.of("`orderNew/List.vue · 2줄`", "`tab/List.vue · 2줄`", "`Other.vue · 2줄`")) if (!text.contains("\n" + title + "\n```")) throw new AssertionError("제목 " + title + "\n" + text);
   }
 }
