@@ -43,7 +43,7 @@ public final class AiDig {
       {"type":"function","function":{"name":"read_file","description":"소스를 읽는다(「필요:」 와 같다). path 는 파일이름.확장자, 클래스이름.메서드이름, 매퍼파일이름.쿼리id 가운데 하나. from · to 는 수천 줄짜리 파일에서 줄 범위로 읽을 때만 준다. 여러 개를 한 번에 부른다.","parameters":{"type":"object","properties":{"path":{"type":"string"},"from":{"type":"integer"},"to":{"type":"integer"}},"required":["path"]}}},
       {"type":"function","function":{"name":"search","description":"프로젝트에서 글자를 찾는다(「검색:」 과 같다). text 는 소스에 적힌 그대로. 「글자1 | 글자2」 는 어느 하나라도 든 줄. scope 는 그 안에서만 찾을 파일 이름이나 폴더(「*Service.java」 처럼). 서로 이어진 검색은 한 번에 여러 개 부른다.","parameters":{"type":"object","properties":{"text":{"type":"string"},"scope":{"type":"string"}},"required":["text"]}}},
       {"type":"function","function":{"name":"ask_user","description":"소스로는 정할 수 없는 것을 사용자에게 묻는다(「질문:」 과 같다). 물을 기회는 한 번뿐이라 정해 줄 것이 여럿이면 한 번에 여러 개 부른다. 동작을 바꿔 달라는 요청이면 질문마다 추천과 까닭을 같이 적는다.","parameters":{"type":"object","properties":{"question":{"type":"string"}},"required":["question"]}}},
-      {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 는 원인, places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것.","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
+      {"type":"function","function":{"name":"finish","description":"원인을 읽은 줄로 설명할 수 있을 때만 부른다(「원인:」 과 「고칠 곳:」 을 쓰는 것과 같다). 더 읽어야 하면 부르지 않는다. cause 는 원인(설명 · 검토 질문이면 지금 소스가 그 일을 어떻게 하는지, 새 기능이면 지금 있는 것과 없는 것), places 는 고칠 파일 · 클래스.메서드 · 매퍼.쿼리id 와 거기서 바꿀 것(새 기능이면 본뜰 파일과 새로 만들 파일).","parameters":{"type":"object","properties":{"cause":{"type":"string"},"places":{"type":"array","items":{"type":"string"}}},"required":["cause","places"]}}}]
       """.strip(), AiDig::said);
 
   /** finish 도구가 남기는 줄의 앞머리. */
@@ -152,6 +152,7 @@ public final class AiDig {
       원인을 읽은 줄로 설명할 수 있을 때만 「필요:」 · 「검색:」 없이 아래처럼 쓴다. 코드는 쓰지 않는다.
       원인: 파일의 어느 줄이 왜 그 증상을 만드는지. 요청에 적힌 증상을 직접 만드는 한 곳을 먼저 확정한다. 읽다가 본 다른 문제는 원인에 섞지 않는다.
       고칠 곳: 파일의 메서드 · 쿼리 id 마다 무엇을 어떻게
+      증상을 적은 요청이 아니어도 같은 차례로 읽는다. 설명 · 검토를 바라는 질문이면 「원인:」 에 지금 소스가 그 일을 어떻게 하는지를 읽은 줄로 적고, 「고칠 곳:」 에는 답에 쓸 파일의 메서드 · 쿼리 id 를 적는다. 새 화면 · 새 기능이면 「원인:」 에 지금 그 일을 하는 코드가 어디까지 있고 무엇이 없는지를, 「고칠 곳:」 에는 본뜰 비슷한 기능의 파일과 새로 만들 파일을 층마다 적는다.
       """;
 
   public static final String NO_MORE_QUESTIONS = "사용자에게는 이미 한 번 물었다. 더 묻지 않는다. 읽은 것으로 「원인:」 과 「고칠 곳:」 을 쓰고, 끝내 정할 수 없는 것은 원인 끝에 「확인 필요: …」 로 한 줄 적는다.";
@@ -255,8 +256,8 @@ public final class AiDig {
 
   /** 원인을 확인한 뒤 새로 시작해 답을 쓰게 하는 글. places 는 고칠 곳의 지금 소스. */
   public static String write(String base, AiNote note, String places, boolean change) {
-    return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다. 요청에 적힌 증상의 원인과 고칠 곳만 쓴다. 읽다가 본 다른 문제는 맨 끝에 「그 밖에 본 것」 으로 한 줄씩만 적는다.\n" +
-           (change ? "「고칠 곳」 만 코드로 고친다. 먼저 「## 원인」 아래에 원인을 한 줄에 한 문장씩 「- 」 로 시작해 두세 줄로 쓰고, 「## 고칠 곳」 아래에 파일마다 「- 」 로 시작하는 한 줄씩 쓴 다음 코드를 쓴다. 코드 밖의 설명은 끝까지 모두 한 줄에 한 문장씩 「- 」 로 시작해 쓰고, 문장을 한 문단으로 잇지 않는다. 고칠 곳을 하나도 빠뜨리지 않는다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
+    return "[메모] 원인을 찾으며 적은 것이다.\n" + note.found() + "\n[고칠 곳의 지금 소스]\n" + places + "\n" + base + "\n\n[지금 할 일] 메모의 「찾은 원인」 으로 [질문] 에 답한다. 메모가 위의 소스와 다르면 소스를 따른다. 요청에 적힌 증상의 원인과 고칠 곳만 쓴다. 설명 · 검토를 바라는 질문이면 메모와 소스에 적힌 줄을 근거로 지금 동작을 답한다. 읽다가 본 다른 문제는 맨 끝에 「그 밖에 본 것」 으로 한 줄씩만 적는다.\n" +
+           (change ? "「고칠 곳」 만 코드로 고친다. 먼저 「## 원인」 아래에 원인을 한 줄에 한 문장씩 「- 」 로 시작해 두세 줄로 쓰고, 「## 고칠 곳」 아래에 파일마다 「- 」 로 시작하는 한 줄씩 쓴 다음 코드를 쓴다. 코드 밖의 설명은 끝까지 모두 한 줄에 한 문장씩 「- 」 로 시작해 쓰고, 문장을 한 문단으로 잇지 않는다. 고칠 곳을 하나도 빠뜨리지 않는다. 새 화면 · 새 기능이면 본뜰 파일의 모양을 따라 새로 만들 파일을 층마다 모두 쓴다. 증상과 상관없는 조인 방식 · 별칭 · 조건 · 줄 모양은 그대로 둔다. 고치는 파일의 그 자리가 위에 없으면 먼저 달라고 한다.\n" : "");
   }
 
   private static final Pattern PLACE = Pattern.compile("(?<![\\w$./-])[A-Za-z_$][\\w$/-]*(?:\\.[A-Za-z_$][\\w$]*)*");

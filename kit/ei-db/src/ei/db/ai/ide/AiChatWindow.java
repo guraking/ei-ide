@@ -1631,6 +1631,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!asks) {
         // 이어 가라고 해도 원인을 적지 못했으면 찾은 것만 보이고 끝낸다. 원인 없이 코드를 쓰게 하지 않는다.
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && caused != null) return caused;
+        // 설명 · 검토만 바라는 질문은 코드를 쓰지 않으니 읽은 것으로 답한다.
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && !k.change() && !k.planning() && !note.found().isBlank()) return r.with(note.found());
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.found()).cut();
         if (checked) return r;
         checked = true;
@@ -3039,8 +3041,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     // 나눠 묻는 중에는 되묻지 않고 후보 화면을 모두 보낸다.
     if (pick != null && !pick.screens().isEmpty() && batch != null) pick = new AiPick.Result(pick.screens(), List.of(), pick.open(), pick.photo(), pick.found());
     if (pick != null && !pick.screens().isEmpty()) return new Gathered(opened, "", false, pick.screens(), false, null, "");
-    // 계획을 세울 때도 AI 가 검색하고 읽으며 원인을 찾은 뒤에 계획을 쓴다.
-    boolean dig = pick != null && !pick.open() && !NEW_FEATURE.matcher(question).find() && (!explain || Plan.symptoms(question));
+    // 고쳐 달라는 요청 · 새 기능 · 설명과 검토 모두 AI 가 검색하고 읽은 뒤에 답한다.
+    boolean dig = pick != null && !pick.open();
     String photo = pick == null ? "" : pick.photo();
     AiPick.Result before = lastPick;
     boolean follows = now.files().isEmpty() && !before.files().isEmpty() && !AiPick.here(question);
