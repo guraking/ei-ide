@@ -168,14 +168,34 @@ public final class AiJudge {
   /** 「고칠 곳」 · 「원인」 으로 늘어놓기만 한 줄들. 이름만 적고 코드를 빠뜨린 자리를 고친 것으로 보지 않는다. */
   private static final Pattern LISTED = Pattern.compile("(?m)^[#*\\s]*고칠 곳[*:：\\s]*\\R(?:[ \\t]*\\R)*(?:[ \\t]*[-*•].*(?:\\R|\\z))+");
 
+  /** 목록 한 줄. */
+  private static final Pattern LIST = Pattern.compile("^[ \\t]*[-*•][ \\t]+(.*\\S)[ \\t]*$");
+
+  /** answer 에 path 의 파일 제목이 있는가. */
+  private static boolean headed(String answer, String path) {
+    String name = path.substring(path.lastIndexOf('/') + 1);
+    return answer.lines().anyMatch(l -> l.startsWith("### ") && word(l, name));
+  }
+
   private static final Pattern CAUSES = Pattern.compile("(?m)^[#*\\s]*원인[*:：\\s]*\\R(?:[ \\t]*\\R)*(?:[ \\t]*[-*•].*(?:\\R|\\z))+");
 
   /** 고쳐야 한다고 판정했는데 answer 가 고치지도, 까닭을 말하지도 않은 자리들. 한 줄에 하나씩. */
   List<String> missed(String answer) {
-    String told = LISTED.matcher(CAUSES.matcher(answer).replaceAll("")).replaceAll("");
+    String told = told(answer);
     List<String> out = new ArrayList<>();
     for (Item i : items.values()) if (same(i) && !named(told, i) && !coded(told, i)) out.add(i.what + (i.why.isEmpty() ? "" : " (" + i.why + ")"));
     return out;
+  }
+
+  private static String told(String answer) { return LISTED.matcher(CAUSES.matcher(answer).replaceAll("")).replaceAll(""); }
+
+  /** 처음 쓴 답(first)에서 item 을 고치지 않는 까닭을 적은 목록 줄. 없으면 빈 글. */
+  private String spared(String first, Item item) {
+    for (String l : told(first).split("\n")) {
+      Matcher m = LIST.matcher(l);
+      if (m.matches() && named(m.group(1), item)) return m.group(1);
+    }
+    return "";
   }
 
   /** 이어서 쓴 답(more)이 고친 자리를 answer 의 「고칠 곳」 목록에도 적는다. 목록이 없는 답은 그대로 둔다. */
@@ -189,11 +209,21 @@ public final class AiJudge {
     return answer.substring(0, m.start()) + list + "\n" + b + answer.substring(m.start() + list.length() + (m.group().length() > list.length() ? 1 : 0));
   }
 
-  /** 답 끝에 붙일, 끝내 확인하지 못한 것들과 고쳐야 하는데 answer 에 없는 자리들. 없으면 빈 글. */
-  String left(String answer, boolean change) {
+  /** 답 끝에 붙일, 끝내 확인하지 못한 것들과 고쳐야 하는데 answer 에 없는 자리들. first 는 원본과 비교해 다시 묻기 전의 답이다. 없으면 빈 글. */
+  String left(String answer, String first, boolean change) {
     StringBuilder b = new StringBuilder();
-    if (change) for (String one : missed(answer)) b.append("- 고쳐야 한다고 판정했지만 이 답에 고친 코드가 없음: ").append(one).append('\n');
+    String told = told(answer);
+    if (change) for (Item i : items.values()) {
+      if (!same(i) || named(told, i) || coded(told, i)) continue;
+      String spared = spared(first, i);
+      if (spared.isEmpty()) b.append("- 고쳐야 한다고 판정했지만 이 답에 고친 코드가 없음: ").append(i.what).append(i.why.isEmpty() ? "" : " (" + i.why + ")").append('\n');
+      else b.append("- 고쳐야 한다고 판정했다가 다시 보고 고치지 않은 곳: ").append(spared).append('\n');
+    }
     for (Item i : items.values()) {
+      if (i.kind == Kind.UNREAD && !i.done() && headed(answer, i.place)) {
+        AiCuts.note("확인 안 된 것", i.place + " 은(는) 답이 고친 파일이라 읽지 않은 파일에서 뺌");
+        continue;
+      }
       if (i.verdict.equals(UNKNOWN) || !i.done()) b.append("- ").append(i.kind.title).append(": ").append(i.what).append(i.why.isEmpty() ? "" : " (" + i.why + ")").append('\n');
     }
     if (b.isEmpty()) return "";

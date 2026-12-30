@@ -207,10 +207,19 @@ public final class AiEdits {
     Map<String, Integer> named = new HashMap<>();
     boolean[] out = new boolean[all.length];
     boolean code = false;
+    boolean block = false;
     for (int k = 0; k < all.length; k++) {
       String line = all[k];
       if (line.strip().startsWith("```")) {
         code = !code;
+        named.clear();
+        continue;
+      }
+      // 코드 울타리 없이 쓴 묶음도 코드다.
+      if (OPEN.matcher(line).lookingAt()) block = true;
+      if (block) {
+        if (!CLOSE.matcher(line).lookingAt()) continue;
+        block = false;
         named.clear();
         continue;
       }
@@ -229,7 +238,7 @@ public final class AiEdits {
       out[k] = left.isEmpty();
     }
     // 묶음 표시가 깨져 코드가 안 닫혔으면 어디까지 설명인지 모른다.
-    if (code) return answer;
+    if (code || block) return answer;
     StringBuilder b = new StringBuilder();
     for (int k = 0; k < all.length; k++) {
       if (out[k] || all[k].isBlank() && k > 0 && out[k - 1]) out[k] = true;

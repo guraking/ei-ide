@@ -373,6 +373,8 @@ public final class AiWorkCheck {
     check(one.split("새 파일:", -1).length == 2 && one.split("담당자 조립만 묶었다", -1).length == 2 && one.contains("뒤에서 새로") && one.indexOf("새 파일:") > one.indexOf("앞에서만") && one.contains("class B { }"), "되풀이한 설명: " + one);
     String code = "```java\nint aaaaaaaaaaaaaaaaaaaaaaaa = 1;\n```\n- 목록에서 되풀이한 긴 문장은 그대로 둔다 그렇다.\n- 목록에서 되풀이한 긴 문장은 그대로 둔다 그렇다.\n```java\nint aaaaaaaaaaaaaaaaaaaaaaaa = 1;\n```\n";
     eq(AiEdits.once(code), code, "코드 · 목록은 그대로");
+    String bare = "앞\n<<<<<<< SEARCH\n    AND o.SHIP_COMPANY_ID = #{shipCompanyId}\n=======\n    AND o.DEL_YN = 'N'\n    AND o.SHIP_COMPANY_ID = #{shipCompanyId}\n>>>>>>> REPLACE\n\n뒤\n";
+    eq(AiEdits.once(bare), bare, "울타리 없이 쓴 묶음의 되풀이한 줄도 그대로");
     check(AiItems.missing("1. 가\n2. 나\n3. 다\n4. 라", "1번 고쳤다\n2번 고쳤다\n3, 4번은 같은 곳이다").isEmpty(), "「3, 4번」");
     eq(AiWords.parse("부품: part, ITEM\n모름: x", List.of("부품")), Map.of("부품", List.of("part", "item")), "이름 답");
   }

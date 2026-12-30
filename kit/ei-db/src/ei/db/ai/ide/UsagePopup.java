@@ -2,7 +2,7 @@ package ei.db.ai.ide;
 
 import com.intellij.openapi.ui.popup.JBPopup;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
-import com.intellij.ui.ColoredListCellRenderer;
+import com.intellij.openapi.ui.popup.util.PopupUtil;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.ListUtil;
 import com.intellij.ui.SeparatorComponent;
@@ -10,12 +10,14 @@ import com.intellij.ui.SeparatorOrientation;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
+import com.intellij.ui.components.panels.VerticalLayout;
+import com.intellij.ui.popup.list.SelectablePanel;
 import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
+import com.intellij.util.ui.UIUtil;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiTokens;
-import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
 import java.awt.*;
@@ -35,7 +37,7 @@ final class UsagePopup {
 
   /** engine 은 모델 이름 아래의 한 줄(생각 단계 · 엔진 상태), soon 은 다음 질문부터 앞 대화를 줄여 보내는가. */
   static void show(JComponent at, String model, String engine, AiTokens tokens, boolean soon, List<Row> rows) {
-    JPanel top = new JPanel(new AiTranscript.Stack(GAP));
+    JPanel top = new JPanel(new VerticalLayout(JBUI.scale(GAP)));
     top.setOpaque(false);
     top.setBorder(JBUI.Borders.empty(10, 12, 8, 12));
     top.add(new JBLabel(model, AiIde.ICON, SwingConstants.LEADING));
@@ -64,12 +66,15 @@ final class UsagePopup {
     JBList<Row> menu = new JBList<>(rows);
     menu.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
     menu.setSelectedIndex(0);
-    menu.setCellRenderer(new ColoredListCellRenderer<>() {
-      @Override
-      protected void customizeCellRenderer(@NotNull JList<? extends Row> list, Row row, int index, boolean selected, boolean hasFocus) {
-        setBorder(JBUI.Borders.empty(4, 12));
-        append(row.text());
-      }
+    JBLabel text = new JBLabel();
+    SelectablePanel line = SelectablePanel.wrap(text);
+    PopupUtil.configListRendererFlexibleHeight(line);
+    menu.setCellRenderer((list, row, index, selected, focus) -> {
+      text.setText(row.text());
+      text.setForeground(UIUtil.getListForeground(selected, true));
+      line.setBackground(JBUI.CurrentTheme.Popup.BACKGROUND);
+      line.setSelectionColor(selected ? UIUtil.getListBackground(true, true) : null);
+      return line;
     });
     menu.setBorder(JBUI.Borders.empty(4, 0));
     menu.getAccessibleContext().setAccessibleName(EiDbBundle.message("ai.usage"));

@@ -1504,7 +1504,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 설명만 달라는 질문에도 고칠 묶음을 적는 AI 가 있다.
       Fixed fixed = change || explain && AiEdits.marked(first.text()) ? whole(talk, first, question, files.sent()) : new Fixed(first);
       // 끝내 확인하지 못한 것은 AI 가 적지 않아도 답 끝에 그대로 보인다.
-      Reply answer = dig && !fixed.reply().stopped() ? fixed.reply().with(fixed.reply().text().stripTrailing() + note.left(fixed.reply().text(), change)) : fixed.reply();
+      Reply answer = dig && !fixed.reply().stopped() ? fixed.reply().with(fixed.reply().text().stripTrailing() + note.left(fixed.reply().text(), first.text(), change)) : fixed.reply();
       if (dig && !answer.stopped()) dug(talk.read(), cause.text() + "\n" + first.text());
       Links links = links(answer.text(), files.sent(), talk.read(), main);
       StringBuilder said = new StringBuilder(question);
@@ -1730,7 +1730,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && caused != null) return settled(k, caused, note, base, checked);
         // 설명 · 검토만 바라는 질문은 코드를 쓰지 않으니 읽은 것으로 답한다.
         if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD) && !k.change() && !k.planning() && !note.told().isBlank()) return settled(k, r.with(note.told()), note, base, true);
-        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.told() + note.left("", false)).cut();
+        if (!noTools && wonder.isEmpty() && !r.text().contains(AiDig.CAUSE_HEAD)) return r.with(EiDbBundle.message("ai.dig.nocause") + "\n\n" + note.told() + note.left("", "", false)).cut();
         // 글로 받는 모델이 판정만 적고 끝냈으면 앞에서 적은 원인으로 답한다.
         if (checked) return settled(k, r.text().contains(AiDig.CAUSE_HEAD) || caused == null ? r : caused, note, base, checked);
         checked = true;
@@ -2317,7 +2317,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     // 계획 대신 고칠 묶음을 적은 답도 표시 글자 없이 보인다.
     if (steps.isEmpty() && !r.stopped()) r = r.with(AiEdits.unmarked(r.text()));
-    Reply answer = note == null || r.stopped() ? r : r.with(r.text().stripTrailing() + note.left(r.text(), true));
+    Reply answer = note == null || r.stopped() ? r : r.with(r.text().stripTrailing() + note.left(r.text(), r.text(), true));
     Links links = steps.isEmpty() ? links(r.text(), List.of(), k.read(), null) : Links.NONE;
     Plan made = plan;
     List<PlanRun.Step> all = steps;

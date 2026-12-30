@@ -151,7 +151,7 @@ public final class AiNote {
   public String listed(String answer, String more) { return judge.listed(answer, more); }
 
   /** 답 끝에 붙일, 끝내 확인하지 못한 것들. change: 코드 · 계획으로 답하는 요청이면 고칠 자리가 answer 에 빠졌는지도 본다. 없으면 빈 글. */
-  public String left(String answer, boolean change) { return judge.left(answer, change); }
+  public String left(String answer, String first, boolean change) { return judge.left(answer, first, change); }
 
   /** AI 가 고쳐 쓴 메모로 바꾼다. 쓰지 못했으면 적어 둔 것을 그대로 둔다. */
   public void rewrite(String text) {

@@ -178,9 +178,16 @@ public final class AiDigCheck {
     String more = n.forgotten("원인: x\n고칠 곳: ScheduleMapper.getScheduleList");
     check(more.startsWith("- CouncilMapper.getMeetingPart") && !more.contains("getScheduleList"), "고칠 곳에 빠진 자리\n" + more);
     eq(AiDig.places("고칠 곳:\n" + more).get(0), "CouncilMapper.getMeetingPart", "빠진 자리는 고칠 곳으로 읽힌다");
-    String left = n.left("ScheduleMapper 의 getScheduleList 를 고쳤다", true);
+    String left = n.left("ScheduleMapper 의 getScheduleList 를 고쳤다", "", true);
     check(left.contains("## 확인 안 된 것\n") && left.contains("getEvalSet") && left.contains("데이터를 봐야 안다") && left.contains("REV 가 바뀌는지") && left.contains("고친 코드가 없음") && left.contains("getMeetingPart") && !left.contains("getScheduleList"), "답 끝에 남는 것\n" + left);
-    check(!n.left("getMeetingPart getScheduleList", true).contains("고친 코드가 없음"), "고친 자리는 남지 않는다");
+    check(!n.left("getMeetingPart getScheduleList", "", true).contains("고친 코드가 없음"), "고친 자리는 남지 않는다");
+    // 처음 답이 고치지 않는 까닭을 적었는데 다시 쓴 답에서 그 줄이 빠졌으면 까닭을 보인다.
+    String spared = n.left("### ScheduleMapper.xml\ngetScheduleList", "## 고칠 곳\n- getMeetingPart\n\n- getMeetingPart: 한 줄만 온다.\n", true);
+    check(spared.contains("다시 보고 고치지 않은 곳: getMeetingPart: 한 줄만 온다.") && !spared.contains("고친 코드가 없음"), "고치지 않는 까닭\n" + spared);
+    AiNote u = new AiNote("q");
+    u.unread("a/ScheduleMapper.xml", "같은 서브쿼리가 있는지");
+    check(u.left("", "", true).contains("아직 읽지 않은 파일"), "읽지 않은 파일");
+    eq(u.left("### ScheduleMapper.xml\n```xml\n```", "", true), "", "답이 고친 파일은 읽지 않은 파일이 아니다");
     // 「고칠 곳」 에 이름만 늘어놓고 코드를 빠뜨린 자리는 고친 것이 아니다.
     eq(n.missed("## 고칠 곳\n\n- CouncilMapper.xml getMeetingPart\n- ScheduleMapper.xml getScheduleList\n\n`getScheduleList`: 한 줄만\n").size(), 1, "이름만 적은 자리");
     eq(n.missed("## 원인\n- getMeetingPart 와 getScheduleList 가 여러 줄을 읽는다\n\n## 고칠 곳\n- ScheduleMapper.xml\n\n`getScheduleList`: 한 줄만\n").size(), 1, "원인에만 적은 자리");
@@ -189,7 +196,7 @@ public final class AiDigCheck {
     check(list.matches("(?s)## 고칠 곳\n- ScheduleMapper.xml getScheduleList\n- CouncilMapper.xml.*getMeetingPart.*\n\n`getScheduleList`: 한 줄만\n"), "이어서 고친 자리도 고칠 곳에 적는다\n" + list);
     n.rewrite("## 확인한 사실\n- 새로 씀");
     check(n.text().contains("## 판정") && n.text().contains("상태를 보지 않는다"), "메모를 고쳐 써도 판정은 남는다");
-    eq(new AiNote("q").left("", true), "", "남은 것이 없으면 빈 글");
+    eq(new AiNote("q").left("", "", true), "", "남은 것이 없으면 빈 글");
   }
 
   /** ask 에서 name 이 적힌 줄의 번호. */
