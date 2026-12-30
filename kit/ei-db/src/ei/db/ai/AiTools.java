@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +56,8 @@ public final class AiTools {
   /** 결과 하나의 길이 한도(글자). */
   private final int most;
   private final Map<Path, SoftReference<String>> texts = new ConcurrentHashMap<>();
-  private final Set<Path> read = new LinkedHashSet<>();
+  /** 읽은 파일 → 그때 글의 해시. */
+  private final Map<Path, Integer> read = new LinkedHashMap<>();
   private String label = "";
 
   /**
@@ -110,7 +112,28 @@ public final class AiTools {
   public String label() { return label; }
 
   /** 읽은 파일들. */
-  public List<Path> read() { return List.copyOf(read); }
+  public List<Path> read() { return List.copyOf(read.keySet()); }
+
+  /** 읽은 파일 → 읽을 때 글의 해시. 다음 질문에서 {@link #changed} 로 견준다. */
+  public Map<Path, Integer> seen() { return new LinkedHashMap<>(read); }
+
+  /** 앞 질문에서 읽은 파일 가운데 그 뒤 글이 바뀐 것을 알리는 글. 없으면 빈 글. */
+  public String changed(Map<Path, Integer> before) {
+    List<String> out = new ArrayList<>();
+    for (Map.Entry<String, Path> e : files.entrySet()) {
+      Integer was = before.get(e.getValue());
+      if (was == null) continue;
+      try {
+        if (text(e.getKey()).hashCode() != was) out.add(e.getKey());
+      }
+      catch (IOException x) {
+        out.add(e.getKey() + " (지금은 읽을 수 없음)");
+      }
+    }
+    if (out.isEmpty()) return "";
+    AiCuts.note("바뀐 파일", "앞에서 읽은 뒤 바뀌었다고 AI 에게 알림: " + String.join(", ", out));
+    return "[앞에서 읽은 뒤 바뀐 파일] 앞에 있는 글은 옛 글이다. 쓰려면 다시 읽는다: " + String.join(", ", out) + "\n";
+  }
 
   private String table(String name) {
     String found = table.apply(name.strip());
@@ -287,7 +310,7 @@ public final class AiTools {
     }
     if (last < to) AiCuts.note("읽기 " + most + "자", f + " " + from + "~" + to + " 가운데 " + last + "줄까지만 보내고 이어 읽을 줄을 알림");
     if (cut > 0) AiCuts.note("읽기 한 줄 " + READ_WIDE + "자", f + " 긴 줄 " + cut + "개를 줄이고 AI 에게 줄인 길이를 알림");
-    read.add(files.get(f));
+    read.put(files.get(f), String.join("\n", all).hashCode());
     label = f + " (" + from + "~" + last + "줄)";
     return "── " + f + " (전체 " + all.length + "줄 가운데 " + from + "~" + last + ")\n" + b + (last < all.length ? "(뒤에 " + (all.length - last) + "줄이 더 있다. 이어 읽으려면 start=" + (last + 1) + ")\n" : "");
   }
@@ -438,11 +461,10 @@ public final class AiTools {
     return now;
   }
 
-  /** 같은 호출의 결과가 msgs 에 아직 남아 있는가. */
-  public static boolean given(List<AiChat.Message> msgs, AiChat.Call c) {
+  /** 같은 호출의 같은 결과 text 가 msgs 에 아직 남아 있는가. 그 사이 소스가 바뀌었으면 결과가 다르다. */
+  public static boolean given(List<AiChat.Message> msgs, AiChat.Call c, String text) {
     for (AiChat.Message m : msgs) {
-      if (m.of() == null || m.content().equals(GONE) || m.content().equals(SAME)) continue;
-      if (m.of().name().equals(c.name()) && c.args() != null && c.args().equals(m.of().args())) return true;
+      if (m.of() != null && m.of().name().equals(c.name()) && c.args() != null && c.args().equals(m.of().args()) && m.content().equals(text)) return true;
     }
     return false;
   }

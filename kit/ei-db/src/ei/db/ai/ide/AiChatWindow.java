@@ -274,7 +274,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 지금 이야기하는 정리. 없으면 null. 화면 스레드에서만 읽고 쓴다. */
   private AiMemo.Paper paper;
   /** 이 대화에서 AI 가 읽은 파일들. */
-  private Set<Path> readFiles = Set.of();
+  private Map<Path, Integer> readFiles = Map.of();
   /** 다음 질문 앞에 붙여 AI 에게 알릴 것(빌드해 본 결과). */
   private String aside = "";
   /** history 의 앞 memoTo 개를 요약한 글. */
@@ -303,7 +303,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
    * live · past · old: 앞에서 주고받은 글 · 화면에 보인 앞 대화 · 그보다 앞의 요약, aside: 먼저 알릴 것, paper: 이야기하는 정리(없으면 null).
    */
   private record Ask(String shown, String question, String given, Want want, boolean go, List<String> pics, List<AiChat.Message> live, List<AiChat.Message> past, String old, String aside,
-                     AiMemo.Paper paper, Set<Path> read, String effort, DbConfig db, boolean aboutDb, boolean source) {
+                     AiMemo.Paper paper, Map<Path, Integer> read, String effort, DbConfig db, boolean aboutDb, boolean source) {
     /** 코드를 받는 차례인가. */
     boolean code() { return go || want == Want.CODE; }
     /** 정리 파일에 남길 요청 글. */
@@ -476,7 +476,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     history.clear();
     live = new ArrayList<>();
     paper = null;
-    readFiles = Set.of();
+    readFiles = Map.of();
     aside = "";
     memo = "";
     memoTo = 0;
@@ -1171,7 +1171,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       msgs.add(AiChat.Message.system(system));
       msgs.addAll(a.live());
       int size = AiMemo.limit(context);
-      msgs.add(AiChat.Message.user(message(a, attached, attach, all, tools != null, size), a.pics()));
+      msgs.add(AiChat.Message.user(message(a, attached, attach, all, tools, size), a.pics()));
       if (!a.live().isEmpty() && AiTools.forget(msgs, 1, AiTools.tokens(msgs), size) > AiTools.brim(size)) {
         // 도구 결과를 비워도 넘치면 앞 대화를 줄여 새로 잇는다.
         AiCuts.note("앞 대화", "비워도 넘쳐서 앞 대화를 요약과 최근 글로 바꿈");
@@ -1249,12 +1249,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 엔진에 보내는 이번 질문의 글. 질문마다 달라지는 것만 담는다. */
-  private String message(Ask a, Attached x, boolean attach, Map<String, Path> all, boolean tools, int limit) throws IOException, InterruptedException {
+  private String message(Ask a, Attached x, boolean attach, Map<String, Path> all, AiTools tools, int limit) throws IOException, InterruptedException {
     StringBuilder b = new StringBuilder(a.aside());
+    if (tools != null) b.append(tools.changed(a.read()));
     VirtualFile current = attach ? x.current() : null;
     List<AiParts.Part> parts = new ArrayList<>(x.parts());
     Path open = current == null || !current.isInLocalFileSystem() ? null : current.toNioPath();
-    boolean known = tools && open != null && all.containsValue(open);
+    boolean known = tools != null && open != null && all.containsValue(open);
     if (known) {
       // 도구로 읽을 수 있는 파일은 글을 붙이지 않는다.
       parts.removeIf(p -> !AiParts.selection(p));
@@ -1267,7 +1268,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     PullChanges.Shared pulled = a.given() == null && PullLog.about(a.question()) ? pulled(a.question(), parts, current) : new PullChanges.Shared("", List.of());
     b.append(pulled.text());
     if (a.given() != null) b.append(a.given()).append('\n');
-    if (!tools && a.db() != null && a.aboutDb()) b.append(tables(a.db(), a.question(), a.given(), parts));
+    if (tools == null && a.db() != null && a.aboutDb()) b.append(tables(a.db(), a.question(), a.given(), parts));
     List<String> sent = new ArrayList<>(AiParts.labels(files.sent()));
     sent.addAll(x.sent());
     sent.addAll(pulled.sent());
@@ -1348,7 +1349,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       for (String one : notices) mine.error(one);
       if (made != null) paper = made;
       else if (a.paper() != null) paper = a.paper();
-      commit(a, answer, now, files);
+      commit(a, answer, now, k.seen());
       if (!answer.stopped() && a.want() == Want.AUTO && paper != null && !paper.done()) footer(mine, paper, made != null);
     });
   }
@@ -1424,7 +1425,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!notices.isEmpty()) mine.said(String.join("\n", notices));
       kept(fixed);
       if (a.go()) paper = answer.stopped() ? made : made.finished();
-      commit(a, answer, now, files);
+      commit(a, answer, now, k.seen());
       if (!fix.isEmpty()) turn = transcript.again();
       else if (fixed.edited()) buildable(mine, request);
     });
@@ -1444,7 +1445,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (!redone.left().isEmpty()) turn.error(redone.left());
       kept(redone);
       live = then;
-      readFiles = all;
+      readFiles = k.seen();
       if (!second.text().isBlank()) history.set(history.size() - 1, AiChat.Message.assistant(answer.noted() + "\n\n" + second.noted()));
       if (fixed.edited() || redone.edited()) buildable(turn, request);
     });
@@ -1472,12 +1473,12 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 질문과 답을 대화에 남긴다. */
-  private void commit(Ask a, Reply answer, List<AiChat.Message> now, Set<Path> files) {
+  private void commit(Ask a, Reply answer, List<AiChat.Message> now, Map<Path, Integer> seen) {
     history.add(AiChat.Message.user(a.shown()));
     // 글이 나오기 전에 멈췄어도 빈 답을 남기지 않는다.
     history.add(AiChat.Message.assistant(answer.noted().isBlank() ? now.get(now.size() - 1).content() : answer.noted()));
     live = now;
-    readFiles = files;
+    readFiles = seen;
     aside = "";
   }
 
@@ -1565,13 +1566,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 질문 하나로 엔진과 주고받는 것. before: 화면에 보인 앞 대화, read: 이 대화에서 앞서 읽은 파일들. */
-  private record Talk(AiMemo line, DbConfig db, VirtualFile current, List<AiChat.Message> before, Set<Path> read) {
+  private record Talk(AiMemo line, DbConfig db, VirtualFile current, List<AiChat.Message> before, Map<Path, Integer> read) {
     Talk { before = new ArrayList<>(before); }
     /** 이 대화에서 읽은 파일 모두. */
     Set<Path> files() {
-      Set<Path> out = new LinkedHashSet<>(read);
+      Set<Path> out = new LinkedHashSet<>(read.keySet());
       out.addAll(line.files());
       return Collections.unmodifiableSet(out);
+    }
+    /** 읽은 파일 → 마지막으로 읽을 때 글의 해시. */
+    Map<Path, Integer> seen() {
+      Map<Path, Integer> out = new LinkedHashMap<>(read);
+      out.putAll(line.seen());
+      return out;
     }
   }
 

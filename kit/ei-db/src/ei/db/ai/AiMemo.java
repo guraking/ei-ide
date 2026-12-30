@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -109,6 +110,9 @@ public final class AiMemo {
   /** 도구로 읽은 파일들. */
   public List<Path> files() { return tools == null ? List.of() : tools.read(); }
 
+  /** 도구로 읽은 파일 → 읽을 때 글의 해시. */
+  public Map<Path, Integer> seen() { return tools == null ? Map.of() : tools.seen(); }
+
   /** 더 보낼 수 있는 글의 길이(글자). */
   public int left() { return (int)Math.max(0, (AiTools.brim(limit) - used) * AiTools.PER_TOKEN); }
 
@@ -195,10 +199,9 @@ public final class AiMemo {
       for (AiChat.Call c : a.calls()) {
         String text;
         if (stop.get()) text = STOPPED;
-        else if (AiTools.given(msgs, c)) text = AiTools.SAME;
+        else if (AiTools.given(msgs, c, text = tools.run(c))) text = AiTools.SAME;
         else {
           fresh = true;
-          text = tools.run(c);
           if (!tools.label().isEmpty()) labels.add(tools.label());
           if (used + text.length() / AiTools.PER_TOKEN > AiTools.brim(limit)) used = AiTools.forget(msgs, done, used + text.length() / AiTools.PER_TOKEN, limit) - text.length() / AiTools.PER_TOKEN;
           if (used + text.length() / AiTools.PER_TOKEN > AiTools.brim(limit)) {

@@ -49,6 +49,13 @@ public final class AiToolsCheck {
     has(t.run(call("read", "{\"path\":\"없다.java\"}")), "glob 으로");
     eq(t.read(), List.of(FILES.get("api/src/main/OrderService.java"), FILES.get("web/many.js")));
 
+    // 앞에서 읽은 뒤 바뀐 파일은 다음 질문에서 알린다.
+    AiTools next = new AiTools(FILES, Map.of(), null, 0, () -> false);
+    eq(next.changed(t.seen()), "");
+    next = new AiTools(FILES, Map.of(FILES.get("web/many.js"), "고친 글"), null, 0, () -> false);
+    has(next.changed(t.seen()), "바뀐 파일", "web/many.js");
+    eq(next.changed(t.seen()).contains("OrderService"), false);
+
     has(t.run(call("table", "{\"name\":\"TB_ORDER\"}")), "ORDER_ID");
     has(t.run(call("table", "{\"name\":\"TB_X\"}")), "찾지 못했다");
     has(t.run(call("delete", "{\"path\":\"a\"}")), "없는 도구");
@@ -92,8 +99,9 @@ public final class AiToolsCheck {
     eq(msgs.get(6).content().length(), 100_000);
     eq(msgs.get(3).content(), "앞 답");
     eq(msgs.get(5).thought(), "새 생각");
-    eq(AiTools.given(msgs, one), false);
-    eq(AiTools.given(msgs, two), true);
+    eq(AiTools.given(msgs, one, "가"), false);
+    eq(AiTools.given(msgs, two, msgs.get(6).content()), true);
+    eq(AiTools.given(msgs, two, "그 사이 바뀐 글"), false);
     eq(AiCuts.drain().stream().anyMatch(l -> l.contains("자리 비우기")), true);
   }
 
