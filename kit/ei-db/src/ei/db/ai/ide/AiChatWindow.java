@@ -1165,6 +1165,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 저마다 다른 잘못을 여러 건 적었으면 한 건씩 묻기 시작한다. 한 번에 물을 질문이면 false. */
   private boolean batched(String question, boolean planning) {
+    // 질문에 번호로 답한 글을 여러 건의 요청으로 나누지 않는다.
+    if (answering(history)) return false;
     Batch old = batched != null && batched.end <= history.size() ? batched : null;
     if (old != null && Plan.goes(question) && old.end == history.size()) {
       boolean reviewed = true;
@@ -1550,8 +1552,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean checked = false;
     boolean told = false;
     // 바로 앞 답이 Moa 의 질문이었으면 지금 글이 그 대답이다. 다시 묻지 않는다.
-    boolean answered = false;
-    for (AiChat.Message m : k.before()) if (m.role().equals("assistant")) answered = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
+    boolean answered = answering(k.before());
     int idle = 0;
     int pushed = 0;
     // 마지막으로 원인을 적은 답. 되짚은 뒤 원인을 다시 적지 않고 끝내면 이것으로 답한다.
@@ -1929,8 +1930,16 @@ public final class AiChatWindow extends JPanel implements Disposable {
     return question;
   }
 
+  /** 바로 앞 답이 Moa 의 질문이었는가. 그러면 지금 글은 번호를 매긴 요청이 아니라 그 질문의 대답이다. */
+  private static boolean answering(List<AiChat.Message> past) {
+    boolean asked = false;
+    for (AiChat.Message m : past) if (m.role().equals("assistant")) asked = m.content().contains(EiDbBundle.message("ai.dig.ask", "").strip());
+    return asked;
+  }
+
   /** 번호를 매긴 요청에서 답이 빠뜨린 항목만 한 번 더 물어 답 뒤에 잇는다. */
   private Reply items(Talk k, Reply first, String question, boolean told) throws IOException, InterruptedException {
+    if (answering(k.before())) return first;
     // 코드 없이 되물은 답은 빠뜨린 것이 아니다. told 면 코드 없이 설명하는 답이다.
     List<AiItems.Missing> missing = !told && !AiEdits.marked(first.text()) && !first.text().contains("```") ? List.of() : AiItems.missing(question, first.text());
     if (missing.isEmpty()) return first;
