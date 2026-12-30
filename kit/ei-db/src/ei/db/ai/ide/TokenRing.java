@@ -29,6 +29,10 @@ final class TokenRing {
 
   AiChip chip() { return chip; }
 
+  AiTokens now() { return tokens; }
+
+  boolean soon() { return soon; }
+
   void show(AiTokens now) {
     tokens = now;
     soon = false;

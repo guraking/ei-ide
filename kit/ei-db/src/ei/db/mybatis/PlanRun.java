@@ -1109,6 +1109,11 @@ public final class PlanRun {
   /** 문법도 컴파일도 맞지만 값이 안 나오게 되는 것들. before 가 비었으면 새 파일이다. */
   private static List<String> doubts(List<String> is, String before, List<String> lost) {
     List<String> out = new ArrayList<>(is);
+    lost = new ArrayList<>(lost);
+    List<String> nulls = new ArrayList<>(lost);
+    nulls.removeIf(l -> !AnswerNulls.missing(l));
+    lost.removeAll(nulls);
+    if (!nulls.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.nulls", String.join(" / ", nulls)));
     if (before.isEmpty()) out.addAll(lost);
     else if (!lost.isEmpty()) out.add(EiDbBundle.message("ai.act.doubt.lost", String.join(" / ", lost)));
     return out;
@@ -1123,6 +1128,7 @@ public final class PlanRun {
     if (FRONT.matcher(w.path).matches()) lost.addAll(AiNames.bound(after, before));
     // 지우라고 한 것은 빠진 것이 아니다.
     if (Plan.removes(told)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    if (MapperDoc.isMapperText(before)) lost.addAll(AnswerNulls.wrong(AnswerNulls.fresh(name(w.path), before, after), AiSourceService.get(project).source()));
     return lost;
   }
 

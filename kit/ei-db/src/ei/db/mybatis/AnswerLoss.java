@@ -562,7 +562,7 @@ public final class AnswerLoss {
   private static final Pattern PAGE = Pattern.compile("\\.(?:vue|html?|jspf?|tag|[jt]sx|css|scss)$");
 
   /** 지우라고 한 일이어도 고쳐야 하는 것인가: 문법 에러 · 줄여 쓴 곳 · 끊긴 것. */
-  public static boolean broken(String line) { return torn(line) || FrontCheck.broken(line); }
+  public static boolean broken(String line) { return torn(line) || AnswerNulls.missing(line) || FrontCheck.broken(line); }
 
   private static boolean torn(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다") || line.endsWith(UNPAIRED); }
 

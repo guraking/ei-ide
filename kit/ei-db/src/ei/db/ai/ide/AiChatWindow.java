@@ -40,6 +40,7 @@ import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.DumbAwareAction;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.IndexNotReadyException;
+import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.ui.Messages;
@@ -127,6 +128,7 @@ import ei.db.mybatis.AnswerLinks;
 import ei.db.mybatis.AnswerLoss;
 import ei.db.mybatis.AnswerMerge;
 import ei.db.mybatis.AnswerNew;
+import ei.db.mybatis.AnswerNulls;
 import ei.db.mybatis.AnswerWhole;
 import ei.db.mybatis.ChatFlow;
 import ei.db.mybatis.ChatTables;
@@ -278,8 +280,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private final AiChip withFile = AiChip.attachment(EiDbBundle.message("ai.with.file.tip"), true);
   private final AiChip withSource = AiChip.toggle(EiDbBundle.message("ai.with.source"), EiDbBundle.message("ai.with.source.tip"),
                                                   PropertiesComponent.getInstance().getBoolean(SOURCE_KEY, true));
-  /** 모델이 한 번에 읽는 글에서 지금까지 쓴 양. 누르면 보낸 소스를 큰 것부터 보인다. */
-  private final TokenRing tokens = new TokenRing(this::showSent);
+  /** 모델이 한 번에 읽는 글에서 지금까지 쓴 양. 누르면 모델 · 토큰 · 설정 창이 뜬다. */
+  private final TokenRing tokens = new TokenRing(this::showUsage);
   /** 마지막 질문에 보낸 파일들. */
   private List<AiParts.Part> sentParts = List.of();
   private final AiChip modelButton = AiChip.button("", AllIcons.General.ChevronDown, EiDbBundle.message("ai.model"), this::pickModel);
@@ -657,6 +659,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
     catch (IOException e) {
       return null;
     }
+  }
+
+  /** 모델 · 쓴 토큰을 보이는 작은 창. 모델 바꾸기 · 보낸 소스 · 설정으로 이어진다. */
+  private void showUsage() {
+    List<UsagePopup.Row> rows = new ArrayList<>();
+    if (modelButton.isEnabled()) rows.add(new UsagePopup.Row(EiDbBundle.message(home() == null ? "ai.usage.folder" : "ai.usage.model"), this::pickModel));
+    if (sentParts.stream().anyMatch(p -> p.path() != null)) rows.add(new UsagePopup.Row(EiDbBundle.message("ai.usage.sent"), this::showSent));
+    rows.add(new UsagePopup.Row(EiDbBundle.message("ai.usage.settings"), () -> {
+      ShowSettingsUtil.getInstance().showSettingsDialog(project, AiSettings.Page.class);
+      if (!busy && !switching) loadModels();
+    }));
+    String engine = effortButton.getText() + " · " + EiDbBundle.message(switching ? "ai.usage.starting" : runningModel == null ? "ai.usage.off" : "ai.usage.on");
+    UsagePopup.show(tokens.chip(), modelButton.getText(), engine, tokens.now(), tokens.soon(), rows);
   }
 
   /** 마지막 질문에 보낸 소스를 큰 것부터 보이고, 고르면 연다. */
@@ -2699,7 +2714,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (first.stopped()) return new Fixed(first);
     int size = k.msgs().size();
     try {
-      return fitted(k, first, question, sent);
+      Fixed out = fitted(k, first, question, sent);
+      // 사용자가 보는 답과 남은 알림. 받은 답과 다르다.
+      traced("원본에 끼워 보인 답", "", out.reply().text() + (out.left().isEmpty() ? "" : "\n[알림]\n" + out.left()));
+      return out;
     }
     catch (ProcessCanceledException e) {
       throw e;
@@ -2845,6 +2863,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     wrong.removeIf(l -> !FrontLinks.broken(l));
     List<String> lost = new ArrayList<>(r.lost());
     lost.removeAll(wrong);
+    List<String> nulls = new ArrayList<>(lost);
+    nulls.removeIf(l -> !AnswerNulls.missing(l));
+    lost.removeAll(nulls);
+    if (!nulls.isEmpty()) left.add(EiDbBundle.message("ai.lost.nulls", String.join("\n", nulls)));
     if (!lost.isEmpty()) left.add(EiDbBundle.message("ai.lost.left", String.join("\n", lost)));
     if (!wrong.isEmpty()) left.add(EiDbBundle.message("ai.links.left", String.join("\n", wrong)));
     // 다른 모듈에 같은 이름의 파일이 한두 개 있고 답이 고치지 않았으면 알린다. 더 많으면 흔한 이름이다.
@@ -2989,6 +3011,9 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     // 지우라고 한 것은 빠진 것이 아니다.
     if (Plan.removes(question)) lost.removeIf(l -> !AnswerLoss.broken(l));
+    List<AnswerNulls.Term> terms = AnswerNulls.fresh(r, from.sources());
+    for (AnswerApply.Made m : news.values()) if (MapperDoc.isMapperText(m.code())) terms.addAll(AnswerNulls.fresh(m.path().substring(m.path().lastIndexOf('/') + 1), "", m.code()));
+    if (!terms.isEmpty() && indexed()) lost.addAll(AnswerNulls.wrong(terms, AiSourceService.get(project).source()));
     return new AnswerWhole.Result(r.text(), r.pieces(), r.after(), lost, r.failed());
   }
 
