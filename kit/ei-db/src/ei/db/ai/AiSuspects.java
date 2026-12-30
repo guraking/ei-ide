@@ -89,6 +89,7 @@ public final class AiSuspects {
           int to = m.from() + s.to();
           int line = text.lastIndexOf('\n', from) + 1;
           String shown = text.substring(line, to).strip().replaceAll("[ \\t]*\\R\\s*", "\n");
+          if (shown.length() > TEXT) AiCuts.note("같은 에러 자리의 글 " + TEXT + "자", p.getFileName() + "#" + m.name() + " 의 뒤 " + (shown.length() - TEXT) + "자를 적지 않음");
           all.put(new Suspect(source.relative(p), m.name(), AiLinks.line(text, from), AiLinks.line(text, to), shown.length() > TEXT ? shown.substring(0, TEXT) + " …" : shown), tables);
         }
       }

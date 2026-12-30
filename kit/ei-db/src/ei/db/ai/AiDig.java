@@ -368,6 +368,11 @@ public final class AiDig {
            (kept.isBlank() ? "" : "\n[메모에 적힌 곳의 지금 소스] 이 소스는 다시 달라고 하지 않는다.\n" + kept) + FIND;
   }
 
+  /** 판정한 자리 가운데 답이 빠뜨린 것(places)을 마저 쓰게 하는 글. */
+  public static String missed(List<String> places) {
+    return "[Moa 확인] 아래 자리는 앞에서 고쳐야 한다고 판정했는데 방금 쓴 답에 고친 코드가 없다. 이 자리들의 묶음만 같은 꼴로 마저 쓴다. 앞에서 쓴 묶음은 다시 쓰지 않는다. 다시 보니 고칠 필요가 없는 자리면 묶음 대신 「- 쿼리 이름: 고치지 않는 까닭」 한 줄을 쓴다.\n- " + String.join("\n- ", places) + "\n";
+  }
+
   /** 한 차례에 하나만 달라고 했을 때 붙이는 글. */
   public static final String TOGETHER = "\n[알림] 이어서 볼 것이 여럿이면 다음에는 「필요:」 · 「검색:」 을 한 번에 여러 줄로 적는다(한 차례에 " + ASK_SHARE + "개까지).";
 

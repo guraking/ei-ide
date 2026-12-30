@@ -46,6 +46,9 @@ public final class AiNote {
   private final Map<String, Read> read = new LinkedHashMap<>();
   private final Set<String> searched = new LinkedHashSet<>();
   private final Set<String> facts = new LinkedHashSet<>();
+  /** 메모에 「상관없는 것」 · 「다음에 볼 곳」 제목을 달고 적은 줄들. */
+  private final Set<String> aparts = new LinkedHashSet<>();
+  private final Set<String> nexts = new LinkedHashSet<>();
   /** AI 가 고쳐 쓴 글. */
   private String body = "";
   private String cause = "";
@@ -64,14 +67,25 @@ public final class AiNote {
   /** AI 의 답에서 메모와 원인을 옮겨 적는다. 「메모:」 가 없는 말(하려는 일)은 사실이 아니므로 적지 않는다. */
   public void said(String reply) {
     String text = THINK.matcher(reply).replaceAll("");
-    for (Matcher m = NOTE.matcher(text); m.find(); ) facts.add(m.group(1).replace("**", "").strip().replaceFirst("^[-•]\\s+", ""));
+    Set<String> to = facts;
+    for (Matcher m = NOTE.matcher(text); m.find(); ) {
+      String line = m.group(1).replace("**", "").strip().replaceFirst("^[-•]\\s+", "");
+      if (line.startsWith("#")) {
+        to = line.contains(APART_HEAD) ? aparts : line.contains(NEXT_HEAD) ? nexts : facts;
+        line = to != facts || line.contains(FACT_HEAD) ? "" : line.replaceFirst("^#+\\s*", "");
+      }
+      if (!line.isEmpty()) to.add(line);
+    }
     Matcher c = CAUSE.matcher(text);
     if (c.find()) cause = c.group().strip();
     judge.said(text);
   }
 
-  private static final Pattern NEXT = section("다음에 볼 곳");
-  private static final Pattern APART = section("상관없는 것");
+  private static final String FACT_HEAD = "확인한 사실";
+  private static final String NEXT_HEAD = "다음에 볼 곳";
+  private static final String APART_HEAD = "상관없는 것";
+  private static final Pattern NEXT = section(NEXT_HEAD);
+  private static final Pattern APART = section(APART_HEAD);
   private static final Pattern DOUBT = Pattern.compile("(?m)^(?!\\s*#)[\\s>*-]*(.*?확인\\s*(?:안\\s*됨|필요)[*」\\s]*[:：]?(.*))$");
   /** 「확인 안 됨」 으로 적은 것 하나의 길이(글자): 이보다 짧으면 제목이고, 길면 자른다. */
   private static final int DOUBT_LEAST = 4;
@@ -113,9 +127,10 @@ public final class AiNote {
       String file = s.path().substring(s.path().lastIndexOf('/') + 1);
       judge.add(AiJudge.Kind.SAME, s.path() + ":" + s.from(), file.replaceFirst("\\.\\w+$", "") + "." + s.id(), file + " [" + s.id() + "] " + s.from() + "~" + s.to() + "줄", s.text());
     }
-    for (Matcher m = DOUBT.matcher(body + "\n" + String.join("\n", facts) + "\n" + cause); m.find(); ) {
+    for (Matcher m = DOUBT.matcher(body + "\n" + String.join("\n", facts) + "\n" + String.join("\n", nexts) + "\n" + cause); m.find(); ) {
       if (m.group(2).strip().length() < DOUBT_LEAST) continue;
       String line = m.group(1).replace("**", "").strip();
+      if (line.length() > DOUBT_MOST) AiCuts.note("판정할 글 " + DOUBT_MOST + "자", "뒤를 자름: " + line);
       judge.add(AiJudge.Kind.UNSURE, line, "", line.length() > DOUBT_MOST ? line.substring(0, DOUBT_MOST) + "…" : line, "");
     }
   }
@@ -128,6 +143,12 @@ public final class AiNote {
 
   /** 고쳐야 한다고 판정했는데 said 의 「고칠 곳」 에 없는 자리들. 없으면 빈 글. */
   public String forgotten(String said) { return judge.forgotten(said); }
+
+  /** 고쳐야 한다고 판정했는데 answer 가 고치지도, 까닭을 말하지도 않은 자리들. */
+  public List<String> missed(String answer) { return judge.missed(answer); }
+
+  /** 이어서 쓴 답(more)이 고친 자리까지 「고칠 곳」 목록에 적은 answer. */
+  public String listed(String answer, String more) { return judge.listed(answer, more); }
 
   /** 답 끝에 붙일, 끝내 확인하지 못한 것들. change: 코드 · 계획으로 답하는 요청이면 고칠 자리가 answer 에 빠졌는지도 본다. 없으면 빈 글. */
   public String left(String answer, boolean change) { return judge.left(answer, change); }
@@ -147,6 +168,8 @@ public final class AiNote {
     }
     body = made;
     facts.clear();
+    aparts.clear();
+    nexts.clear();
   }
 
   /** 이 파일을 지금 한 줄이라도 읽어 두었는가. */
@@ -260,6 +283,8 @@ public final class AiNote {
       b.append(body.isEmpty() ? "\n## 확인한 사실\n" : "\n## 새로 확인한 사실\n");
       for (String f : facts) b.append("- ").append(f).append('\n');
     }
+    if (!aparts.isEmpty()) b.append("\n## ").append(APART_HEAD).append("\n- ").append(String.join("\n- ", aparts)).append('\n');
+    if (!nexts.isEmpty()) b.append("\n## ").append(NEXT_HEAD).append("\n- ").append(String.join("\n- ", nexts)).append('\n');
     if (!cause.isEmpty()) b.append("\n## 찾은 원인\n").append(cause).append('\n');
     return b.toString();
   }

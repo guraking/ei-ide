@@ -142,23 +142,59 @@ public final class AiJudge {
     int at = cause.lastIndexOf("고칠 곳");
     String places = at < 0 ? "" : cause.substring(at);
     StringBuilder b = new StringBuilder();
-    for (Item i : items.values()) if (same(i) && !named(places, i.place)) b.append("- ").append(i.place).append(" (").append(i.what).append("): ").append(i.why.isEmpty() ? "같은 에러가 날 수 있다" : i.why).append('\n');
+    for (Item i : items.values()) if (same(i) && !named(places, i)) b.append("- ").append(i.place).append(" (").append(i.what).append("): ").append(i.why.isEmpty() ? "같은 에러가 날 수 있다" : i.why).append('\n');
     return b.toString();
   }
 
   private static boolean same(Item i) { return i.kind == Kind.SAME && i.verdict.equals(YES); }
 
-  /** text 에 place(파일.쿼리id)의 쿼리 이름이 있는가. */
-  private static boolean named(String text, String place) {
-    return Pattern.compile("(?<![\\w$])" + Pattern.quote(place.substring(place.lastIndexOf('.') + 1)) + "(?![\\w$])").matcher(text).find();
+  /** text 에 이 자리의 쿼리 이름이 있는가. 다른 파일에도 같은 이름이 있으면 파일 이름까지 있어야 한다. */
+  private boolean named(String text, Item item) {
+    int dot = item.place.lastIndexOf('.');
+    String id = item.place.substring(dot + 1);
+    boolean twin = false;
+    for (Item i : items.values()) twin |= i.kind == Kind.SAME && !i.place.equals(item.place) && i.place.endsWith("." + id);
+    return word(text, id) && (!twin || word(text, item.place.substring(0, dot)));
+  }
+
+  /** 쿼리 이름 없이 묶음만 적었어도, 이 자리의 첫 줄이 text 에 있으면 고친 것으로 본다. */
+  private static boolean coded(String text, Item item) {
+    String line = item.text.strip().lines().findFirst().orElse("").strip();
+    return !line.isEmpty() && text.replaceAll("[ \\t]+", " ").contains(line.replaceAll("[ \\t]+", " "));
+  }
+
+  private static boolean word(String text, String name) { return Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text).find(); }
+
+  /** 「고칠 곳」 · 「원인」 으로 늘어놓기만 한 줄들. 이름만 적고 코드를 빠뜨린 자리를 고친 것으로 보지 않는다. */
+  private static final Pattern LISTED = Pattern.compile("(?m)^[#*\\s]*고칠 곳[*:：\\s]*\\R(?:[ \\t]*\\R)*(?:[ \\t]*[-*•].*(?:\\R|\\z))+");
+
+  private static final Pattern CAUSES = Pattern.compile("(?m)^[#*\\s]*원인[*:：\\s]*\\R(?:[ \\t]*\\R)*(?:[ \\t]*[-*•].*(?:\\R|\\z))+");
+
+  /** 고쳐야 한다고 판정했는데 answer 가 고치지도, 까닭을 말하지도 않은 자리들. 한 줄에 하나씩. */
+  List<String> missed(String answer) {
+    String told = LISTED.matcher(CAUSES.matcher(answer).replaceAll("")).replaceAll("");
+    List<String> out = new ArrayList<>();
+    for (Item i : items.values()) if (same(i) && !named(told, i) && !coded(told, i)) out.add(i.what + (i.why.isEmpty() ? "" : " (" + i.why + ")"));
+    return out;
+  }
+
+  /** 이어서 쓴 답(more)이 고친 자리를 answer 의 「고칠 곳」 목록에도 적는다. 목록이 없는 답은 그대로 둔다. */
+  String listed(String answer, String more) {
+    Matcher m = LISTED.matcher(answer);
+    if (!m.find()) return answer;
+    StringBuilder b = new StringBuilder();
+    for (Item i : items.values()) if (same(i) && coded(more, i) && !named(m.group(), i)) b.append("- ").append(i.what).append('\n');
+    if (b.isEmpty()) return answer;
+    String list = m.group().stripTrailing();
+    return answer.substring(0, m.start()) + list + "\n" + b + answer.substring(m.start() + list.length() + (m.group().length() > list.length() ? 1 : 0));
   }
 
   /** 답 끝에 붙일, 끝내 확인하지 못한 것들과 고쳐야 하는데 answer 에 없는 자리들. 없으면 빈 글. */
   String left(String answer, boolean change) {
     StringBuilder b = new StringBuilder();
+    if (change) for (String one : missed(answer)) b.append("- 고쳐야 한다고 판정했지만 이 답에 고친 코드가 없음: ").append(one).append('\n');
     for (Item i : items.values()) {
-      if (change && same(i) && !named(answer, i.place)) b.append("- 고쳐야 한다고 판정했지만 이 답에 없음: ").append(i.what).append(i.why.isEmpty() ? "" : " (" + i.why + ")").append('\n');
-      else if (i.verdict.equals(UNKNOWN) || !i.done()) b.append("- ").append(i.kind.title).append(": ").append(i.what).append(i.why.isEmpty() ? "" : " (" + i.why + ")").append('\n');
+      if (i.verdict.equals(UNKNOWN) || !i.done()) b.append("- ").append(i.kind.title).append(": ").append(i.what).append(i.why.isEmpty() ? "" : " (" + i.why + ")").append('\n');
     }
     if (b.isEmpty()) return "";
     AiCuts.note("확인 안 된 것", b.toString().replace("\n", " / "));

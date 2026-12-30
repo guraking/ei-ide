@@ -254,7 +254,12 @@ public final class ChatFlow {
     FrontFlow flow = source.flow();
     Set<String> found = new LinkedHashSet<>();
     Set<String> scripts = new LinkedHashSet<>();
-    for (CodeFlow.Api api : AiCuts.first(apis, MAX_STARTS, "화면을 찾는 API")) {
+    if (apis.size() > MAX_STARTS) {
+      List<String> past = new ArrayList<>();
+      for (CodeFlow.Api api : apis.subList(MAX_STARTS, apis.size())) past.add(api.where());
+      AiCuts.left("화면을 찾는 API " + MAX_STARTS + "개", past);
+    }
+    for (CodeFlow.Api api : apis.subList(0, Math.min(apis.size(), MAX_STARTS))) {
       for (FrontSource.Use u : source.calls(api)) {
         String p = u.front().file().getPath();
         if (!SCRIPTS.contains(String.valueOf(u.front().file().getExtension()).toLowerCase(Locale.ROOT))) found.add(p);

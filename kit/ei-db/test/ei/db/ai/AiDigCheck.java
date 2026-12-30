@@ -147,6 +147,13 @@ public final class AiDigCheck {
     check(n.waiting() == 2 && n.known("EvalMapper.xml:1~500") && n.known("EvalMapper.xml"), "이미 읽은 줄은 더하지 않는다\n" + n.text());
     n.cleared(List.of("web/x.vue", "p/api/EvalMapper.xml"));
     check(!n.known("EvalMapper.xml:1~5"), "대화에서 뺀 파일은 읽었다고 하지 않는다");
+    // note 도구에 제목까지 적어도 그 절로 읽고, 고쳐 쓴 메모에서 빠져도 남는다.
+    AiNote t = new AiNote("q");
+    t.said(AiDig.said(List.of(new AiChat.Call("note", Map.of("text", "## 확인한 사실\n- A.java 는 하나만 본다\n\n## 다음에 볼 곳\n- CouncilMapper.xml getMeetingPart 도 같은지")))));
+    check(t.found().contains("## 확인한 사실\n- A.java") && t.found().contains("\n## 다음에 볼 곳\n- CouncilMapper.xml") && !t.found().contains("- ##"), "메모의 제목\n" + t.found());
+    t.follow(s, List.of(), t.found());
+    t.rewrite("## 확인한 사실\n- A.java 는 하나만 본다");
+    eq(t.waiting(), 1, "note 도구로 적은 곳도 읽어야 지워진다");
   }
 
   private static void judge(AiSource s) {
@@ -171,8 +178,14 @@ public final class AiDigCheck {
     check(more.startsWith("- CouncilMapper.getMeetingPart") && !more.contains("getScheduleList"), "고칠 곳에 빠진 자리\n" + more);
     eq(AiDig.places("고칠 곳:\n" + more).get(0), "CouncilMapper.getMeetingPart", "빠진 자리는 고칠 곳으로 읽힌다");
     String left = n.left("ScheduleMapper 의 getScheduleList 를 고쳤다", true);
-    check(left.contains("## 확인 안 된 것\n") && left.contains("getEvalSet") && left.contains("데이터를 봐야 안다") && left.contains("REV 가 바뀌는지") && left.contains("이 답에 없음") && left.contains("getMeetingPart") && !left.contains("getScheduleList"), "답 끝에 남는 것\n" + left);
-    check(!n.left("getMeetingPart getScheduleList", true).contains("이 답에 없음"), "고친 자리는 남지 않는다");
+    check(left.contains("## 확인 안 된 것\n") && left.contains("getEvalSet") && left.contains("데이터를 봐야 안다") && left.contains("REV 가 바뀌는지") && left.contains("고친 코드가 없음") && left.contains("getMeetingPart") && !left.contains("getScheduleList"), "답 끝에 남는 것\n" + left);
+    check(!n.left("getMeetingPart getScheduleList", true).contains("고친 코드가 없음"), "고친 자리는 남지 않는다");
+    // 「고칠 곳」 에 이름만 늘어놓고 코드를 빠뜨린 자리는 고친 것이 아니다.
+    eq(n.missed("## 고칠 곳\n\n- CouncilMapper.xml getMeetingPart\n- ScheduleMapper.xml getScheduleList\n\n`getScheduleList`: 한 줄만\n").size(), 1, "이름만 적은 자리");
+    eq(n.missed("## 원인\n- getMeetingPart 와 getScheduleList 가 여러 줄을 읽는다\n\n## 고칠 곳\n- ScheduleMapper.xml\n\n`getScheduleList`: 한 줄만\n").size(), 1, "원인에만 적은 자리");
+    eq(n.missed("- getMeetingPart: 막아 주는 조건이 있다.\n`getScheduleList`: 한 줄만\n").size(), 0, "까닭을 적은 자리");
+    String list = n.listed("## 고칠 곳\n- ScheduleMapper.xml getScheduleList\n\n`getScheduleList`: 한 줄만\n", "<<<<<<< SEARCH\n" + ask.substring(ask.indexOf("getMeetingPart")).lines().skip(1).findFirst().orElse("") + "\n=======\n");
+    check(list.matches("(?s)## 고칠 곳\n- ScheduleMapper.xml getScheduleList\n- CouncilMapper.xml.*getMeetingPart.*\n\n`getScheduleList`: 한 줄만\n"), "이어서 고친 자리도 고칠 곳에 적는다\n" + list);
     n.rewrite("## 확인한 사실\n- 새로 씀");
     check(n.text().contains("## 판정") && n.text().contains("상태를 보지 않는다"), "메모를 고쳐 써도 판정은 남는다");
     eq(new AiNote("q").left("", true), "", "남은 것이 없으면 빈 글");

@@ -184,20 +184,28 @@ public final class AnswerWhole {
       String full = MapperDoc.isMapperText(s.text()) ? merged(now.get(k), written, sources, false) : now.get(k);
       // 파일마다 제목 · 무엇을 바꾸는지 · 코드를 한 묶음으로 보인다.
       List<String> told = own.isEmpty() || s.path() == null ? List.of() : notes.getOrDefault(k, List.of());
-      if (!told.isEmpty()) {
-        made.append("\n### ").append(titled(s, sources)).append('\n');
-        for (String note : told) made.append("- ").append(note).append('\n');
-      }
+      List<String> notesOf = new ArrayList<>(told);
+      StringBuilder codes = new StringBuilder();
       // 제목에 파일 이름을 적었으면 코드 위에는 쿼리 · 메서드 이름만 적는다.
       for (Piece p : own) {
         String name = label(told.isEmpty() ? s : new Source(s.name(), null, s.text(), s.answer()), p, sources);
         // 설명 줄이 이미 그 이름으로 시작하면 코드 위에 또 적지 않는다.
-        if (!name.isEmpty()) for (String t : told) if (t.startsWith(name.strip())) { name = ""; break; }
+        int noted = -1;
+        if (!name.isEmpty()) for (int t = 0; t < told.size() && noted < 0; t++) if (told.get(t).startsWith(name.strip())) noted = t;
+        if (noted >= 0) name = "";
+        else if (name.isEmpty() && own.size() == 1) noted = told.size() - 1;
         // 저장한 답에서도 어디를 고치는지 보이게 원본 파일에서 처음 달라지는 줄을 적는다. 새로 넣는 조각 · 대화에 붙인 글은 줄이 정해지지 않아 적지 않는다.
         int line = s.path() == null ? 0 : changed(s.text(), p);
-        if (line > 0) name = name.isEmpty() ? "\n`" + line + "줄`" : name.substring(0, name.length() - 1) + " · " + line + "줄`";
-        made.append(name).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+        // 이름을 적은 설명 줄이 있으면 줄 번호도 그 줄 끝에 붙인다. 숫자만 따로 떨어진 줄을 만들지 않는다.
+        if (line > 0 && noted >= 0) notesOf.set(noted, notesOf.get(noted) + " (" + line + "줄)");
+        else if (line > 0) name = name.isEmpty() ? "\n`" + line + "줄`" : name.substring(0, name.length() - 1) + " · " + line + "줄`";
+        codes.append(name).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
       }
+      if (!told.isEmpty()) {
+        made.append("\n### ").append(titled(s, sources)).append('\n');
+        for (String note : notesOf) made.append("- ").append(note).append('\n');
+      }
+      made.append(codes);
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), x -> merged(x.text(), p.code() + "\n" + written, sources, true), sources, null, wholes, talk, answer, fresh));

@@ -494,7 +494,8 @@ public final class AiWork {
   }
 
   /** 메서드 · 쿼리 바로 앞의 주석과 설명. */
-  private static String last(String head) {
+  private static String last(String text) {
+    String head = DOCTYPE.matcher(text).replaceAll("");
     StringBuilder b = new StringBuilder();
     Matcher d = DESCRIBED.matcher(head);
     while (d.find()) b.append(d.group(1) == null ? d.group(2) : d.group(1)).append(' ');
