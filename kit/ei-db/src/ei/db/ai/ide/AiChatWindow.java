@@ -1573,7 +1573,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       String wonder = asks ? "" : AiDig.question(r.text());
       if (!wonder.isEmpty() && !answered) {
         // 소스로 정할 수 없는 것은 사용자에게 한 번 묻고 멈춘다. 찾은 것은 답에 남겨 다음 질문이 이어 받는다.
-        return r.with(EiDbBundle.message("ai.dig.ask", wonder) + "\n\n" + note.found()).cut();
+        // 답할 것이 눈에 띄게, 찾은 것을 먼저 적고 질문은 맨 끝에 둔다.
+        return r.with((note.asking() + "\n\n").stripLeading() + EiDbBundle.message("ai.dig.ask", wonder.startsWith("\n") ? wonder : "\n" + wonder)).cut();
       }
       if (!wonder.isEmpty() && !told) {
         told = true;

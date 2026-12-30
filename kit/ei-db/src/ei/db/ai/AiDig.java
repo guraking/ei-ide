@@ -203,12 +203,27 @@ public final class AiDig {
   /** AI 가 사용자에게 물은 글. 여럿이면 줄마다 번호를 붙인다. 없으면 빈 글. */
   public static String question(String reply) {
     List<String> all = new ArrayList<>();
-    for (Matcher m = QUESTION.matcher(reply.replaceAll("(?s)<think>.*?</think>", "")); m.find(); ) all.add(m.group(1).strip());
+    for (Matcher m = QUESTION.matcher(reply.replaceAll("(?s)<think>.*?</think>", "")); m.find(); ) {
+      // 한 줄에 「1) … 2) …」 로 몰아 적은 질문은 하나씩 나눈다.
+      String[] parts = NUMBERED.split(m.group(1).strip());
+      for (String p : parts.length > 2 ? parts : new String[] {m.group(1)}) if (!p.isBlank()) all.add(advised(p.strip()));
+    }
     if (all.size() < 2) return all.isEmpty() ? "" : all.get(0);
     // 정해 줄 것이 여럿이면 번호를 붙여 사용자가 번호로 답하게 한다.
     StringBuilder b = new StringBuilder();
-    for (int k = 0; k < all.size(); k++) b.append('\n').append(k + 1).append(". ").append(all.get(k));
+    for (int k = 0; k < all.size(); k++) b.append(k == 0 ? "\n" : "\n\n").append(k + 1).append(". ").append(all.get(k));
     return b.toString();
+  }
+
+  private static final Pattern NUMBERED = Pattern.compile("(?:^|(?<=\\s))\\d{1,2}[).]\\s+");
+  private static final Pattern ADVICE = Pattern.compile("(?s)^(.*?)[\\s(]*추천\\s*[:：]\\s*(.+?)\\s*$");
+
+  /** 질문에 붙여 적은 추천을 아래 줄로 내린다. 추천이 없으면 그대로. */
+  private static String advised(String question) {
+    Matcher m = ADVICE.matcher(question);
+    if (!m.matches() || m.group(1).isBlank()) return question;
+    boolean wrapped = question.substring(m.end(1), m.start(2)).contains("(") && m.group(2).endsWith(")");
+    return m.group(1).strip() + "\n   - 추천: " + (wrapped ? m.group(2).substring(0, m.group(2).length() - 1).strip() : m.group(2));
   }
 
   /** 처음 말한 원인을 되짚게 하는 글. */

@@ -200,6 +200,19 @@ public final class AiNote {
     return b.toString();
   }
 
+  /** 사용자에게 묻고 멈출 때 질문 위에 보이는 글. 요청 글은 다시 적지 않고, 메모에 이미 있는 사실은 한 번만 적는다. */
+  public String asking() {
+    StringBuilder b = new StringBuilder(body);
+    List<String> fresh = new ArrayList<>();
+    for (String f : facts) if (!body.contains(f.strip())) fresh.add(f);
+    if (!fresh.isEmpty()) {
+      b.append(body.contains("## 확인한 사실") ? "\n\n## 새로 확인한 사실\n" : "\n\n## 확인한 사실\n");
+      for (String f : fresh) b.append("- ").append(f).append('\n');
+    }
+    if (!cause.isEmpty()) b.append("\n\n## 찾은 원인\n").append(cause);
+    return b.toString().strip();
+  }
+
   public String text() {
     StringBuilder b = new StringBuilder(found());
     if (!read.isEmpty()) {

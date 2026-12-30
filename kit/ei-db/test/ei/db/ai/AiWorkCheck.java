@@ -131,6 +131,11 @@ public final class AiWorkCheck {
 
   /** 찾는 동안 고쳐 쓰는 메모. */
   private static void note() {
+    AiNote asked = new AiNote("주문 삭제하면\nORA-01427");
+    asked.rewrite("## 확인한 사실\n- A.java 10: 초기값이 빈 목록");
+    asked.said("메모: A.java 10: 초기값이 빈 목록\n메모: B.vue 20: 버튼 조건");
+    eq(asked.asking(), "## 확인한 사실\n- A.java 10: 초기값이 빈 목록\n\n## 새로 확인한 사실\n- B.vue 20: 버튼 조건", "묻는 답: 요청 글 없이, 같은 사실은 한 번만");
+    eq(new AiNote("q").asking(), "", "찾은 것이 없으면 빈 글");
     AiNote n = new AiNote("주문 삭제하면\nORA-01427");
     n.whole("api/A.java");
     n.candidate("w/api/A.java", "이미 읽은 것", Set.of());
@@ -162,11 +167,13 @@ public final class AiWorkCheck {
     n.rewrite("  ");
     check(n.text().contains("- 정리함"), "빈 글로는 바꾸지 않는다");
     eq(AiDig.places("원인: X.java\n고칠 곳: `OrderMapper.selectOrderList` 와 api/B.java 의 save, NppTrxService"), List.of("OrderMapper.selectOrderList", "api/B.java", "NppTrxService"), "고칠 곳의 이름");
-    check(AiDig.question("질문: 창고가 없는 주문도 넣을까요? 추천: 뺀다\n질문: 지난 주문에도 적용할까요?").equals("\n1. 창고가 없는 주문도 넣을까요? 추천: 뺀다\n2. 지난 주문에도 적용할까요?"), "여러 개를 번호로 묻는 글");
+    check(AiDig.question("질문: 창고가 없는 주문도 넣을까요? 추천: 뺀다\n질문: 지난 주문에도 적용할까요?").equals("\n1. 창고가 없는 주문도 넣을까요?\n   - 추천: 뺀다\n\n2. 지난 주문에도 적용할까요?"), "여러 개를 번호로 묻는 글");
     check(AiDig.question("메모: A.java 10줄 사실\n질문: 서버 로그의 ### SQL 줄이 있나요?").equals("서버 로그의 ### SQL 줄이 있나요?") && AiDig.question("[질문]\n부품 삭제\n원인: 없음").isEmpty(), "사용자에게 묻는 글");
     check(AiDig.asked(0, 400_000) == 133_333 && AiDig.asked(0, 120_000) == 40_000 && AiDig.asked(28_000, 128_991) > 2 * 16_223 && AiDig.asked(230_000, 400_000) == 10_000 && AiDig.asked(239_000, 400_000) == AiDig.read(400_000) / 4, "짚어 달라고 한 소스의 길이");
     eq(AiDig.facts("## 확인한 사실\n- A.java 10줄 save\n## 상관없는 것\n- B.java"), "- A.java 10줄 save", "메모의 확인한 사실 절");
     eq(AiDig.facts("## 다음에 볼 곳\n- C.java"), "", "확인한 사실이 없는 메모");
+    eq(AiDig.question("질문: 1) 적용 범위는? (추천: 신규만. 저장값은 둔다) 2) 버튼을 숨기나? (추천: 숨김) 3) 이전 PM 은?"), "\n1. 적용 범위는?\n   - 추천: 신규만. 저장값은 둔다\n\n2. 버튼을 숨기나?\n   - 추천: 숨김\n\n3. 이전 PM 은?", "한 줄에 몰아 적은 질문은 번호마다 나눈다");
+    eq(AiDig.question("질문: 버전 1.2 와 2.0 가운데 어느 쪽인가요?"), "버전 1.2 와 2.0 가운데 어느 쪽인가요?", "글 안의 숫자로는 나누지 않는다");
     check(AiDig.memo("## 확인한 사실\n(없음)") && !AiDig.memo("A.java 를 더 읽겠습니다."), "고쳐 쓴 메모에는 확인한 사실 절이 있어야 한다");
     eq(AiDig.wider("A.java:120~130"), "A.java:85~164", "좁은 줄 범위는 넓혀 읽는다");
     check(AiDig.wider("A.java:3~9").equals("A.java:1~80") && AiDig.wider("A.java:100~400").equals("A.java:100~400") && AiDig.wider("A.save").equals("A.save"), "넓힐 것이 없는 요청은 그대로");
