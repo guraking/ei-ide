@@ -2343,6 +2343,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!quiet) onTurn(t -> t.append(piece.text()));
       }, timings -> {
         AiTokens now = AiTokens.of(timings, AiEngine.context(k.port()), k.msgs(), k.before().size());
+        if (now != null) tracedTokens = now;
         onTurn(t -> {
           t.speed.add(timings);
           if (now != null) tokens.show(now);
@@ -2389,6 +2390,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final String PLUGIN = "ei.database";
   /** 앞 기록을 쓴 때. 한 차례가 얼마나 걸렸는지 본다. */
   private volatile long tracedAt;
+  /** 엔진이 마지막으로 알려 준 토큰 수. */
+  private volatile AiTokens tracedTokens;
 
   private void traced(String what, String sent, String answer) {
     try {
@@ -2402,7 +2405,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       tracedAt = now;
       var plugin = com.intellij.ide.plugins.PluginManagerCore.getPlugin(com.intellij.openapi.extensions.PluginId.getId(PLUGIN));
       String text = "\n===== " + java.time.LocalDateTime.now().withNano(0) + " " + what + (finding ? " 찾기" : "") + (tidying ? " 메모 정리" : "") + (noTools ? " 도구 없음" : "") +
-                    "\n----- 판 " + (plugin == null ? "?" : plugin.getVersion()) + " · 모델 " + AiEngine.running().map(r -> r.model()).orElse("?") + " · " + (planMode.isSelected() ? "Plan" : "Act") + " · 생각 " + effort() + took +
+                    "\n----- 판 " + (plugin == null ? "?" : plugin.getVersion()) + " · 모델 " + AiEngine.running().map(r -> r.model()).orElse("?") + " · " + (planMode.isSelected() ? "Plan" : "Act") + " · 생각 " + effort() + took + (stop.get() ? " · 사용자가 멈춤" : "") +
+                    (tracedTokens == null ? "" : " · 토큰 보냄 " + tracedTokens.sent() + " · 답 " + tracedTokens.answer() + " · 한도 " + tracedTokens.limit()) +
                     (cuts.isEmpty() ? "" : "\n----- Moa 가 정한 것 · 자른 것\n" + String.join("\n", cuts)) +
                     "\n----- 보냄\n" + sent + "\n----- 받음\n" + answer + "\n";
       Files.writeString(file, text, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
@@ -3045,6 +3049,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       catch (IOException e) {
         // 색인한 뒤 지워진 파일.
+        AiCuts.note("건너뜀", "질문에 적힌 파일을 읽지 못함: " + p);
       }
     });
     return asked;
@@ -3063,6 +3068,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
       catch (IOException e) {
         // 색인한 뒤 지워진 파일.
+        AiCuts.note("건너뜀", "질문에 적힌 파일을 읽지 못함: " + p);
       }
     });
     return found.isEmpty() ? "" : "\n[본보기] 요청의 「…처럼」 이 가리키는 소스로 찾은 것이다: " + String.join(", ", found) + "\n맞으면 그 방식을 그대로 따른다(여러 값 · 빈 값을 다루는 법까지). 다른 기능이면 「검색:」 으로 찾는다. 요청에 없으면 이 파일은 고치지 않는다.\n";
@@ -3091,6 +3097,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 질문이 말한 파일을 붙인다. 이름이 없으면 후보를 AI 에게 보내 고르게 하고, 거기서 이어지는 파일을 더한다. */
   private Gathered gather(int port, String effort, String question, String given, String naming, Attached opened, List<String> pics, List<AiChat.Message> past, boolean trace, boolean explain, boolean plan, DbConfig db) throws IOException, InterruptedException {
+    // 새 질문의 첫 기록에는 쉬던 시간을 적지 않는다.
+    tracedAt = 0;
     AiSource src = AiSourceService.get(project).source();
     AiSource.Asked files = named(naming, opened);
     // 고칠 파일을 하나하나 적은 질문이면 그 파일들이 먼저다. 이어지는 파일은 AI 가 필요한 만큼 달라고 한다.

@@ -246,6 +246,7 @@ public final class AiPrompt {
     }
     catch (IllegalArgumentException e) {
       // 답이 JSON 이 아니면 바꿀 짝이 없는 것으로 본다(화면에 「바꾼 것 없음」으로 나온다).
+      AiCuts.note("실패", "AI 답이 JSON 이 아니어서 바꿀 짝을 읽지 못함: " + e.getMessage());
     }
     return out;
   }
@@ -348,6 +349,7 @@ public final class AiPrompt {
       root = Json.parse(jsonc(config));
     }
     catch (IllegalArgumentException e) {
+      AiCuts.note("실패", "설정 파일을 JSON 으로 읽지 못해 경로 별칭을 쓰지 않음: " + e.getMessage());
       return List.of();
     }
     String baseUrl = Json.string(root, "compilerOptions", "baseUrl");
@@ -534,6 +536,7 @@ public final class AiPrompt {
       parsed = Json.parse(answer.substring(start, end + 1));
     }
     catch (IllegalArgumentException e) {
+      AiCuts.note("실패", "AI 답을 JSON 배열로 읽지 못함: " + e.getMessage());
       return null;
     }
     if (!(parsed instanceof List<?> list) || list.size() != count) return null;

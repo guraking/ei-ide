@@ -918,6 +918,7 @@ public final class AiSource {
       }
       catch (IOException e) {
         // 색인한 뒤 지워진 파일.
+        AiCuts.note("건너뜀", "검색하다 읽지 못한 파일: " + d.relative());
         continue;
       }
       Matcher m = hit.matcher(text);
@@ -950,6 +951,7 @@ public final class AiSource {
       }
       catch (IOException e) {
         // 색인한 뒤 지워진 파일.
+        AiCuts.note("건너뜀", "검색하다 읽지 못한 파일: " + d.relative());
         continue;
       }
       Matcher m = together.matcher(text);

@@ -94,11 +94,11 @@ final class AiFollow {
   }
 
   private void walk(Path file, String name, String via, int depth, Map<String, Stop> out) {
+    if (out.containsKey(file + "#" + name)) return;
     if (depth > DEPTH || out.size() >= STOPS) {
       AiCuts.note("따라가기 깊이 " + DEPTH + " · " + STOPS + "곳", file.getFileName() + "#" + name + " 부터는 따라가지 않음 (" + via + ")");
       return;
     }
-    if (out.containsKey(file + "#" + name)) return;
     String text = text(file);
     int end = 0;
     for (AiMethods.Method m : all(file)) {

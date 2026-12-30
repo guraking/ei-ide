@@ -121,6 +121,7 @@ public final class AiWords {
       }
       catch (IOException e) {
         // 지금 읽을 수 없는 파일은 넘어간다.
+        AiCuts.note("건너뜀", "낱말 설명을 찾다 읽지 못한 파일: " + p);
       }
     }
     return out;
