@@ -130,6 +130,12 @@ public final class AiMdCheck {
     eq("그대로", AiMd.forgotten(two, two), List.of());
     eq("다듬음", AiMd.forgotten(two, two.replace("바꾸지 않는다", "바꾸지 않음(조회만)")), List.of());
     eq("다시 물으면 빠진 것", AiMd.forgotten(two, settled.replace("1. ", "1. 담당자가 없으면 저장을 막을까요?\n\n2. ")), List.of("담당자가 없으면 저장을 막는다"));
+    eq("뒤집힘", AiMd.flipped(two, two.replace("저장을 막는다", "저장을 막지 않는다")), List.of("담당자가 없으면 저장을 막는다 → 담당자가 없으면 저장을 막지 않는다"));
+    eq("뒤집힘", AiMd.flipped(two, two.replace("바꾸지 않는다", "모두 바꾼다")), List.of("완료된 주문은 바꾸지 않는다 → 완료된 주문은 모두 바꾼다"));
+    eq("다듬으면 그대로", AiMd.flipped(two, two.replace("바꾸지 않는다", "바꾸지 않음(조회만)")), List.of());
+    eq("같으면 그대로", AiMd.flipped(two, two), List.of());
+    // 고칠 곳에 적었어도 고치지 않겠다는 파일은 세지 않는다.
+    eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n"), Set.of("A.java", "B.vue"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
     String went = AiMd.agreed(settled, "추천대로 진행해줘");
     eq("남은 질문 없음", AiMd.questions(went), 0);

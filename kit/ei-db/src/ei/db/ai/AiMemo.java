@@ -299,6 +299,11 @@ public final class AiMemo {
       AiCuts.note("사라진 정해진 것", String.join(" / ", forgotten));
       notices.add("앞에서 정해진 것 가운데 정리에 보이지 않는 것이 있습니다. 바꾼 것이 아니면 다시 적어 달라고 해 주세요:\n- " + String.join("\n- ", forgotten));
     }
+    List<String> flipped = before == null ? List.of() : AiMd.flipped(before, md);
+    if (!flipped.isEmpty()) {
+      AiCuts.note("바뀐 정해진 것", String.join(" / ", flipped));
+      notices.add("앞에서 정해진 것이 바뀌었습니다. 바꾸신 것이 맞는지 봐 주세요:\n- " + String.join("\n- ", flipped));
+    }
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
   }

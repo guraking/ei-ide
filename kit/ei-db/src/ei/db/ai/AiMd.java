@@ -430,6 +430,29 @@ public final class AiMd {
     return out;
   }
 
+  /** 아니라고 하는 말. */
+  private static final Pattern NOT = Pattern.compile("않|못|없|말고|(?:^|\\s)안\\s|제외|금지");
+
+  /** 앞의 정리 was 에서 정해진 것 가운데 새 정리 now 에서 뜻이 뒤집힌 것으로 보이는 것: 「앞 → 지금」. */
+  public static List<String> flipped(String was, String now) {
+    List<String> out = new ArrayList<>();
+    for (String l : settled(was)) {
+      Set<String> mine = AiPrompt.grams(l);
+      if (l.startsWith(" ") || mine.isEmpty()) continue;
+      String near = "";
+      int best = 0;
+      for (String line : settled(now)) {
+        Set<String> both = AiPrompt.grams(line);
+        both.retainAll(mine);
+        if (line.equals(l) || both.size() > best) near = line;
+        if (line.equals(l)) break;
+        best = Math.max(best, both.size());
+      }
+      if (best * 2 >= mine.size() && NOT.matcher(l).results().count() != NOT.matcher(near).results().count()) out.add(l.replaceFirst("^- ", "") + " → " + near.strip().replaceFirst("^- ", ""));
+    }
+    return out;
+  }
+
   /** 들여 쓰지 않은 항목의 수. */
   private static int items(List<String> lines) {
     int out = 0;
@@ -499,6 +522,9 @@ public final class AiMd {
 
   private static final Pattern FILE = Pattern.compile("[\\w$-]+\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
 
+  /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
+  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
+
   /** 고치거나 만들겠다고 적은 파일들의 이름. */
   public static Set<String> files(String md) {
     Set<String> out = new LinkedHashSet<>();
@@ -506,7 +532,7 @@ public final class AiMd {
       for (String l : section(md, head)) {
         Matcher m = FILE.matcher(l);
         // 한 항목의 뒤에 적은 파일은 거기서 부르는 것일 수 있어 맨 앞의 것만 센다.
-        if (ITEM.matcher(l).matches() && m.find()) out.add(m.group());
+        if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && m.find()) out.add(m.group());
       }
     }
     return out;
