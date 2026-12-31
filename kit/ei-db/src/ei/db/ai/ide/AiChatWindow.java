@@ -1282,7 +1282,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     b.append(meaning(a.question()));
     if (!b.isEmpty()) b.append("\n[질문]\n");
     b.append(a.question());
-    if (a.go()) b.append(AiMd.go(a.paper().md())).append(AnswerWhole.CHANGE);
+    if (a.go()) b.append(AiMd.go(AiMd.agreed(a.paper().md(), a.question()))).append(AnswerWhole.CHANGE);
     else if (a.want() == Want.CODE) b.append("\n\n[진행] 이 일은 정리 없이 바로 코드를 쓴다.").append(AnswerWhole.CHANGE);
     else if (explains(a)) b.append(AiPrompt.EXPLAIN).append(AiItems.of(a.question()).isEmpty() ? "" : AiPrompt.EACH);
     return b.toString();
@@ -1403,14 +1403,15 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 정리대로 고친 코드를 받아 원본에 끼워 보인다. */
   private void coded(AiTranscript.Turn mine, Ask a, Talk k) throws IOException, InterruptedException {
     List<String> notices = new ArrayList<>();
-    // 진행하라며 덧붙인 말도 정리 파일에 남긴다.
-    AiMemo.Paper made = a.go() && !AiMd.alone(a.question()) ? kept(a.paper(), a.paper().md(), a.question(), notices) : a.paper();
+    // 진행하라며 덧붙인 말과 추천대로 하는 것도 정리 파일에 남긴다.
+    String agreed = a.go() ? AiMd.agreed(a.paper().md(), a.question()) : "";
+    AiMemo.Paper made = a.go() && !agreed.equals(a.paper().md()) ? kept(a.paper(), agreed, a.question(), notices) : a.paper();
     String md = a.go() ? made.md() : "";
     String request = a.go() ? made.request() : a.question();
     AiMemo.Said said = k.line().code(md);
     Fixed fixed = whole(k, new Reply(said.text(), said.stopped()), request, md);
     Reply answer = fixed.reply();
-    if (!answer.stopped() && a.go()) notices.addAll(0, beside(md, said.text(), fixed));
+    if (!answer.stopped() && a.go()) notices.addAll(0, beside(a, md, said.text(), fixed));
     StringBuilder talk = new StringBuilder(request);
     for (AiChat.Message m : k.before()) if (m.role().equals("user")) talk.append('\n').append(m.content());
     String fix = answer.stopped() ? "" : AiRetry.ask(talk.toString(), answer.inventedNames(), answer.invented(), answer.wrong(), answer.columns());
@@ -1452,7 +1453,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   }
 
   /** 정리와 코드가 다른 곳: 코드가 없는 파일 · 정리에 없는데 고친 파일 · 답을 받지 못해 추천대로 한 질문. */
-  private List<String> beside(String md, String raw, Fixed fixed) {
+  private List<String> beside(Ask a, String md, String raw, Fixed fixed) {
     List<String> out = new ArrayList<>();
     List<String> left = AiMemo.left(md, raw);
     if (!left.isEmpty()) out.add(EiDbBundle.message("ai.md.missing", String.join(", ", left)));
@@ -1460,7 +1461,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     for (Draft d : fixed.drafts()) if (!md.contains(d.file().getName())) extra.add(d.file().getName());
     for (AnswerApply.Made m : fixed.created()) if (!md.contains(m.path().substring(m.path().lastIndexOf('/') + 1))) extra.add(m.path().substring(m.path().lastIndexOf('/') + 1));
     if (!extra.isEmpty()) out.add(EiDbBundle.message("ai.md.extra", String.join(", ", extra)));
-    if (AiMd.questions(md) > 0) out.add(EiDbBundle.message("ai.md.advised", AiMd.questions(md)));
+    int asked = AiMd.questions(a.paper().md());
+    if (asked > 0) out.add(EiDbBundle.message(AiMd.alone(a.question()) ? "ai.md.advised" : "ai.md.advised.rest", asked));
     return out;
   }
 

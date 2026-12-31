@@ -30,6 +30,13 @@ public final class AiToolsCheck {
     has(t.run(call("search", "{\"pattern\":\"<select[\\\\s\\\\S]*?FROM\"}")), "1건", "2: <select");
     has(t.run(call("search", "{\"pattern\":\"row\"}")), "1500건 가운데 100건만", "web/many.js 1400건", "100: row 100\n");
     eq(t.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다.");
+    List<String> rest = new ArrayList<>();
+    for (int k = 0; k < 45; k++) rest.add((k < 30 ? "a/x/F" : k < 44 ? "b/F" : "F") + k + ".xml 1건");
+    eq(AiTools.less(rest.subList(0, 2)), "a/x/F0.xml 1건, a/x/F1.xml 1건");
+    has(AiTools.less(rest), "a/x/F19.xml 1건. 그 밖에 폴더마다: ./ 1개, a/x/ 10개, b/ 14개");
+    rest.clear();
+    for (int k = 0; k < 50; k++) rest.add("p" + k + "/F.xml 1건");
+    has(AiTools.less(rest), "p39/ 1개", ", 다른 폴더에 10개");
     has(t.run(call("search", "{\"pattern\":\"a\",\"path\":\"없는/*.x\"}")), "맞는 파일이 없다");
     has(t.run(call("search", "{\"pattern\":\"(\"}")), "정규식 오류");
     eq(t.label(), "");

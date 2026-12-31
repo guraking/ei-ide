@@ -55,6 +55,7 @@ public final class AiMemoRun {
       msgs.add(AiChat.Message.system(system));
       msgs.addAll(live);
       String text = question;
+      if (code && !AiMd.agreed(paper.md(), question).equals(paper.md())) paper = AiMemo.saved(paper, AiMd.agreed(paper.md(), question), question, work.resolve("정리"), LocalDate.now());
       if (code) text += AiMd.go(paper.md()) + AnswerWhole.CHANGE;
       else if ((paper == null || paper.done()) && !wants) text += AiPrompt.EXPLAIN;
       msgs.add(AiChat.Message.user(text));

@@ -430,6 +430,35 @@ public final class AiMd {
   /** 물을 것이 몇 개인가. */
   public static int questions(String md) { return questions(section(md, ASK)).size(); }
 
+  /**
+   * 진행하라는 말 answer 를 받은 정리: 남은 질문을 「정해진 것」 으로 옮겨 다시 열어도 답을 기다리지 않게 한다.
+   * 진행하라며 덧붙인 말은 추천보다 먼저다.
+   */
+  public static String agreed(String md, String answer) {
+    List<List<String>> left = new ArrayList<>(questions(section(md, ASK)));
+    left.removeIf(q -> q.get(0).endsWith(MINE));
+    boolean told = !alone(answer);
+    if (!told && questions(md) == 0) return md;
+    List<String> now = new ArrayList<>();
+    if (told) now.add("- 진행하라며 적은 말(추천보다 먼저 따른다): " + String.join(" ", answer.strip().split("\\s*\\R\\s*")));
+    for (List<String> q : left) {
+      String advice = "";
+      for (String more : q) if (more.startsWith("추천: ")) advice = more.substring("추천: ".length());
+      now.add("- " + q.get(0) + "\n  - " + (told ? "적은 말에 답이 없으면 " : "") + (advice.isEmpty() ? "답을 받지 못함" : "추천대로: " + advice));
+    }
+    StringBuilder b = new StringBuilder();
+    boolean in = false;
+    for (String l : md.split("\\R")) {
+      Matcher m = HEAD.matcher(l);
+      if (m.matches()) in = m.group(1).equals(ASK) || m.group(1).equals(SETTLED);
+      else if (OTHER.matcher(l).matches()) in = false;
+      if (!in) b.append(l).append('\n');
+    }
+    List<String> all = new ArrayList<>(settled(md));
+    all.addAll(now);
+    return b.toString().stripTrailing() + (all.isEmpty() ? "" : "\n\n## " + SETTLED + "\n\n" + String.join("\n", all)) + "\n\n## " + ASK + "\n\n- " + NONE + "\n";
+  }
+
   /** 설계자에게 그대로 보낼 수 있는, 물을 것만 적은 글. 없으면 빈 글. */
   public static String copy(String md) {
     List<List<String>> all = questions(section(md, ASK));

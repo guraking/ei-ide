@@ -29,6 +29,8 @@ import java.util.regex.PatternSyntaxException;
 public final class AiTools {
   /** 검색 · 파일 이름 찾기가 한 번에 보이는 수. */
   static final int HITS = 100;
+  /** 덜 보인 것 가운데 이름을 적는 수. 넘으면 폴더로 묶는다. */
+  private static final int NAMED = 20;
   /** 줄 수를 적지 않은 read 가 보이는 줄 수. */
   static final int LINES = 1_000;
   /** 한 줄에서 보이는 길이(글자): 검색 · 읽기. */
@@ -210,12 +212,26 @@ public final class AiTools {
     }
     String head = found.size() + "개 파일, " + total + "건";
     if (!rest.isEmpty()) {
-      head += " 가운데 " + shown + "건만 보인다. path 나 pattern 을 좁혀 나머지를 본다. 덜 보인 파일: " + String.join(", ", rest.subList(0, Math.min(rest.size(), HITS))) + (rest.size() > HITS ? " …" : "");
+      head += " 가운데 " + shown + "건만 보인다. path 나 pattern 을 좁혀 나머지를 본다. 덜 보인 파일: " + less(rest);
       AiCuts.note("검색 " + HITS + "건 · " + most + "자", "「" + pattern + "」 " + (path.isBlank() ? "" : path + " ") + total + "건 가운데 " + shown + "건만 보냄. 덜 보낸 파일: " + String.join(", ", rest));
     }
     if (cut > 0) AiCuts.note("검색 한 줄 " + HIT_WIDE + "자", "「" + pattern + "」 긴 줄 " + cut + "개를 줄이고 AI 에게 줄인 길이를 알림");
     label = "검색 「" + pattern + "」";
     return head + "\n" + b;
+  }
+
+  /** 덜 보인 파일들: 앞의 것은 이름으로, 나머지는 폴더마다 몇 개인지. */
+  static String less(List<String> rest) {
+    if (rest.size() <= NAMED) return String.join(", ", rest);
+    Map<String, Integer> folders = new TreeMap<>();
+    for (String f : rest.subList(NAMED, rest.size())) folders.merge(f.contains("/") ? f.substring(0, f.lastIndexOf('/') + 1) : "./", 1, Integer::sum);
+    List<String> out = new ArrayList<>();
+    int more = 0;
+    for (Map.Entry<String, Integer> e : folders.entrySet()) {
+      if (out.size() < NAMED) out.add(e.getKey() + " " + e.getValue() + "개");
+      else more += e.getValue();
+    }
+    return String.join(", ", rest.subList(0, NAMED)) + ". 그 밖에 폴더마다: " + String.join(", ", out) + (more > 0 ? ", 다른 폴더에 " + more + "개" : "");
   }
 
   /** 파일 하나에서 맞은 줄들(0부터). late: 시간을 넘김, failed: 읽지 못함. */

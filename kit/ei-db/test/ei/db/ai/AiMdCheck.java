@@ -124,6 +124,15 @@ public final class AiMdCheck {
     eq("고친 답이 맞다", AiMd.asking(more, settled), more);
     String none = AiMd.shaped(settled.substring(0, settled.indexOf("## 확인이 필요한 것")) + "## 확인이 필요한 것\n더 정할 것이 없습니다.");
     eq("더 물을 것 없음", AiMd.questions(AiMd.asking(none, settled)), 0);
+    // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
+    String went = AiMd.agreed(settled, "추천대로 진행해줘");
+    eq("남은 질문 없음", AiMd.questions(went), 0);
+    has(went, "- 완료된 주문은 바꾸지 않는다\n- 완료된 주문도 바꿀 수 있어야 하나요?\n  - 추천대로: ", "- 바뀐 담당자에게 메일을 보낼까요?\n  - 추천대로: 보냄", "## 확인이 필요한 것\n\n- 없음");
+    eq("다듬어도 같다", AiMd.shaped(went), went);
+    eq("한 번 더", AiMd.agreed(went, "진행"), went);
+    has(AiMd.agreed(md, "2번은 보내지 말고\n진행해줘"), "## 정해진 것\n\n- 진행하라며 적은 말(추천보다 먼저 따른다): 2번은 보내지 말고 진행해줘\n", "  - 적은 말에 답이 없으면 추천대로: 보냄");
+    has(AiMd.agreed(asked, "진행"), "## 확인이 필요한 것\n\n- 없음");
+    eq("이해했는지 묻는 것은 옮기지 않는다", AiMd.agreed(asked, "진행").contains("정해진 것"), false);
     // 답하지 않은 질문이 말없이 사라지면 안다. 정해졌거나 더 좁혀 다시 물었으면 괜찮다.
     eq("하나만 정하고 둘 다 지움", AiMd.gone(md, none, "완료된 건은 안 돼"), List.of("완료된 주문도 바꿀 수 있어야 하나요?", "바뀐 담당자에게 메일을 보낼까요?"));
     eq("그대로 물음", AiMd.gone(md, md, "글쎄"), List.of());
