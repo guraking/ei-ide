@@ -8,6 +8,7 @@ import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.event.DocumentEvent;
 import com.intellij.openapi.editor.event.DocumentListener;
@@ -251,7 +252,7 @@ final class GridDtoPanel {
     summary.setAllowAutoWrapping(true);
     JPanel top = FormBuilder.createFormBuilder()
         .addLabeledComponent("화면 파일", compareFile)
-        .addComponent(links(new ActionLink("지금 에디터에 열린 파일", e -> { useOpenFile(); }), new ActionLink("다시 비교", e -> { readFile(true); })))
+        .addComponent(links(new ActionLink("지금 에디터에 열린 파일", e -> { useOpenFile(); }), new ActionLink("다시 비교", e -> { WriteIntentReadAction.run(() -> readFile(true)); })))
         .addLabeledComponent("컬럼 목록", lists)
         .addComponent(summary)
         .getPanel();

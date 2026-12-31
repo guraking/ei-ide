@@ -8,6 +8,7 @@ import com.intellij.ide.util.TreeClassChooserFactory;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.event.DocumentEvent;
@@ -713,14 +714,14 @@ public final class TsBenchDialog extends DialogWrapper {
 
   private static JButton button(String text, Runnable r) {
     JButton b = new JButton(text);
-    b.addActionListener(e -> r.run());
+    b.addActionListener(e -> WriteIntentReadAction.run(r));
     return b;
   }
 
   private static Action action(String name, Runnable r) {
     return new AbstractAction(name) {
       @Override
-      public void actionPerformed(ActionEvent e) { r.run(); }
+      public void actionPerformed(ActionEvent e) { WriteIntentReadAction.run(r); }
     };
   }
 }

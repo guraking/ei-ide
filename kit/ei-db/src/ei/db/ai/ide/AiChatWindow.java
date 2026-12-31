@@ -1388,8 +1388,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private void open(Path md) {
     VirtualFile f = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(md);
-    if (f == null) setStatus(EiDbBundle.message("ai.md.gone", md.toString()));
-    else FileEditorManager.getInstance(project).openFile(f, true);
+    if (f == null) Notify.warning(project, EiDbBundle.message("ai.md.gone", md.toString()));
+    else reveal(project, () -> FileEditorManager.getInstance(project).openFile(f, true));
+  }
+
+  /** 대화에서 누른 파일을 연다. 대화 창이 최대화돼 에디터를 덮고 있으면 먼저 줄인다. 스윙 클릭에는 IDE 잠금이 없어 여기서 잡는다. */
+  static void reveal(Project project, Runnable open) {
+    WriteIntentReadAction.run(() -> {
+      ToolWindowManager windows = ToolWindowManager.getInstance(project);
+      ToolWindow w = windows.getToolWindow(ID);
+      if (w != null && windows.isMaximized(w)) windows.setMaximized(w, false);
+      open.run();
+    });
   }
 
   /** 「진행」: 이 정리가 지금 이야기하는 것일 때만 코드를 쓴다. */
@@ -2321,7 +2331,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!links.targets().isEmpty()) {
       t.links(html -> AiLinks.link(html, links::href), to -> {
         Target at = links.targets().get(Integer.parseInt(to));
-        if (at.file().isValid()) new OpenFileDescriptor(project, at.file(), at.offset()).navigate(true);
+        if (at.file().isValid()) reveal(project, () -> new OpenFileDescriptor(project, at.file(), at.offset()).navigate(true));
       });
     }
     // 답이 길어 끊긴 것은 답 끝에 적혀 있다.

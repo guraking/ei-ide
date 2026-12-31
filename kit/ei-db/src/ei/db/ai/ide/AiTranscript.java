@@ -1009,7 +1009,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       name.setToolTipText(EiDbBundle.message("ai.code.line.tip"));
       name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
       name.addMouseListener(new MouseAdapter() {
-        @Override public void mouseClicked(MouseEvent e) { new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true); }
+        @Override public void mouseClicked(MouseEvent e) { AiChatWindow.reveal(project, () -> new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true)); }
       });
       panel.revalidate();
     }
