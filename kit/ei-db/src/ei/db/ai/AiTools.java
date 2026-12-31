@@ -336,6 +336,15 @@ public final class AiTools {
     return "── " + f + " (전체 " + all.length + "줄 가운데 " + from + "~" + last + ")\n" + b + (last < all.length ? "(뒤에 " + (all.length - last) + "줄이 더 있다. 이어 읽으려면 start=" + (last + 1) + ")\n" : "");
   }
 
+  /** 적은 경로에 파일이 없으면 이름이 같은 파일들(없으면 빈 목록), 있으면 null. */
+  public @Nullable List<String> elsewhere(String path) {
+    String f = relative(path);
+    if (files.containsKey(f)) return null;
+    List<String> alike = alike(f);
+    for (String one : alike) if (one.endsWith("/" + f)) return null;
+    return alike.subList(0, Math.min(ALIKE, alike.size()));
+  }
+
   /** 경로 끝이 같은 파일들. 없으면 이름이 같은 파일들. */
   private List<String> alike(String f) {
     List<String> out = new ArrayList<>();

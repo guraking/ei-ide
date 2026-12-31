@@ -560,6 +560,21 @@ public final class AiMd {
     return out;
   }
 
+  private static final Pattern PATH = Pattern.compile("(?:[^\\s`\"'()「」,:]*[/\\\\])?" + FILE.pattern());
+
+  /** 아직 없는 파일을 만들겠다는 줄. */
+  private static final Pattern FRESH = Pattern.compile("새\\s*파일|새로\\s*(?:만|추가)|신규|생성|파일을?\\s*(?:만든|추가)");
+
+  /** 고칠 곳에 이미 있는 파일로 적은 것들의 경로(적은 그대로, 이름만 적었으면 이름). */
+  public static Set<String> paths(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String l : section(md, FIX)) {
+      Matcher m = PATH.matcher(l);
+      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find() && m.find()) out.add(m.group().replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", ""));
+    }
+    return out;
+  }
+
   private static final Pattern REMOVE = Pattern.compile("삭제|제거|지우|지운|없애|없앤|빼|뺀|걷어");
 
   /** 고칠 곳에 지우는 일이 있는가. */

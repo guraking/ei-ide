@@ -82,7 +82,8 @@ public final class AiMemoCheck {
     Path root = Files.createTempDirectory("aimemo");
     Files.createDirectories(root.resolve("src"));
     Files.writeString(root.resolve("src/OrderService.java"), "class OrderService {\n  void save() {}\n}\n");
-    AiTools tools = new AiTools(Map.of("src/OrderService.java", root.resolve("src/OrderService.java")), Map.of(), null, 0, STOP::get);
+    Files.writeString(root.resolve("src/Order.vue"), "<template/>\n");
+    AiTools tools = new AiTools(Map.of("src/OrderService.java", root.resolve("src/OrderService.java"), "src/Order.vue", root.resolve("src/Order.vue")), Map.of(), null, 0, STOP::get);
 
     // 찾아 읽고, 정리를 쓰고 멈춘다.
     String asked = "저장을 두 번 누르면 두 건이 들어가요. 고쳐 주세요.";
@@ -91,7 +92,8 @@ public final class AiMemoCheck {
     has(s.md(), "# 주문 저장 오류", "1. 저장 중에 버튼을 잠글까요?\n   - 추천: 잠근다\n\n2. 이미");
     eq(s.notices(), List.of());
     eq(m.files().size(), 1);
-    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]"));
+    // 되짚는 동안 처음 쓴 정리는 초안으로 남는다.
+    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]", "초안: 더 물을 것이 없는지 소스를 다시 보는 중"));
     has(GOT.get(2), "\"role\":\"tool\"", "\"tool_calls\"", "void save() {}");
     eq(m.msgs().getLast().content(), s.md());
 
@@ -187,6 +189,15 @@ public final class AiMemoCheck {
     eq(GOT.size(), 2);
     eq(AiMd.questions(s.md()), 1);
 
+    // 고칠 곳에 없는 경로를 적으면 맞는 경로로 다시 쓰게 하고, 그래도 없으면 알린다.
+    String lost = MD.replace("src/Order.vue", "src/views/Order.vue");
+    s = memo(tools, asked, lost, MD, "그대로").settle(asked, true, null);
+    has(GOT.get(1), "src/views/Order.vue (이름이 같은 파일: src/Order.vue)");
+    has(s.md(), "- src/Order.vue save");
+    eq(s.notices(), List.of());
+    s = memo(tools, asked, lost, lost, "그대로").settle(asked, true, null);
+    has(s.notices().toString(), "소스에서 찾지 못한", "src/views/Order.vue");
+
     // 다 정해진 뒤에 말을 더 적어도 정리를 고쳐 쓴다.
     AiMemo.Paper over = AiMemo.unsaved(null, AiMd.shaped(none), asked);
     s = memo(tools, "엑셀에도 넣어줘", none.replace("- 없음", "1. 엑셀 어느 칸에 넣을까요?")).settle("엑셀에도 넣어줘", true, over);
@@ -198,6 +209,7 @@ public final class AiMemoCheck {
     has(c.text(), "tryLock()", "save(true)");
     no(c.text(), "{ lock()", "틀린 곳이");
     has(GOT.getLast(), "되짚는다");
+    has(SEEN.toString(), "초안: 쓴 코드를 정리와 맞춰 보는 중");
     eq(m.msgs().getLast().content(), c.text());
     eq(memo(tools, "진행", CODE + VUE, "그대로").code(MD).text(), CODE + VUE);
     eq(memo(tools, "진행", CODE + VUE, "OVER", "OVER").code(MD).text(), CODE + VUE);
@@ -239,6 +251,7 @@ public final class AiMemoCheck {
       @Override public void timings(Object timings, List<AiChat.Message> sent) {}
       @Override public void found(List<String> labels) { SEEN.add(labels.toString()); }
       @Override public void again(String why) {}
+      @Override public void hold(String why) { SEEN.add("초안: " + why); }
       @Override public void traced(String what, String sent, String received) {
         if (sent.isBlank() && !received.isBlank()) eq("보낸 글이 기록에 없음: " + received, "");
       }
