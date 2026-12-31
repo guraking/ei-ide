@@ -301,14 +301,16 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
   static JBTextArea plain(String text) {
-    JBTextArea area = new JBTextArea(text);
+    JBTextArea area = new JBTextArea();
     area.setEditable(false);
     area.setLineWrap(true);
     area.setWrapStyleWord(true);
     area.setOpaque(false);
     area.setFont(JBFont.label());
     area.setBorder(JBUI.Borders.empty());
+    // 커서를 멈춘 뒤에 글을 넣는다. 먼저 넣으면 커서가 나중에 대화 칸을 그 글로 끌어올린다.
     keepScroll(area.getCaret());
+    area.setText(text);
     copies(area);
     return area;
   }

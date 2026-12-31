@@ -20,6 +20,8 @@ import java.util.List;
 /** 「AI 대화」 창의 작은 둥근 버튼. 켜고 끄는 것은 켜지면 강조색으로 차고, 붙이는 파일은 테두리만, 누르기만 하는 것은 마우스를 올리면 바탕이 찬다. */
 final class AiChip extends JToggleButton {
   static final int ARC = 8;
+  /** 글 옆에 더 두는 폭. */
+  private static final int SPARE = 4;
   private static final int ICON = 16;
   /** 켜졌을 때 바탕색에 강조색을 섞는 정도. */
   private static final double ON = 0.30;
@@ -97,6 +99,8 @@ final class AiChip extends JToggleButton {
     Dimension d = super.getPreferredSize();
     // 아이콘이 있는 것과 없는 것의 높이가 같게.
     d.height = Math.max(d.height, JBUI.scale(ICON) + getInsets().top + getInsets().bottom);
+    // 배율이 1.5 처럼 딱 떨어지지 않으면 그릴 때 글과 아이콘이 잰 것보다 조금 넓어, 자리가 남는데도 글 끝이 … 로 줄어든다.
+    if (getText() != null && !getText().isEmpty()) d.width += JBUI.scale(SPARE);
     Container p = getParent();
     if (p != null && !(p instanceof Row) && p.getWidth() > 0) d.width = Math.min(d.width, p.getWidth() - JBUI.scale(2 * ARC));
     return d;

@@ -150,6 +150,10 @@ final class AiMdFiles extends DialogWrapper {
       protected void customizeCellRenderer(@NotNull JList<? extends AiMd.Saved> l, AiMd.Saved s, int index, boolean selected, boolean focused) {
         append(DateFormatUtil.formatDateTime(s.modified()) + "   ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
         append(s.title());
+        // 제목이 같은 것끼리는 파일 이름으로 가린다.
+        int same = 0;
+        for (int k = 0; k < l.getModel().getSize(); k++) if (l.getModel().getElementAt(k).title().equals(s.title())) same++;
+        if (same > 1) append("   " + s.file().getFileName(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
         setToolTipText(s.file().getFileName().toString());
       }
     });
