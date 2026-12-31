@@ -29,7 +29,37 @@ public final class AiApartCheck {
     apart();
     headed();
     spoiled();
+    amended();
     System.out.println("AiApartCheck ok");
+  }
+
+  /** 스스로 되짚은 답을 앞 답에 넣는다. */
+  private static void amended() {
+    String block = "<<<<<<< SEARCH\n%s\n=======\n%s\n>>>>>>> REPLACE";
+    String java = "```java\npackage a;\n\nimport x.Wrong;\n\nclass StockJob {\n  void run() {\n    save();\n  }\n}\n```";
+    String first = "`src/OrderService.java` 의 save\n```java\n" + block.formatted("  save();", "  save();\n  check();") + "\n```\n\n새 파일: src/StockJob.java\n" + java + "\n";
+    // 새 파일의 한 줄, 묶음이 새로 쓴 줄, 원본의 다른 곳.
+    String now = AiEdits.amended(first, "틀린 곳:\n```java\n" + block.formatted("import x.Wrong;", "import x.Right;") + "\n```\n두 번째\n" + block.formatted("  check();", "  recheck();") + "\n`src/OrderDao.java` 의 find\n```java\n" + block.formatted("int a;", "int b;") + "\n```\n끝.");
+    check(now.contains("import x.Right;") && !now.contains("x.Wrong"), now);
+    check(now.contains("  save();\n  recheck();\n>>>>>>>"), now);
+    check(now.contains("`src/OrderDao.java` 의 find\n<<<<<<< SEARCH\nint a;"), now);
+    check(!now.contains("틀린 곳:") && !now.contains("끝."), now);
+    check(AiEdits.blocks(now).size() == 2, now);
+    // 같은 자리를 다시 쓴 묶음은 바꾼다.
+    now = AiEdits.amended(first, block.formatted("  save();", "  store();"));
+    check(now.contains("  store();") && !now.contains("check();") && AiEdits.blocks(now).size() == 1, now);
+    // 새 파일을 통째로 다시 쓰면 바꾸고, 조각만 쓰면 버리지 않고 끝에 둔다.
+    now = AiEdits.amended(first, "새 파일: src/StockJob.java\n" + java.replace("Wrong", "Right"));
+    check(now.contains("x.Right") && !now.contains("x.Wrong") && now.indexOf("class StockJob") == now.lastIndexOf("class StockJob"), now);
+    now = AiEdits.amended(first, "StockJob.java 의 run\n```java\nvoid run() {}\n```");
+    check(now.startsWith(first.stripTrailing()) && now.contains("void run() {}"), now);
+    // 자리가 여러 곳이면 함부로 넣지 않는다.
+    String two = first + "\n새 파일: src/OtherJob.java\n" + java.replace("StockJob", "OtherJob") + "\n";
+    now = AiEdits.amended(two, "`src/OtherJob.java`\n" + block.formatted("import x.Wrong;", "import x.Right;"));
+    check(now.startsWith(two.stripTrailing()) && now.contains("`src/OtherJob.java`\n<<<<<<<"), now);
+    // 이름이 비슷한 다른 파일은 건드리지 않는다.
+    now = AiEdits.amended(first, "새 파일: src/BigStockJob.java\n" + java.replace("StockJob", "BigStockJob"));
+    check(now.contains("class StockJob") && now.contains("class BigStockJob"), now);
   }
 
   private static void apart() {

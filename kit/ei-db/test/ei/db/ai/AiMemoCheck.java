@@ -103,7 +103,7 @@ public final class AiMemoCheck {
     s = memo(tools, "1번은 잠가 주세요", one, kept).settle("1번은 잠가 주세요", true, p);
     eq(AiMd.questions(s.md()), 1);
     eq(s.notices(), List.of());
-    has(GOT.getLast(), "앞에서 물은 것이 답도 없이 사라졌다");
+    has(GOT.toString(), "앞에서 물은 것이 답도 없이 사라졌다");
     // 다시 물어도 지우면 알린다.
     s = memo(tools, "1번은 잠가 주세요", one, one).settle("1번은 잠가 주세요", true, p);
     has(s.notices().toString(), "앞에서 물은 것 가운데", "이미 두 번 들어간");
@@ -118,7 +118,7 @@ public final class AiMemoCheck {
     // 정해진 것이 하나 사라지면 다시 쓰게 하고, 그래도 없으면 알린다.
     AiMemo.Paper two = AiMemo.unsaved(null, AiMd.shaped(kept.replace("잠근다\n", "잠근다\n- 엑셀에는 넣지 않는다\n")), asked);
     s = memo(tools, "취소 표시로 보여요", one, one.replace("잠근다\n", "잠근다\n- 엑셀에는 넣지 않는다\n- 취소로 표시한다\n")).settle("취소 표시로 보여요", true, two);
-    has(GOT.getLast(), "앞에서 정해진 것이 사라졌다", "엑셀에는 넣지 않는다");
+    has(GOT.toString(), "앞에서 정해진 것이 사라졌다", "엑셀에는 넣지 않는다");
     eq(s.notices(), List.of());
     s = memo(tools, "취소 표시로 보여요", one, one).settle("취소 표시로 보여요", true, two);
     has(s.notices().toString(), "정해진 것 가운데", "엑셀에는 넣지 않는다");
@@ -137,6 +137,10 @@ public final class AiMemoCheck {
     has(s.notices().toString(), "진행하라고 하지 않아", "말로만 답했습니다");
     s = memo(tools, asked, MD + "\n" + CODE).settle(asked, true, null);
     no(s.md(), "SEARCH");
+    // 코드를 빼고 남은 제목과 토막도 정리에 두지 않는다.
+    s = memo(tools, asked, MD + "\n## 코드\n### 1. OrderService\n- 메서드 토막\n" + CODE).settle(asked, true, null);
+    no(s.md(), "## 코드", "토막", "SEARCH");
+    eq(AiMd.questions(s.md()), 2);
 
     // 묻는 것이 없는 첫 정리에는 Moa 가 하나를 묻는다.
     s = memo(tools, asked, MD.replaceAll("(?s)1\\. 저장 중에.*", "없음\n")).settle(asked, true, null);
@@ -156,13 +160,47 @@ public final class AiMemoCheck {
     m = memo(tools, "진행", CODE, VUE);
     AiMemo.Said c = m.code(MD);
     has(c.text(), "lock()", "save(true)");
-    has(GOT.getLast(), "코드가 답에 없다: Order.vue");
+    has(GOT.toString(), "코드가 답에 없다: Order.vue");
     eq(m.msgs().getLast().content(), c.text());
     c = memo(tools, "진행", "네, 고치겠습니다.", CODE + VUE).code(MD);
     has(c.text(), "lock()", "save(true)");
     eq(AiMemo.left(MD, c.text()), List.of());
     c = memo(tools, "진행", "고칠 것이 없습니다.", "정말 없습니다.").code(MD);
     eq(c.text(), "고칠 것이 없습니다.");
+
+    // 보이기 전에 되짚는다: 처음 쓴 정리와, 더 물을 것이 없다는 정리.
+    String three = MD + "3. 저장에 실패하면 버튼을 다시 풀까요?\n   추천: 푼다\n";
+    m = memo(tools, asked, MD, "read {\"path\":\"src/OrderService.java\"}", three);
+    s = m.settle(asked, true, null);
+    eq(AiMd.questions(s.md()), 3);
+    has(GOT.getLast(), "되짚는다");
+    eq(m.msgs().getLast().content(), s.md());
+    eq(AiMd.questions(memo(tools, asked, MD, "그대로").settle(asked, true, null).md()), 2);
+    // 되짚다가 질문을 빠뜨리거나 엔진이 끊겨도 앞의 정리는 남는다.
+    eq(AiMd.questions(memo(tools, asked, MD, one).settle(asked, true, null).md()), 2);
+    eq(AiMd.questions(memo(tools, asked, MD, "OVER", "OVER").settle(asked, true, null).md()), 2);
+    // 답을 받아 고친 정리에 아직 물을 것이 있으면 되짚지 않는다.
+    memo(tools, "1번은 잠가 주세요", kept, "그대로").settle("1번은 잠가 주세요", true, p);
+    eq(GOT.size(), 1);
+    String none = one.replace("잠근다\n", "잠근다\n- 이미 두 번 들어간 주문은 그대로 둔다\n");
+    s = memo(tools, "모두 추천대로", none, none.replace("- 없음", "1. 저장에 실패하면 버튼을 다시 풀까요?")).settle("모두 추천대로", true, p);
+    eq(GOT.size(), 2);
+    eq(AiMd.questions(s.md()), 1);
+
+    // 다 정해진 뒤에 말을 더 적어도 정리를 고쳐 쓴다.
+    AiMemo.Paper over = AiMemo.unsaved(null, AiMd.shaped(none), asked);
+    s = memo(tools, "엑셀에도 넣어줘", none.replace("- 없음", "1. 엑셀 어느 칸에 넣을까요?")).settle("엑셀에도 넣어줘", true, over);
+    eq(AiMd.questions(s.md()), 1);
+
+    // 쓴 코드도 되짚어 틀린 곳을 앞 답에 넣는다.
+    m = memo(tools, "진행", CODE + VUE, "틀린 곳이 있다.\n\nsrc/OrderService.java\n<<<<<<< SEARCH\nvoid save() { lock(); }\n=======\nvoid save() { tryLock(); }\n>>>>>>> REPLACE\n");
+    c = m.code(MD);
+    has(c.text(), "tryLock()", "save(true)");
+    no(c.text(), "{ lock()", "틀린 곳이");
+    has(GOT.getLast(), "되짚는다");
+    eq(m.msgs().getLast().content(), c.text());
+    eq(memo(tools, "진행", CODE + VUE, "그대로").code(MD).text(), CODE + VUE);
+    eq(memo(tools, "진행", CODE + VUE, "OVER", "OVER").code(MD).text(), CODE + VUE);
 
     // 빈 답 · 끊긴 답 · 너무 긴 글은 한 번 다시 한다.
     eq(memo(tools, "a", "", "b").say().text(), "b");

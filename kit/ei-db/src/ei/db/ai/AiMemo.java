@@ -77,6 +77,25 @@ public final class AiMemo {
   private static final String BLANK = "답이 비어 있다. 지금까지 읽은 것으로 답을 쓴다.";
   private static final String ENOUGH = "더 찾지 않는다. 지금까지 읽은 것으로 답을 쓴다. 확인하지 못한 것은 확인하지 못했다고 적는다.";
 
+  /** 정리를 보이기 전에 스스로 되짚게 하는 글. */
+  private static final String REVIEW = """
+      앞의 정리를 요청한 사람에게 보이기 전에 되짚는다. 빠진 것이 있다고 보고 찾는다. 코드는 쓰지 않는다.
+      1. 요청한 일이 실제로 일어나는 차례를 처음부터 끝까지 따라간다. 단계마다 들어오는 것이 없을 때, 여럿일 때, 또 올 때, 순서가 바뀌어 올 때, 받지 말아야 할 것일 때, 하다가 실패할 때, 그 대상이 다른 일에 쓰이는 중일 때 어떻게 되는지 정리만 보고 답할 수 있어야 한다.
+      2. 이 일이 넣거나 바꾸는 자료마다, 그 자료를 저장하고 지우는 기존 코드를 도구로 찾아 읽는다. 다른 화면이나 배치가 나중에 저장할 때 이 일이 넣은 것을 지우거나 덮는지 본다. 이미 있는 것을 새것으로 바꾸는 일이면 거기 딸린 자료마다 이어받는지 새로 만드는지도 본다.
+      3. 정리가 짐작으로 정한 업무 규칙을 찾는다. 소스에도 요청에도 없는 것은 정한 것이 아니다.
+      4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
+      소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
+      더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
+  /** 쓴 코드를 보이기 전에 스스로 되짚게 하는 글. */
+  private static final String PROOF = """
+      방금 쓴 코드를 보이기 전에 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
+      1. 정리의 한 줄 한 줄마다(특히 「정해진 것」) 그 줄을 지키는 코드를 짚고, 실제로 들어올 값을 넣어 끝까지 따라간다. 처음 온 것만 보지 말고 없는 것, 여럿, 또 온 것, 순서가 바뀐 것, 실패한 것도 넣어 본다. 결과가 그 줄과 다르면 틀린 것이다.
+      2. 새로 쓴 import · 메서드 · 칼럼 가운데 소스에서 본 적이 없는 것은 도구로 찾아 확인한다.
+      3. 고친 기존 메서드와 쿼리를 부르는 다른 곳에서 결과가 달라지는지 본다. 시키지 않은 것이 달라지면 되돌린다.
+      틀린 곳이 없으면 「그대로」 라고만 쓴다. 있으면 틀린 곳만 고치는 꼴대로 쓴다. 방금 쓴 코드를 고칠 때는 SEARCH 에 방금 쓴 줄을 적고, 새 파일은 통째로 다시 써도 된다. 맞는 코드는 다시 쓰지 않는다.""";
+  /** 되짚어도 고칠 것이 없다는 답. */
+  private static final Pattern SAME = Pattern.compile("[\\s「\"'*`]*그대로[\\s\\S]{0,80}");
+
   private final int port;
   private final String effort;
   private final int limit;
@@ -272,6 +291,7 @@ public final class AiMemo {
       // 앞의 답은 온전하다. 다시 쓰던 것만 멈춘 것이다.
       if (s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
+    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants);
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
     if (bare.lines() > 0) {
@@ -286,7 +306,7 @@ public final class AiMemo {
       back(msgs.size(), bare.text());
       return new Settled(null, new Said(bare.text(), false), notices);
     }
-    String shaped = AiMd.shaped(bare.text());
+    String shaped = AiMd.shaped(bare.lines() > 0 ? AiMd.known(bare.text()) : bare.text());
     String before = was != null && AiMd.same(was, shaped) ? was : null;
     String md = AiMd.asking(shaped, before);
     List<String> gone = before == null ? List.of() : AiMd.gone(before, md, question);
@@ -306,6 +326,36 @@ public final class AiMemo {
     }
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
+  }
+
+  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리가 온전하지 않으면 앞의 것을 쓴다. */
+  private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
+    String md = AiMd.shaped(AiMd.bare(r.text()).text());
+    if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
+    int size = msgs.size();
+    view.again("빠진 것이 없는지 되짚는 중…");
+    Said s = second(REVIEW);
+    String why = s == null ? "답을 받지 못함"
+                 : s.stopped() ? "끝까지 받지 못함"
+                 : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
+                 : !AiMd.is(s.text()) ? "정리를 쓰지 않음"
+                 : !AiMd.gone(md, AiMd.shaped(AiMd.bare(s.text()).text()), REVIEW).isEmpty() ? "앞의 질문을 빠뜨림"
+                 : wrong(s.text(), question, was, wants).size() > wrong(r.text(), question, was, wants).size() ? "빠뜨린 것이 더 많음" : "";
+    AiCuts.note("정리 되짚기", why.isEmpty() ? "질문 " + AiMd.questions(md) + "개 → " + AiMd.questions(AiMd.shaped(AiMd.bare(s.text()).text())) + "개" : why + ". 앞의 정리를 씀");
+    if (why.isEmpty()) return s;
+    back(size, r.text());
+    return r;
+  }
+
+  /** 온전한 답을 받은 뒤에 한 번 더 묻는다. 엔진이 답하지 못하면 null: 앞의 답까지 버리지 않는다. */
+  private @Nullable Said second(String text) throws InterruptedException {
+    try {
+      return ask(text);
+    }
+    catch (IOException e) {
+      AiCuts.note("실패", "한 번 더 묻지 못함: " + AiChat.why(e));
+      return null;
+    }
   }
 
   /** 정리로 쓸 수 없는 까닭들. 없으면 빈 목록. */
@@ -360,8 +410,27 @@ public final class AiMemo {
       else back(size, r.text());
       if (r.stopped()) return r;
     }
+    if (!written(r.text())) return r;
+    r = finished(md, r);
+    return md.isBlank() || r.stopped() ? r : proved(r);
+  }
+
+  /** 되짚어 틀린 곳을 고친 답. 고칠 것이 없거나 받지 못했으면 그대로다. */
+  private Said proved(Said r) throws InterruptedException {
+    int size = msgs.size();
+    view.again("쓴 코드를 정리와 맞춰 보는 중…");
+    Said s = second(PROOF);
+    boolean fixes = s != null && !s.stopped() && written(s.text());
+    String both = fixes ? AiEdits.amended(r.text(), AiEdits.headed(s.text())) : r.text();
+    AiCuts.note("코드 되짚기", fixes ? "틀린 곳을 고쳐 앞 답에 넣음" : s == null ? "답을 받지 못함" : s.stopped() ? "끝까지 받지 못해 앞 답을 씀" : "고칠 것이 없다고 함");
+    back(size, both);
+    return new Said(both, stop.get());
+  }
+
+  /** 정리에 적은 파일이 빠졌으면 한 번 더 받아 이은 답. */
+  private Said finished(String md, Said r) throws IOException, InterruptedException {
     List<String> left = left(md, r.text());
-    if (left.isEmpty() || !written(r.text())) return r;
+    if (left.isEmpty()) return r;
     int size = msgs.size();
     AiCuts.note("빠진 파일", "정리에 있는데 코드가 없어 다시 물음: " + String.join(", ", left));
     view.again("빠진 파일을 마저 쓰는 중…");

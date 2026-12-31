@@ -195,6 +195,80 @@ public final class AiEdits {
     return out + rest;
   }
 
+  private static final Pattern NAMED = Pattern.compile("[\\w$./\\\\-]+\\.(?:java|kt|xml|vue|[jt]sx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
+
+  /**
+   * 스스로 되짚은 답 second 의 코드를 first 에 넣은 답. SEARCH 가 first 가 새로 쓴 코드에 있으면 그 자리에서 고치고, 같은 SEARCH 의 묶음과 다시 쓴 새 파일은 바꾼다.
+   * 넣을 자리가 first 에 없는 코드는 끝에 잇는다. 넣은 코드의 설명은 버린다.
+   */
+  public static String amended(String first, String second) {
+    String out = first.replace("\r", "");
+    String a = THINK.matcher(second.replace("\r", "")).replaceAll("");
+    List<int[]> all = blocks(a);
+    int count = all.size();
+    all.addAll(plains(a));
+    all.sort(Comparator.comparingInt(x -> x[0]));
+    StringBuilder rest = new StringBuilder();
+    int from = 0;
+    for (int[] at : all) {
+      String head = a.substring(from, at[0]).replaceAll("(?m)^[ \\t]*```.*$", "").strip();
+      String code = a.substring(at[0], at[1]);
+      String next = count > 0 && BLOCK.matcher(code).matches() ? mended(out, code) : rewritten(out, head, code);
+      if (next != null) out = next;
+      else rest.append("\n\n").append(head).append('\n').append(code);
+      from = at[1];
+    }
+    return rest.isEmpty() ? out : out.stripTrailing() + rest + "\n";
+  }
+
+  /** 고친 묶음이 들어 있지 않은 코드 블록마다 [시작, 끝). */
+  private static List<int[]> plains(String answer) {
+    List<int[]> blocks = blocks(answer);
+    List<int[]> out = new ArrayList<>();
+    Matcher m = FENCE.matcher(answer);
+    while (m.find()) {
+      int start = m.start();
+      int end = m.end();
+      if (blocks.stream().noneMatch(b -> b[0] < end && start < b[1])) out.add(new int[]{start, end});
+    }
+    return out;
+  }
+
+  /** 답이 새로 쓴 코드의 한 곳을 묶음 block 으로 고친 답. 자리가 없거나 여러 곳이면 null. */
+  private static String mended(String answer, String block) {
+    Matcher b = BLOCK.matcher(block);
+    if (!b.matches() || b.group(1).isBlank()) return null;
+    List<int[]> same = new ArrayList<>();
+    List<int[]> in = new ArrayList<>();
+    Matcher m = BLOCK.matcher(answer);
+    while (m.find()) {
+      if (m.group(1).strip().equals(b.group(1).strip())) same.add(new int[]{m.start(), m.end()});
+      else if (find(m.group(2), block)[0] >= 0) in.add(new int[]{m.start(2), m.end(2)});
+    }
+    if (same.size() == 1) return answer.substring(0, same.get(0)[0]) + block + answer.substring(same.get(0)[1]);
+    for (int[] at : plains(answer)) if (find(answer.substring(at[0], at[1]), block)[0] >= 0) in.add(at);
+    if (!same.isEmpty() || in.size() != 1) return null;
+    int[] at = in.get(0);
+    Result r = piece(answer.substring(at[0], at[1]), block, true);
+    return r.failed().isEmpty() ? answer.substring(0, at[0]) + r.text() + answer.substring(at[1]) : null;
+  }
+
+  /** 답의 새 파일 하나를 다시 쓴 코드로 바꾼 답. 그 파일이 답에 하나가 아니거나 조각만 쓴 코드면 null. */
+  private static String rewritten(String answer, String head, String code) {
+    String line = head.substring(head.lastIndexOf('\n') + 1);
+    Matcher name = NAMED.matcher(line);
+    if (!name.find()) return null;
+    List<int[]> was = new ArrayList<>();
+    for (int[] at : plains(answer)) {
+      String above = answer.substring(0, at[0]).stripTrailing();
+      Matcher m = NAMED.matcher(above.substring(above.lastIndexOf('\n') + 1));
+      if (m.find() && (("/" + m.group()).endsWith("/" + name.group()) || ("/" + name.group()).endsWith("/" + m.group()))) was.add(at);
+    }
+    if (was.size() != 1) return null;
+    int[] at = was.get(0);
+    return line.contains("새 파일") || code.length() >= (at[1] - at[0]) * WHOLE ? answer.substring(0, at[0]) + code + answer.substring(at[1]) : null;
+  }
+
   /** 이보다 짧은 문장(글자)은 되풀이해도 둔다. */
   private static final int REPEATED = 20;
   private static final Pattern FILE_LINE = Pattern.compile("^\\s*[*#\\s]*(?:새\\s*)?파일[*]*\\s*[:：].*");

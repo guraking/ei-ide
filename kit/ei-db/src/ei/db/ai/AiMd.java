@@ -181,6 +181,24 @@ public final class AiMd {
     return b.toString();
   }
 
+  /** 아는 제목 아래의 글만. 진행 전에 적은 코드를 빼고 나면 그 제목과 토막은 쓸모가 없다. */
+  static String known(String text) {
+    StringBuilder b = new StringBuilder();
+    List<String> dropped = new ArrayList<>();
+    boolean in = true;
+    for (String l : text.split("\\R", -1)) {
+      Matcher o = OTHER.matcher(l);
+      if (HEAD.matcher(l).matches()) in = true;
+      else if (l.startsWith("##") && o.matches()) {
+        in = false;
+        dropped.add(o.group(1));
+      }
+      if (in) b.append(l).append('\n');
+    }
+    if (!dropped.isEmpty()) AiCuts.note("진행 전 코드", "코드를 뺀 뒤 남은 제목도 뺌: " + String.join(" / ", dropped));
+    return b.toString();
+  }
+
   private static String titled(List<String> want) {
     for (String l : want) {
       String s = plain(l);
@@ -400,7 +418,7 @@ public final class AiMd {
    */
   public static List<String> gone(String was, String now, String answer) {
     if (alone(answer) || ALL_ADVICE.matcher(answer).find()) return List.of();
-    List<List<String>> before = questions(section(was, ASK));
+    List<List<String>> before = new ArrayList<>(questions(section(was, ASK)));
     before.removeIf(q -> q.get(0).endsWith(MINE));
     int told = Math.max(0, items(settled(now)) - items(settled(was)));
     if (before.size() - told <= questions(now)) return List.of();
@@ -432,6 +450,10 @@ public final class AiMd {
 
   /** 아니라고 하는 말. */
   private static final Pattern NOT = Pattern.compile("않|못|없|말고|(?:^|\\s)안\\s|제외|금지");
+  /** 아직 정하지 않았다는 말. 정해지면 사라지는 것이라 뜻이 바뀐 것이 아니다. */
+  private static final Pattern YET = Pattern.compile("[^.。(]*(?:아직|정해지지|정하지|확정되지)[^.。)]*(?:않|못|없)[^.。)]*");
+
+  private static long nots(String line) { return NOT.matcher(YET.matcher(line).replaceAll("")).results().count(); }
 
   /** 앞의 정리 was 에서 정해진 것 가운데 새 정리 now 에서 뜻이 뒤집힌 것으로 보이는 것: 「앞 → 지금」. */
   public static List<String> flipped(String was, String now) {
@@ -448,7 +470,7 @@ public final class AiMd {
         if (line.equals(l)) break;
         best = Math.max(best, both.size());
       }
-      if (best * 2 >= mine.size() && NOT.matcher(l).results().count() != NOT.matcher(near).results().count()) out.add(l.replaceFirst("^- ", "") + " → " + near.strip().replaceFirst("^- ", ""));
+      if (best * 2 >= mine.size() && nots(l) != nots(near)) out.add(l.replaceFirst("^- ", "") + " → " + near.strip().replaceFirst("^- ", ""));
     }
     return out;
   }

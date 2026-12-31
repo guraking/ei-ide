@@ -134,6 +134,7 @@ public final class AiMdCheck {
     eq("뒤집힘", AiMd.flipped(two, two.replace("바꾸지 않는다", "모두 바꾼다")), List.of("완료된 주문은 바꾸지 않는다 → 완료된 주문은 모두 바꾼다"));
     eq("다듬으면 그대로", AiMd.flipped(two, two.replace("바꾸지 않는다", "바꾸지 않음(조회만)")), List.of());
     eq("같으면 그대로", AiMd.flipped(two, two), List.of());
+    eq("정해진 뒤 「아직」 이 빠진 것은 뒤집힘이 아니다", AiMd.flipped(two.replace("저장을 막는다", "저장을 막는다. 알릴 사람은 아직 정해지지 않았다."), two), List.of());
     // 고칠 곳에 적었어도 고치지 않겠다는 파일은 세지 않는다.
     eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n- D.java: 같이 고치지 않으면 안 된다\n"), Set.of("A.java", "B.vue", "D.java"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
