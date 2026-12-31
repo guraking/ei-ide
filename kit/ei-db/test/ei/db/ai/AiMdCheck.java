@@ -124,6 +124,12 @@ public final class AiMdCheck {
     eq("고친 답이 맞다", AiMd.asking(more, settled), more);
     String none = AiMd.shaped(settled.substring(0, settled.indexOf("## 확인이 필요한 것")) + "## 확인이 필요한 것\n더 정할 것이 없습니다.");
     eq("더 물을 것 없음", AiMd.questions(AiMd.asking(none, settled)), 0);
+    // 정해진 것이 하나라도 사라지면 안다. 말을 다듬었거나 다른 제목 아래로 옮긴 것은 괜찮다.
+    String two = settled.replace("- 완료된 주문은 바꾸지 않는다", "- 완료된 주문은 바꾸지 않는다\n- 담당자가 없으면 저장을 막는다");
+    eq("하나만 빠짐", AiMd.forgotten(two, settled), List.of("담당자가 없으면 저장을 막는다"));
+    eq("그대로", AiMd.forgotten(two, two), List.of());
+    eq("다듬음", AiMd.forgotten(two, two.replace("바꾸지 않는다", "바꾸지 않음(조회만)")), List.of());
+    eq("다시 물으면 빠진 것", AiMd.forgotten(two, settled.replace("1. ", "1. 담당자가 없으면 저장을 막을까요?\n\n2. ")), List.of("담당자가 없으면 저장을 막는다"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
     String went = AiMd.agreed(settled, "추천대로 진행해줘");
     eq("남은 질문 없음", AiMd.questions(went), 0);

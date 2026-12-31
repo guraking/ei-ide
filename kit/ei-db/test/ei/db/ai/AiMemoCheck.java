@@ -115,6 +115,14 @@ public final class AiMemoCheck {
     Files.writeString(q.file(), Files.readString(q.file()).replace("조회 화면", "조회 화면과 엑셀"));
     has(q.fresh().md(), "조회 화면과 엑셀");
 
+    // 정해진 것이 하나 사라지면 다시 쓰게 하고, 그래도 없으면 알린다.
+    AiMemo.Paper two = AiMemo.unsaved(null, AiMd.shaped(kept.replace("잠근다\n", "잠근다\n- 엑셀에는 넣지 않는다\n")), asked);
+    s = memo(tools, "취소 표시로 보여요", one, one.replace("잠근다\n", "잠근다\n- 엑셀에는 넣지 않는다\n- 취소로 표시한다\n")).settle("취소 표시로 보여요", true, two);
+    has(GOT.getLast(), "앞에서 정해진 것이 사라졌다", "엑셀에는 넣지 않는다");
+    eq(s.notices(), List.of());
+    s = memo(tools, "취소 표시로 보여요", one, one).settle("취소 표시로 보여요", true, two);
+    has(s.notices().toString(), "정해진 것 가운데", "엑셀에는 넣지 않는다");
+
     // 진행 전의 코드는 빼고 정리를 다시 받는다.
     s = memo(tools, asked, CODE, MD).settle(asked, true, null);
     has(s.md(), "## 고칠 곳");

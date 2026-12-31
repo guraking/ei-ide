@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,9 @@ public final class AiMd {
     return "\n\n[진행] 사용자가 진행하라고 했다. 아래 정리대로 코드를 쓴다. 정리에 적힌 곳은 빠짐없이 고치고, 정리에 없는 곳은 고치지 않는다. 답을 받지 못한 확인 사항은 추천대로 한다. "
            + "고칠 줄을 글자 그대로 적을 수 있게, 앞에서 읽지 않았거나 지워진 파일은 다시 읽는다. 파일 이름은 경로까지 적는다.\n\n" + md.strip() + "\n";
   }
+
+  /** 사용자가 파일을 직접 고친 정리를 AI 에게 알리는 글. */
+  public static String edited(String md) { return "[사용자가 직접 고친 정리] 앞의 정리 대신 이것을 쓴다.\n" + md + "\n"; }
 
   // ── 「진행」 · 「착수」 ──
 
@@ -402,6 +406,27 @@ public final class AiMd {
     if (before.size() - told <= questions(now)) return List.of();
     List<String> out = new ArrayList<>();
     for (List<String> q : before) out.add(q.get(0));
+    return out;
+  }
+
+  /** 앞의 정리 was 에서 정해진 것 가운데 새 정리 now 의 어느 줄에도 없는 것. 통째로 빠진 것은 {@link #asking} 이 되살려 세지 않는다. */
+  public static List<String> forgotten(String was, String now) {
+    if (settled(now).isEmpty()) return List.of();
+    List<Set<String>> lines = new ArrayList<>();
+    List<String> asked = section(now, ASK);
+    for (String l : now.split("\\R")) if (!asked.contains(l)) lines.add(AiPrompt.grams(l));
+    List<String> out = new ArrayList<>();
+    for (String l : settled(was)) {
+      Set<String> mine = AiPrompt.grams(l);
+      if (l.startsWith(" ") || mine.isEmpty()) continue;
+      int best = 0;
+      for (Set<String> line : lines) {
+        Set<String> both = new HashSet<>(line);
+        both.retainAll(mine);
+        best = Math.max(best, both.size());
+      }
+      if (best * 2 < mine.size()) out.add(l.replaceFirst("^- ", ""));
+    }
     return out;
   }
 

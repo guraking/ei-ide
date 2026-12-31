@@ -1207,7 +1207,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (now == a.paper()) return a;
     onTurn(t -> t.notice(EiDbBundle.message("ai.md.edited", now.file().getFileName().toString())));
     return new Ask(a.shown(), a.question(), a.given(), a.want(), a.go(), a.pics(), a.live(), a.past(), a.old(),
-                   a.aside() + (a.go() ? "" : "[사용자가 직접 고친 정리] 앞의 정리 대신 이것을 쓴다.\n" + now.md() + "\n"), now, a.read(), a.effort(), a.db(), a.aboutDb(), a.source());
+                   a.aside() + (a.go() ? "" : AiMd.edited(now.md())), now, a.read(), a.effort(), a.db(), a.aboutDb(), a.source());
   }
 
   /** 에디터에서 고치고 아직 저장하지 않은 파일의 지금 글. */

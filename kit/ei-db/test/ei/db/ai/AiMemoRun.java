@@ -42,6 +42,7 @@ public final class AiMemoRun {
       Thread.sleep(WAIT);
       String question = Files.readString(asked).replace("\uFEFF", "").strip();
       long from = System.currentTimeMillis();
+      AiMemo.Paper was = paper;
       if (paper != null) paper = paper.fresh();
       AiMd.Go go = AiMd.go(question, paper != null && paper.done());
       if (paper != null && AiMd.alone(question) && (go == AiMd.Go.HOLD || go == AiMd.Go.UNSURE)) {
@@ -54,7 +55,7 @@ public final class AiMemoRun {
       List<AiChat.Message> msgs = new ArrayList<>();
       msgs.add(AiChat.Message.system(system));
       msgs.addAll(live);
-      String text = question;
+      String text = (paper == was || go == AiMd.Go.GO ? "" : AiMd.edited(paper.md())) + question;
       if (code && !AiMd.agreed(paper.md(), question).equals(paper.md())) paper = AiMemo.saved(paper, AiMd.agreed(paper.md(), question), question, work.resolve("정리"), LocalDate.now());
       if (code) text += AiMd.go(paper.md()) + AnswerWhole.CHANGE;
       else if ((paper == null || paper.done()) && !wants) text += AiPrompt.EXPLAIN;

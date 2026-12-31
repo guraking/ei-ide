@@ -294,6 +294,11 @@ public final class AiMemo {
       AiCuts.note("사라진 질문", String.join(" / ", gone));
       notices.add("앞에서 물은 것 가운데 답을 받지 못하고 정리에서 사라진 것이 있습니다. 앞에서 물은 것:\n- " + String.join("\n- ", gone));
     }
+    List<String> forgotten = before == null ? List.of() : AiMd.forgotten(before, md);
+    if (!forgotten.isEmpty()) {
+      AiCuts.note("사라진 정해진 것", String.join(" / ", forgotten));
+      notices.add("앞에서 정해진 것 가운데 정리에 보이지 않는 것이 있습니다. 바꾼 것이 아니면 다시 적어 달라고 해 주세요:\n- " + String.join("\n- ", forgotten));
+    }
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
   }
@@ -306,6 +311,8 @@ public final class AiMemo {
     if (was != null && AiMd.same(was, md)) {
       List<String> gone = AiMd.gone(was, md, question);
       if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
+      List<String> forgotten = AiMd.forgotten(was, md);
+      if (!forgotten.isEmpty()) out.add("앞에서 정해진 것이 사라졌다. 이번 답으로 바뀐 것이면 바뀐 대로, 아니면 그대로 「정해진 것」 에 다시 적는다: " + String.join(" / ", forgotten));
     }
     else for (String line : AiItems.lines(AiItems.missing(question, md))) out.add("요청의 " + line + " 이(가) 정리에 없다. 고칠 것이 없으면 그 번호와 까닭을 「손대지 않는 곳」 에 적는다.");
     return out;
