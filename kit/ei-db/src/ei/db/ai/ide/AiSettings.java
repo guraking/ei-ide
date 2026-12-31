@@ -28,6 +28,7 @@ public final class AiSettings {
 
   public static final class Page implements Configurable {
     private TextFieldWithBrowseButton folder;
+    private TextFieldWithBrowseButton md;
     private JBCheckBox hide;
     private JBLabel status;
 
@@ -38,6 +39,8 @@ public final class AiSettings {
     public JComponent createComponent() {
       folder = new TextFieldWithBrowseButton();
       folder.addBrowseFolderListener(null, FileChooserDescriptorFactory.createSingleFolderDescriptor());
+      md = new TextFieldWithBrowseButton();
+      md.addBrowseFolderListener(null, FileChooserDescriptorFactory.createSingleFolderDescriptor());
       hide = new JBCheckBox(EiDbBundle.message("ai.settings.hide"));
       status = new JBLabel();
       status.setAllowAutoWrapping(true);
@@ -49,6 +52,7 @@ public final class AiSettings {
         .addLabeledComponent(EiDbBundle.message("ai.settings.folder"), folder)
         .addComponent(status)
         .addComponent(row(check))
+        .addLabeledComponent(EiDbBundle.message("ai.settings.md"), md)
         .addComponentFillVertically(new JBLabel(), 0)
         .getPanel();
     }
@@ -62,7 +66,7 @@ public final class AiSettings {
 
     @Override
     public boolean isModified() {
-      return !folder.getText().trim().equals(shown()) || hide.isSelected() != hidden();
+      return !folder.getText().trim().equals(shown()) || hide.isSelected() != hidden() || !md.getText().trim().equals(AiMdFiles.common().toString());
     }
 
     @Override
@@ -79,6 +83,14 @@ public final class AiSettings {
         }
         if (!AiEngine.isHome(dir)) throw new ConfigurationException(EiDbBundle.message("ai.folder.invalid", text));
       }
+      Path into = null;
+      String kept = md.getText().trim();
+      if (!kept.isEmpty() && !kept.equals(AiMdFiles.common().toString())) {
+        into = AiMdFiles.path(kept);
+        if (into == null || !AiMdFiles.writable(into)) throw new ConfigurationException(EiDbBundle.message("ai.settings.md.invalid", kept));
+      }
+      if (into != null || kept.isEmpty()) AiMdFiles.chooseCommon(into);
+      md.setText(AiMdFiles.common().toString());
       PropertiesComponent p = PropertiesComponent.getInstance();
       p.setValue(AiAvailability.HIDE_KEY, hide.isSelected());
       if (folderChanged) {
@@ -102,6 +114,7 @@ public final class AiSettings {
     @Override
     public void reset() {
       folder.setText(shown());
+      md.setText(AiMdFiles.common().toString());
       hide.setSelected(hidden());
       showStatus();
     }

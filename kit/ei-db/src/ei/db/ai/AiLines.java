@@ -19,6 +19,61 @@ public final class AiLines {
     @Override public String toString() { return lines == null ? name : name + ":" + lines; }
   }
 
+  /** 조각 was 가 파일 글 file 의 몇 번째 줄(0부터)에서 시작하는가. 들여쓰기는 보지 않는다. 없거나 여러 곳이면 -1. */
+  public static int at(String file, String was) {
+    String[] all = file.split("\n", -1);
+    List<String> want = new java.util.ArrayList<>();
+    for (String l : was.strip().split("\n", -1)) want.add(l.strip());
+    if (was.isBlank()) return -1;
+    int found = -1;
+    for (int k = 0; k + want.size() <= all.length; k++) {
+      boolean same = true;
+      for (int j = 0; same && j < want.size(); j++) same = all[k + j].strip().equals(want.get(j));
+      if (!same) continue;
+      if (found >= 0) return -1;
+      found = k;
+    }
+    return found;
+  }
+
+  /**
+   * 고친 코드의 줄마다 원본 파일의 줄 번호(1부터). 새로 넣거나 바꾼 줄은 0.
+   * changes 는 {fromA, toA, fromB, toB}(A 는 고치기 전 조각, B 는 고친 코드, 0부터 · to 는 안 들어감), start 는 조각이 원본에서 시작하는 줄(0부터).
+   */
+  public static int[] numbers(List<int[]> changes, int lines, int start) {
+    int[] out = new int[lines];
+    int a = 0;
+    int b = 0;
+    for (int[] c : changes) {
+      while (b < Math.min(c[2], lines)) out[b++] = start + ++a;
+      b = Math.min(c[3], lines);
+      a = c[1];
+    }
+    while (b < lines) out[b++] = start + ++a;
+    return out;
+  }
+
+  /** 고치기 전 조각에서 처음 바뀌는 줄의 원본 줄 번호(1부터). 바뀐 것이 없으면 조각의 첫 줄. */
+  public static int first(List<int[]> changes, int start) {
+    return start + 1 + (changes.isEmpty() ? 0 : changes.get(0)[0]);
+  }
+
+  /**
+   * 바뀐 줄들(changed, 0부터 · to 는 안 들어감) 사이에서 접어 둘 안 바뀐 줄 범위(0부터 · to 는 안 들어감).
+   * 바뀐 줄 앞뒤 keep 줄과 맨 첫 줄은 남기고, least 줄보다 짧은 곳은 접지 않는다.
+   */
+  public static List<int[]> folds(List<int[]> changed, int lines, int keep, int least) {
+    List<int[]> out = new java.util.ArrayList<>();
+    if (changed.isEmpty()) return out;
+    int from = 1;
+    for (int k = 0; k <= changed.size(); k++) {
+      int to = k < changed.size() ? changed.get(k)[0] - keep : lines;
+      if (to - from >= least) out.add(new int[] {from, to});
+      if (k < changed.size()) from = Math.max(from, changed.get(k)[1] + keep);
+    }
+    return out;
+  }
+
   /** 함수들을 감싼 것(화면의 useOrder)이 이보다 길면(글자) 안의 함수들을 적는다. */
   private static final int WRAPPER = 6_000;
   /** 「120~260」 · 「L120-L260」 · 「120줄~260줄」 · 「120」. */
@@ -68,7 +123,10 @@ public final class AiLines {
     return head + b + (k <= last ? "…(자리가 모자라 여기까지. 이어서 보려면 「필요: " + name + " " + new Range(k, last) + "」)\n" : "");
   }
 
-  /** 일부만 보낸 파일의 메서드 · 쿼리가 있는 줄들과 이어서 읽는 법. limit 글자까지. */
+  /** 줄 범위를 못 적은 메서드 · 쿼리의 이름만 적는 길이(글자). */
+  private static final int MAP_NAMES = 1_500;
+
+  /** 일부만 보낸 파일의 메서드 · 쿼리가 있는 줄들과 이어서 읽는 법. 줄 범위는 limit 글자까지, 남은 것은 이름만. */
   public static String map(String text, String name, int limit) {
     int[] at = {0, 1};
     StringBuilder b = new StringBuilder("[" + name + " 전체 " + line(text, at, text.length()) + "줄] 못 받은 곳은 「필요: " + name + " 120~260」 처럼 줄 범위로 달라고 한다.");
@@ -78,7 +136,17 @@ public final class AiLines {
     for (AiMethods.Method m : all) {
       String one = open + m.name() + " " + new Range(line(text, at, m.from()), line(text, at, m.to() - 1));
       if (b.length() + one.length() > limit) {
-        b.append(" …");
+        // 줄 범위를 적을 자리가 없어도 남은 이름은 알린다. 이름을 알아야 달라고 할 수 있다.
+        List<String> rest = new java.util.ArrayList<>();
+        for (AiMethods.Method r : all.subList(all.indexOf(m), all.size())) rest.add(r.name());
+        StringBuilder names = new StringBuilder();
+        int told = 0;
+        for (String r : rest) {
+          if (names.length() + r.length() > MAP_NAMES) break;
+          names.append(told++ == 0 ? "" : ", ").append(r);
+        }
+        b.append(" … 그 뒤 ").append(rest.size()).append("개(이름만): ").append(names).append(told < rest.size() ? ", …" : "");
+        if (told < rest.size()) AiCuts.note("파일 지도 " + (limit + MAP_NAMES) + "자", name + " 의 쿼리 · 메서드 이름 " + (rest.size() - told) + "개를 적지 못함: " + String.join(", ", rest.subList(told, rest.size())));
         break;
       }
       b.append(one);

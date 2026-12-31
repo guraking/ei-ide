@@ -663,7 +663,7 @@ public final class FixRank {
   }
 
   /** 「AI 대화」 창에 보내는 질문. */
-  public static final String FIX_QUESTION = "위 [요청] 대로 고친 코드를 파일마다 보여 줘. 바뀐 메서드 · 쿼리 · 태그만 통째로 쓰고, 안 바뀐 곳은 쓰지 마. 고칠 곳이 더 필요하면 마지막에 이름만 적어 줘.";
+  public static final String FIX_QUESTION = "위 [요청] 대로 고쳐 줘. 위 소스 말고 고칠 곳이 더 있으면 찾아서 같이 적어 줘.";
 
   /** 대화 창에 같이 보내는 소스 글자 수(모두 · 한 곳). */
   private static final int CHAT_TOTAL = 40_000;

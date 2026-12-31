@@ -3,6 +3,9 @@ package ei.db.ai;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -37,8 +40,8 @@ public final class AiLinks {
   public static List<String> files(String text) {
     Set<String> out = new LinkedHashSet<>();
     Matcher m = FILE.matcher(text);
-    while (m.find() && out.size() < MAX_FILES) out.add(m.group(1));
-    return List.copyOf(out);
+    while (m.find()) out.add(m.group(1));
+    return AiCuts.first(List.copyOf(out), MAX_FILES, "글에 적힌 파일");
   }
 
   private static final Pattern MEMBER = Pattern.compile("(?:[a-z][\\w$]*\\.)*([A-Za-z_$][\\w$]*)[.#]([A-Za-z_$][\\w$]*)");
@@ -60,6 +63,17 @@ public final class AiLinks {
     }
     bare(html.substring(last), href, b);
     return b.toString();
+  }
+
+  /** 폴더가 둘 넘게 붙은 경로. 링크 주소 안의 것은 앞 글자로 걸러진다. */
+  private static final Pattern LONG_PATH = Pattern.compile("(?<![\\w/.\"=:$@-])([\\w$@.가-힣-]+)/(?:[\\w$@.가-힣-]+/)+([\\w$@가-힣-]+(?:\\.[\\w-]+)+)(?![\\w/])");
+
+  /** 화면에 보일 글(HTML)의 긴 경로를 파일 이름으로 줄인다. 같은 이름이 다른 경로로 또 나오면 맨 앞 폴더를 남긴다(a/…/X.java). */
+  public static String brief(String html) {
+    Map<String, Set<String>> paths = new HashMap<>();
+    for (Matcher m = LONG_PATH.matcher(html); m.find(); ) paths.computeIfAbsent(m.group(2), x -> new HashSet<>()).add(m.group());
+    if (paths.isEmpty()) return html;
+    return LONG_PATH.matcher(html).replaceAll(m -> Matcher.quoteReplacement(paths.get(m.group(2)).size() > 1 ? m.group(1) + "/…/" + m.group(2) : m.group(2)));
   }
 
   private static void bare(String text, Function<String, String> href, StringBuilder b) {
@@ -231,5 +245,31 @@ public final class AiLinks {
       out.add(new int[]{from, m.to()});
     }
     return out;
+  }
+  /**
+   * 찾는 동안 보낸 것들(파일 경로 · 「경로 (a~b줄)」 · 「검색 「…」」 · 「파일 「…」」 · 「테이블 …」)을 사람이 보는 목록으로 줄인다.
+   * 같은 파일은 한 줄에 모아 횟수를 적고 파일 이름만 보인다(이름이 같은 파일이 있으면 맨 앞 폴더를 붙인다). 검색은 아래에 따로 모은다.
+   */
+  public static String listed(java.util.List<String> sent) {
+    java.util.Map<String, Integer> files = new java.util.LinkedHashMap<>();
+    java.util.Map<String, Integer> searches = new java.util.LinkedHashMap<>();
+    for (String one : sent) {
+      String line = one.strip();
+      if (line.isEmpty()) continue;
+      if (line.startsWith("검색") || line.startsWith("파일 「") || line.startsWith("테이블 ")) searches.merge(line, 1, Integer::sum);
+      else files.merge(line.replaceAll("\\s*\\([^()]*줄\\)\\s*$", ""), 1, Integer::sum);
+    }
+    java.util.Map<String, Integer> names = new java.util.HashMap<>();
+    for (String path : files.keySet()) names.merge(path.substring(path.lastIndexOf('/') + 1), 1, Integer::sum);
+    StringBuilder b = new StringBuilder();
+    for (java.util.Map.Entry<String, Integer> e : files.entrySet()) {
+      String path = e.getKey();
+      String name = path.substring(path.lastIndexOf('/') + 1);
+      boolean twin = names.get(name) > 1 && path.contains("/");
+      b.append(twin ? path.substring(0, path.indexOf('/')) + "/…/" + name : name).append(e.getValue() > 1 ? " (" + e.getValue() + "번)" : "").append('\n');
+    }
+    if (!searches.isEmpty() && b.length() > 0) b.append('\n');
+    for (java.util.Map.Entry<String, Integer> e : searches.entrySet()) b.append(e.getKey()).append(e.getValue() > 1 ? " (" + e.getValue() + "번)" : "").append('\n');
+    return b.toString().stripTrailing();
   }
 }

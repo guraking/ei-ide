@@ -55,6 +55,9 @@ public final class PlanCheck {
     eq(Plan.onlyNeeds("### 계획\n1. 파일: A.java\n   할 일: x\n필요: B"), false);
     eq(Plan.onlyNeeds("```java\n// 필요: B\n```"), false);
     eq(Plan.needs("필요: 없음"), "[]");
+    eq(Plan.needs("조건 차이를 확인하겠습니다.필요: src/a/IssueTab.vue 239~520"), "[src/a/IssueTab.vue:239~520]");
+    eq(Plan.needs("수정이 필요: 없는 문장"), "[]");
+    eq(Plan.searches("더 찾겠습니다. 검색: selectIssueStatusCount"), "[selectIssueStatusCount]");
     eq(Plan.other("고칠 파일: `OrderDto.java`"), "OrderDto.java");
     eq(Plan.other("설명만 있다"), "");
 
@@ -86,6 +89,21 @@ public final class PlanCheck {
     eq(AiRules.under("C:\\w\\Order-API\\src\\A.java", first), true);
     eq(AiRules.under("/w/order-api2/A.java", first), false);
     eq(AiRules.first(AiRules.TEMPLATE), "[]");
+    eq(Plan.searches("검색: 이슈.*공유|공유.*이슈\n검색: MAX(SEQ), 1 @ *Mapper.xml", true), "[이슈.*공유|공유.*이슈, MAX(SEQ), 1 @ *Mapper.xml]");
+    // 글로 적은 검색도 여러 줄에 걸쳐 찾는 「.*」 과 「\\(」 는 그대로 둔다.
+    eq(Plan.searches("검색: `\\(SELECT.*FROM TB_PIECE`"), "[\\(SELECT.*FROM TB_PIECE]");
+    StringBuilder nine = new StringBuilder();
+    for (int i = 1; i <= 9; i++) nine.append("필요: File").append(i).append(".java\n");
+    eq(Plan.needs(nine.toString()).size(), 9);
+    String mixed = "메모: 본 것\n\n필요: 검색: handleFileUpload\n필요: 검색: mapsUseYn\n\n있어야 확정할 수 있다.\n";
+    eq(Plan.searches(mixed), "[handleFileUpload, mapsUseYn]");
+    eq(Plan.needs(mixed), "[]");
+    List<String> editable = AiRules.editable("- 먼저 볼 곳: order-api\n- 수정 범위: order-api, order-web/src/modules/order\n");
+    eq(editable, "[order-api, order-web/src/modules/order]");
+    eq(AiRules.under("C:\\w\\order-web\\src\\modules\\order\\A.vue", editable), true);
+    eq(AiRules.under("C:/w/order-web/src/modules/project/A.vue", editable), false);
+    eq(AiRules.editable("- 표는 CommonGrid"), "[]");
+    eq(AiRules.editableNote(List.of()), "");
     String log = """
       e5\u001fHEAD@{2026-12-25 09:10}\u001fcommit: 내 것
       d4\u001fHEAD@{2026-12-25 09:00}\u001fmerge feature/a: Merge made by the 'ort' strategy.

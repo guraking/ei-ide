@@ -175,6 +175,100 @@ public final class AiEdits {
     return out.append(tail) + "\n" + second;
   }
 
+  /** 답의 묶음 가운데 SEARCH 가 같은 것을 고쳐 쓴 묶음으로 바꾼 답. 같은 SEARCH 가 없는 묶음은 끝에 잇는다. */
+  public static String swapped(String answer, String fixes) {
+    String out = answer;
+    StringBuilder rest = new StringBuilder();
+    Matcher fix = BLOCK.matcher(fixes);
+    while (fix.find()) {
+      String search = fix.group(1).strip();
+      boolean put = false;
+      Matcher old = BLOCK.matcher(out);
+      while (old.find()) {
+        if (!old.group(1).strip().equals(search)) continue;
+        out = out.substring(0, old.start()) + fix.group() + out.substring(old.end());
+        put = true;
+        break;
+      }
+      if (!put) rest.append("\n\n").append(fix.group());
+    }
+    return out + rest;
+  }
+
+  private static final Pattern NAMED = Pattern.compile("[\\w$./\\\\-]+\\.(?:java|kt|xml|vue|[jt]sx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
+
+  /**
+   * 스스로 되짚은 답 second 의 코드를 first 에 넣은 답. SEARCH 가 first 가 새로 쓴 코드에 있으면 그 자리에서 고치고, 같은 SEARCH 의 묶음과 다시 쓴 새 파일은 바꾼다.
+   * 넣을 자리가 first 에 없는 코드는 끝에 잇는다. 넣은 코드의 설명은 버린다.
+   */
+  public static String amended(String first, String second) {
+    String out = first.replace("\r", "");
+    String a = THINK.matcher(second.replace("\r", "")).replaceAll("");
+    List<int[]> all = blocks(a);
+    int count = all.size();
+    all.addAll(plains(a));
+    all.sort(Comparator.comparingInt(x -> x[0]));
+    StringBuilder rest = new StringBuilder();
+    int from = 0;
+    for (int[] at : all) {
+      String head = a.substring(from, at[0]).replaceAll("(?m)^[ \\t]*```.*$", "").strip();
+      String code = a.substring(at[0], at[1]);
+      String next = count > 0 && BLOCK.matcher(code).matches() ? mended(out, code) : rewritten(out, head, code);
+      if (next != null) out = next;
+      else rest.append("\n\n").append(head).append('\n').append(code);
+      from = at[1];
+    }
+    return rest.isEmpty() ? out : out.stripTrailing() + rest + "\n";
+  }
+
+  /** 고친 묶음이 들어 있지 않은 코드 블록마다 [시작, 끝). */
+  private static List<int[]> plains(String answer) {
+    List<int[]> blocks = blocks(answer);
+    List<int[]> out = new ArrayList<>();
+    Matcher m = FENCE.matcher(answer);
+    while (m.find()) {
+      int start = m.start();
+      int end = m.end();
+      if (blocks.stream().noneMatch(b -> b[0] < end && start < b[1])) out.add(new int[]{start, end});
+    }
+    return out;
+  }
+
+  /** 답이 새로 쓴 코드의 한 곳을 묶음 block 으로 고친 답. 자리가 없거나 여러 곳이면 null. */
+  private static String mended(String answer, String block) {
+    Matcher b = BLOCK.matcher(block);
+    if (!b.matches() || b.group(1).isBlank()) return null;
+    List<int[]> same = new ArrayList<>();
+    List<int[]> in = new ArrayList<>();
+    Matcher m = BLOCK.matcher(answer);
+    while (m.find()) {
+      if (m.group(1).strip().equals(b.group(1).strip())) same.add(new int[]{m.start(), m.end()});
+      else if (find(m.group(2), block)[0] >= 0) in.add(new int[]{m.start(2), m.end(2)});
+    }
+    if (same.size() == 1) return answer.substring(0, same.get(0)[0]) + block + answer.substring(same.get(0)[1]);
+    for (int[] at : plains(answer)) if (find(answer.substring(at[0], at[1]), block)[0] >= 0) in.add(at);
+    if (!same.isEmpty() || in.size() != 1) return null;
+    int[] at = in.get(0);
+    Result r = piece(answer.substring(at[0], at[1]), block, true);
+    return r.failed().isEmpty() ? answer.substring(0, at[0]) + r.text() + answer.substring(at[1]) : null;
+  }
+
+  /** 답의 새 파일 하나를 다시 쓴 코드로 바꾼 답. 그 파일이 답에 하나가 아니거나 조각만 쓴 코드면 null. */
+  private static String rewritten(String answer, String head, String code) {
+    String line = head.substring(head.lastIndexOf('\n') + 1);
+    Matcher name = NAMED.matcher(line);
+    if (!name.find()) return null;
+    List<int[]> was = new ArrayList<>();
+    for (int[] at : plains(answer)) {
+      String above = answer.substring(0, at[0]).stripTrailing();
+      Matcher m = NAMED.matcher(above.substring(above.lastIndexOf('\n') + 1));
+      if (m.find() && (("/" + m.group()).endsWith("/" + name.group()) || ("/" + name.group()).endsWith("/" + m.group()))) was.add(at);
+    }
+    if (was.size() != 1) return null;
+    int[] at = was.get(0);
+    return line.contains("새 파일") || code.length() >= (at[1] - at[0]) * WHOLE ? answer.substring(0, at[0]) + code + answer.substring(at[1]) : null;
+  }
+
   /** 이보다 짧은 문장(글자)은 되풀이해도 둔다. */
   private static final int REPEATED = 20;
   private static final Pattern FILE_LINE = Pattern.compile("^\\s*[*#\\s]*(?:새\\s*)?파일[*]*\\s*[:：].*");
@@ -187,10 +281,19 @@ public final class AiEdits {
     Map<String, Integer> named = new HashMap<>();
     boolean[] out = new boolean[all.length];
     boolean code = false;
+    boolean block = false;
     for (int k = 0; k < all.length; k++) {
       String line = all[k];
       if (line.strip().startsWith("```")) {
         code = !code;
+        named.clear();
+        continue;
+      }
+      // 코드 울타리 없이 쓴 묶음도 코드다.
+      if (OPEN.matcher(line).lookingAt()) block = true;
+      if (block) {
+        if (!CLOSE.matcher(line).lookingAt()) continue;
+        block = false;
         named.clear();
         continue;
       }
@@ -209,7 +312,7 @@ public final class AiEdits {
       out[k] = left.isEmpty();
     }
     // 묶음 표시가 깨져 코드가 안 닫혔으면 어디까지 설명인지 모른다.
-    if (code) return answer;
+    if (code || block) return answer;
     StringBuilder b = new StringBuilder();
     for (int k = 0; k < all.length; k++) {
       if (out[k] || all[k].isBlank() && k > 0 && out[k - 1]) out[k] = true;
@@ -307,6 +410,136 @@ public final class AiEdits {
     return out;
   }
 
+  private static final Pattern BARE = Pattern.compile("[ \\t]*<{5,}[ \\t]*");
+  private static final Pattern SPLIT = Pattern.compile("[ \\t]*={5,9}[ \\t]*");
+  private static final Pattern CLOSE = Pattern.compile("[ \\t]*>{5,}(?:[ \\t]*REPLACE)?[ \\t]*");
+
+  /** 코드 블록 안에서 「<<<<<<< SEARCH」 를 빠뜨리거나 화살표만 적은 묶음에 첫 줄을 넣은 답. 바꿀 줄 없이 「=======」 로 시작한 것은 그대로 둔다. */
+  public static String headed(String answer) {
+    List<String> out = new ArrayList<>();
+    boolean code = false;
+    boolean open = false;
+    // 이 묶음이 시작할 수 있는 자리와 「=======」 의 자리. 없으면 -1.
+    int from = -1;
+    int split = -1;
+    for (String line : answer.replace("\r", "").split("\n", -1)) {
+      if (line.strip().startsWith("```")) {
+        code = !code;
+        open = false;
+        split = -1;
+        out.add(line);
+        from = code ? out.size() : -1;
+        continue;
+      }
+      if (OPEN.matcher(line).find()) {
+        open = true;
+        if (BARE.matcher(line).matches()) line = HEAD_LINE;
+      }
+      else if (code && !open && split < 0 && SPLIT.matcher(line).matches()) split = out.size();
+      else if (CLOSE.matcher(line).matches()) {
+        if (code && !open && split >= 0 && !String.join("", out.subList(from, split)).isBlank()) {
+          while (out.get(from).isBlank()) from++;
+          out.add(from, HEAD_LINE);
+        }
+        out.add(line);
+        open = false;
+        split = -1;
+        from = out.size();
+        continue;
+      }
+      out.add(line);
+    }
+    return String.join("\n", out);
+  }
+
+  private static final String HEAD_LINE = "<<<<<<< SEARCH";
+
+  /** 원본에 끼우지 못해 남은 묶음을 표시 없이 보일 글. 「- 바꿀 줄」 「+ 바꾼 줄」 로 바꾸고, 코드 블록 밖에 적은 묶음은 코드 블록에 넣는다. */
+  public static String unmarked(String text) {
+    if (!marked(text)) return text;
+    StringBuilder out = new StringBuilder();
+    List<String> code = null;
+    boolean bare = false;
+    for (String line : text.split("\n", -1)) {
+      boolean fence = line.strip().startsWith("```");
+      if (code == null && FIRST_LINE.matcher(line).matches()) {
+        code = new ArrayList<>(List.of("```", line));
+        bare = true;
+      }
+      else if (bare) {
+        code.add(line);
+        if (!LAST_LINE.matcher(line).matches()) continue;
+        out.append(diff(code));
+        code = null;
+        bare = false;
+      }
+      else if (fence && code == null) code = new ArrayList<>(List.of(line));
+      else if (code == null) out.append(MARK_LINE.matcher(line).matches() ? "" : line + "\n");
+      else {
+        code.add(line);
+        if (!fence) continue;
+        out.append(diff(code));
+        code = null;
+      }
+    }
+    if (code != null) out.append(diff(code));
+    return out.toString().stripTrailing();
+  }
+
+  private static final Pattern FIRST_LINE = Pattern.compile("[ \\t]*<{5,}[ \\t]*SEARCH.*");
+  private static final Pattern LAST_LINE = Pattern.compile("[ \\t]*>{5,}.*");
+  private static final Pattern MARK_LINE = Pattern.compile("[ \\t]*(?:<{5,}[ \\t]*(?:SEARCH.*)?|={5,9}[ \\t]*|>{5,}[ \\t]*(?:REPLACE.*)?)");
+
+  private static String diff(List<String> code) {
+    String all = String.join("\n", code) + "\n";
+    if (!marked(all)) return all;
+    StringBuilder b = new StringBuilder("```diff\n");
+    List<String> was = new ArrayList<>();
+    List<String> now = new ArrayList<>();
+    boolean after = false;
+    for (String line : code.subList(1, code.size())) {
+      if (line.strip().startsWith("```")) return b.append(changed(was, now)).append(line).append('\n').toString();
+      if (!MARK_LINE.matcher(line).matches()) (after ? now : was).add(line);
+      else {
+        after = line.strip().startsWith("=");
+        // 한 코드 블록에 묶음이 여럿이면 하나씩 견준다.
+        if (after) continue;
+        b.append(changed(was, now));
+        was.clear();
+        now.clear();
+      }
+    }
+    return b.append(changed(was, now)).append("```\n").toString();
+  }
+
+  /** was 를 now 로 바꾼 것을 한 번만 적는다: 그대로인 줄은 「  」, 지운 줄은 「- 」, 더한 줄은 「+ 」 로 시작한다. now 가 비었으면 모두 지운 줄이다. */
+  public static String changed(List<String> was, List<String> now) {
+    StringBuilder b = new StringBuilder();
+    int[] pair = same(was.stream().map(String::stripTrailing).toList(), now.stream().map(String::stripTrailing).toList());
+    int at = 0;
+    for (int k = 0; k <= now.size(); k++) {
+      // 다음에 짝이 맞는 줄까지 지운 줄을 먼저, 더한 줄을 뒤에 적는다.
+      int next = k;
+      while (next < now.size() && pair[next] < 0) next++;
+      for (int end = next < now.size() ? pair[next] : was.size(); at < end; at++) b.append("- ").append(was.get(at)).append('\n');
+      for (; k < next; k++) b.append("+ ").append(now.get(k)).append('\n');
+      if (k < now.size()) b.append("  ").append(now.get(k)).append('\n');
+      at++;
+    }
+    return b.toString();
+  }
+
+  /** 모든 줄이 「- 바꿀 줄」 「+ 바꾼 줄」 이거나 두 칸 들어간 그대로인 줄인가. 그대로 넣을 수 있는 코드가 아니다. */
+  public static boolean signed(String code) {
+    boolean plus = false;
+    for (String line : code.split("\n")) {
+      if (line.isBlank()) continue;
+      if (!line.startsWith("- ") && !line.startsWith("+ ") && !line.startsWith("  ")) return false;
+      plus |= line.startsWith("+ ");
+    }
+    return plus;
+  }
+
   /** 고친 묶음을 쓰려던 답인가. 모양이 깨진 것도 센다. */
   public static boolean marked(String answer) { return MARK.matcher(answer).find(); }
 
@@ -319,7 +552,9 @@ public final class AiEdits {
   /** 자바 · 매퍼에서 묶음의 SEARCH 가 있는 자리 [시작, 끝). 없으면 시작이 NONE, 여러 곳이면 MANY. */
   public static int[] find(String text, String block) {
     Matcher m = BLOCK.matcher(block.replace("\r", ""));
-    return m.find() ? find(text, m.group(1), true) : new int[]{NONE, NONE, SAME};
+    if (!m.find()) return new int[]{NONE, NONE, SAME};
+    String tail = tail(text, m.group(1), true);
+    return find(text, tail.isEmpty() ? m.group(1) : m.group(1).stripTrailing() + tail + "\n", true);
   }
 
   /** 자바 · 매퍼에서 SEARCH 의 줄에 새 줄을 더하는 묶음의 REPLACE 가 이미 있는가. */
@@ -643,6 +878,12 @@ public final class AiEdits {
    * backend 면 소스에 있던 줄은 소스 그대로 두고 새 줄의 들여쓰기만 옮긴다. spaced 면 빈 줄 · 빈칸만 다른 자리도 찾는다.
    */
   private static String replace(String text, String search, String to, boolean backend, boolean spaced) {
+    String tail = tail(text, search, spaced);
+    if (!tail.isEmpty()) {
+      search = search.stripTrailing() + tail + "\n";
+      if (to.lines().reduce((x, y) -> y).orElse("").contains("//")) return null;
+      if (!to.isBlank() && !to.stripTrailing().endsWith(tail)) to = to.stripTrailing() + tail + "\n";
+    }
     int[] at = find(text, search, spaced);
     if (at[0] < 0) return null;
     String source = text.substring(at[0], at[1]);
@@ -662,6 +903,21 @@ public final class AiEdits {
       b.append(line.isBlank() ? "" : firstOnly && !indent(line).isEmpty() ? line : line.startsWith(said) ? has + line.substring(said.length()) : line).append('\n');
     }
     return text.substring(0, at[0]) + b + text.substring(at[1]);
+  }
+
+  /** SEARCH 의 끝줄이 빠뜨릴 수 있는 문장 부호. 「}」 로 적었는데 원본은 「};」 인 때다. */
+  private static final List<String> TAILS = List.of(";", ",", ")", ");", "),");
+
+  /** search 를 그대로는 못 찾고 끝줄 뒤에 이것을 붙이면 한 곳에서 찾는 문장 부호. 없거나 여러 가지면 빈 글. */
+  private static String tail(String text, String search, boolean spaced) {
+    if (search.strip().lines().count() < 2 || find(text, search, spaced)[0] != NONE) return "";
+    String found = "";
+    for (String t : TAILS) {
+      if (find(text, search.stripTrailing() + t + "\n", spaced)[0] < 0) continue;
+      if (!found.isEmpty()) return "";
+      found = t;
+    }
+    return found;
   }
 
   /** 찾은 모양: 글자 그대로, 줄 앞뒤 빈칸만 다름, 따옴표 · 하이픈의 모양만 다름, 빈 줄 · 빈칸의 수만 다름. */

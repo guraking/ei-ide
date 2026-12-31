@@ -24,6 +24,7 @@ import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.psi.search.searches.ClassInheritorsSearch;
 import com.intellij.psi.search.searches.ReferencesSearch;
 import com.intellij.psi.util.PsiTreeUtil;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiParts;
 import ei.db.front.FixSpot;
 import ei.db.front.FrontFlow;
@@ -54,7 +55,7 @@ public final class ChatFlow {
   public record Stop(VirtualFile file, String text, Set<String> uses, boolean part) {}
 
   /** 이어지는 파일들과, 서버 쪽을 끝내 못 찾은 API 의 이름들(주소를 읽었으면 주소도). */
-  public record Flow(List<Stop> stops, List<String> broken) {}
+  public record Flow(List<Stop> stops, List<String> broken, Set<VirtualFile> parts) {}
 
   /** 한 파일에서 따라가는 API · 메서드 수. */
   private static final int MAX_STARTS = 12;
@@ -105,6 +106,7 @@ public final class ChatFlow {
     List<VirtualFile> begin = new ArrayList<>(starts);
     // 화면 쪽 이웃. 자리가 남을 때만 보내게 맨 뒤에 둔다.
     Set<VirtualFile> fronts = new LinkedHashSet<>();
+    Set<VirtualFile> parts = new LinkedHashSet<>();
     Map<VirtualFile, String> styles = new LinkedHashMap<>();
     ProgressManager.getInstance().runProcess(() -> {
       for (VirtualFile f : starts) {
@@ -112,12 +114,13 @@ public final class ChatFlow {
           FrontSource source = FrontSource.read(project);
           FrontFlow flow = source.flow();
           List<String> ups = flow.screens(f.getPath(), MAX_USERS);
-          for (String p : flow.parts(f.getPath())) fronts.add(source.front(p).file());
+          for (String p : flow.parts(f.getPath())) parts.add(source.front(p).file());
+          fronts.addAll(parts);
           for (String p : ups) fronts.add(source.front(p).file());
           // 표 · 검색 조건처럼 서버를 부르지 않는 조각은 부르는 화면에서 따라간다.
           if (!screen(indicator, f, names, out, broken)) {
             int traced = 0;
-            for (String p : ups.subList(0, Math.min(ups.size(), MAX_USERS))) {
+            for (String p : AiCuts.first(ups, MAX_USERS, "조각을 부르는 화면")) {
               if (traced < FEW && screen(indicator, source.front(p).file(), names, out, new HashSet<>())) traced++;
             }
           }
@@ -157,7 +160,7 @@ public final class ChatFlow {
       if (!text.isEmpty()) stops.add(new Stop(f, text, uses, false));
     });
     styles.forEach((f, rules) -> stops.add(new Stop(f, rules, Set.of(), true)));
-    return new Flow(stops, List.copyOf(broken).subList(0, Math.min(broken.size(), MAX_BROKEN)));
+    return new Flow(stops, AiCuts.first(List.copyOf(broken), MAX_BROKEN, "컨트롤러를 못 찾은 주소"), parts);
   }
 
   /** 물어본 화면이 쓰는 다른 폴더의 공통 컴포넌트 · 함수를 out 에, 퍼블리싱 HTML 을 out 에, 쓰는 class 의 스타일을 styles 에 더한다. */
@@ -251,6 +254,11 @@ public final class ChatFlow {
     FrontFlow flow = source.flow();
     Set<String> found = new LinkedHashSet<>();
     Set<String> scripts = new LinkedHashSet<>();
+    if (apis.size() > MAX_STARTS) {
+      List<String> past = new ArrayList<>();
+      for (CodeFlow.Api api : apis.subList(MAX_STARTS, apis.size())) past.add(api.where());
+      AiCuts.left("화면을 찾는 API " + MAX_STARTS + "개", past);
+    }
     for (CodeFlow.Api api : apis.subList(0, Math.min(apis.size(), MAX_STARTS))) {
       for (FrontSource.Use u : source.calls(api)) {
         String p = u.front().file().getPath();
@@ -258,8 +266,8 @@ public final class ChatFlow {
         else scripts.add(p);
       }
     }
-    List<String> direct = List.copyOf(found).subList(0, Math.min(found.size(), MAX_SCREENS));
-    List<String> api = List.copyOf(scripts).subList(0, Math.min(scripts.size(), MAX_SCREENS));
+    List<String> direct = AiCuts.first(List.copyOf(found), MAX_SCREENS, "API 를 부르는 화면");
+    List<String> api = AiCuts.first(List.copyOf(scripts), MAX_SCREENS, "API 를 부르는 스크립트");
     Set<VirtualFile> list = new LinkedHashSet<>();
     for (String p : api) list.add(source.front(p).file());
     for (String p : api) for (String up : flow.screens(p, MAX_USERS)) list.add(source.front(up).file());
@@ -279,6 +287,11 @@ public final class ChatFlow {
     List<FixFind.Link> unsure = new ArrayList<>();
     for (FixFind.Link l : t.links()) (l.api() != null && l.many() <= MAX_SAME_URL ? links : unsure).add(l);
     links.sort(Comparator.comparing((FixFind.Link l) -> !asked(l, names)).thenComparing(l -> !l.call().sure()));
+    if (links.size() > MAX_STARTS) {
+      List<String> past = new ArrayList<>();
+      for (FixFind.Link l : links.subList(MAX_STARTS, links.size())) past.add(UrlMatch.display(String.join(" | ", l.call().urls())));
+      AiCuts.left("화면이 부르는 API " + MAX_STARTS + "개", past);
+    }
     for (FixFind.Link l : links.subList(0, Math.min(links.size(), MAX_STARTS))) {
       List<FixTrace.Place> places = new ArrayList<>(t.screensOf().getOrDefault(l, List.of()));
       places.addAll(find.server(t, l.api()).places());
@@ -287,7 +300,11 @@ public final class ChatFlow {
     // 주소로 못 정한 것은 API 함수가 있는 화면 쪽 파일을 보내고, 이름으로 컨트롤러를 찾는다.
     Set<FrontFlow.Call> done = new HashSet<>();
     for (FixFind.Link l : unsure) {
-      if (!done.add(l.call()) || done.size() > MAX_STARTS) continue;
+      if (!done.add(l.call())) continue;
+      if (done.size() > MAX_STARTS) {
+        AiCuts.note("컨트롤러를 이름으로 찾는 API " + MAX_STARTS + "개", "따라가지 않은 것: " + UrlMatch.display(String.join(" | ", l.call().urls())));
+        continue;
+      }
       add(new ArrayList<>(t.screensOf().getOrDefault(l, List.of())), out);
       List<String> known = new ArrayList<>();
       for (int k = l.call().trail().size() - 1; k > 0; k--) {
@@ -450,8 +467,19 @@ public final class ChatFlow {
       found.computeIfAbsent(f, k -> new LinkedHashSet<>()).add(m.getName().toLowerCase(Locale.ROOT));
       return found.size() < MAX_FILLED;
     });
-    if (found.size() > MAX_CALLERS) found.keySet().removeIf(f -> !AiParts.sameWork(f.toNioPath(), List.of(file.toNioPath())));
-    found.forEach((f, uses) -> { if (out.size() < MAX_CALLERS) out.put(f, uses); });
+    List<String> past = new ArrayList<>();
+    if (found.size() >= MAX_FILLED) AiCuts.note("DTO 를 쓰는 곳 " + MAX_FILLED + "개", file.getName() + " 을 쓰는 곳을 여기까지만 찾음");
+    if (found.size() > MAX_CALLERS) {
+      for (VirtualFile f : List.copyOf(found.keySet())) if (!AiParts.sameWork(f.toNioPath(), List.of(file.toNioPath()))) {
+        found.remove(f);
+        past.add(f.getName());
+      }
+    }
+    found.forEach((f, uses) -> {
+      if (out.size() < MAX_CALLERS) out.put(f, uses);
+      else past.add(f.getName());
+    });
+    AiCuts.left("DTO 를 쓰는 곳 " + MAX_CALLERS + "개", past);
   }
 
   /** 메서드가 받고 돌려주는 프로젝트 클래스들(DTO). */
@@ -509,6 +537,11 @@ public final class ChatFlow {
         for (PsiMethod m : c.getMethods()) if (!m.isConstructor()) for (PsiMethod body : run.implementations(m)) if (body.getBody() != null) methods.add(body);
       }
       methods.sort(Comparator.comparing(m -> !names.contains(m.getName().toLowerCase(Locale.ROOT))));
+      if (methods.size() > MAX_STARTS) {
+        List<String> past = new ArrayList<>();
+        for (PsiMethod m : methods.subList(MAX_STARTS, methods.size())) past.add(m.getName());
+        AiCuts.left(file.getName() + " 에서 따라가는 메서드 " + MAX_STARTS + "개", past);
+      }
       for (PsiMethod m : methods.subList(0, Math.min(methods.size(), MAX_STARTS))) found.addAll(FixTrace.of(project, m).places());
       return found;
     });

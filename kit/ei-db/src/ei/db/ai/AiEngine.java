@@ -70,6 +70,9 @@ public final class AiEngine {
   private static final int BIG_CONTEXT = 131072;
   /** BIG_CONTEXT 로 켤 때 모델 말고 카드에 더 있어야 하는 메모리(바이트). 글 칸이 약 2 GB 다. */
   private static final long BIG_ROOM = 3_000L * 1024 * 1024;
+  /** 카드에 자리가 더 있을 때의 글 길이(토큰)와, 그때 모델 말고 더 있어야 하는 메모리(바이트). 글 칸이 약 4 GB 다. */
+  private static final int LONG_CONTEXT = 262144;
+  private static final long LONG_ROOM = 5_000L * 1024 * 1024;
   /** 글 길이를 토큰으로 재는 데 쓰는 글 길이(글자). */
   private static final int SAMPLE = 60_000;
   /** 보조 모델을 같이 켤 때 두 모델 말고 카드에 더 있어야 하는 메모리(바이트): 두 모델의 글 칸과 계산 자리. 모자라면 모델 일부가 CPU 로 가 더 느려진다. */
@@ -79,8 +82,12 @@ public final class AiEngine {
   private static final String DRAFT_PREFIX = "dflash-";
   /** DFlash 계열(DFlash2 등) 보조 모델을 모두 켜는 이름. */
   private static final String DRAFT_TYPE = "draft-dflash";
-  /** 한 번에 미리 짐작하는 토큰 수. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
-  private static final int DRAFT_MAX = 15;
+  /** 앞 글에서 같은 자리를 찾아 그 뒤를 베껴 짐작하는 방법. 그래픽 메모리를 쓰지 않고, 찾은 자리가 있을 때는 보조 모델보다 먼저 쓴다. */
+  private static final String COPY_TYPE = "ngram-mod";
+  /** 엔진이 COPY_TYPE 을 몰라 켜지지 않았다. IDE 를 다시 켤 때까지 빼고 켠다. */
+  private static boolean copyRefused;
+  /** 보조 모델이 한 번에 미리 짐작하는 토큰 수. 더 길게 짐작하면 뒤쪽이 거의 버려져 느려진다. 보조 모델이 배운 수보다 크면 엔진이 줄인다. */
+  private static final int DRAFT_MAX = 7;
   /** 같이 켜지 못한 보조 모델과 까닭. IDE 를 다시 켤 때까지 다시 해 보지 않는다. */
   private static Map.Entry<Path, String> draftFailed;
   private static volatile Drafted drafted;
@@ -351,7 +358,13 @@ public final class AiEngine {
   }
 
   /** 크기가 size 인 모델을 cards 에 올릴 때의 글 길이(토큰). */
-  static int context(long size, List<AiGpus.Gpu> cards) { return !cards.isEmpty() && gpuShare(cards) >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+  static int context(long size, List<AiGpus.Gpu> cards) { return cards.isEmpty() ? CONTEXT : context(size, gpuShare(cards)); }
+
+  /** 크기가 size 인 모델을 쓸 수 있는 메모리가 share 인 카드에 올릴 때의 글 길이(토큰). */
+  static int context(long size, long share) { return share >= size + LONG_ROOM ? LONG_CONTEXT : share >= size + BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
+
+  /** 크기가 합쳐 size 인 큰 모델과 보조 모델을 한 카드에 올릴 때의 글 길이(토큰). */
+  static int shared(long size, long share) { return share >= size + LONG_ROOM ? LONG_CONTEXT : share >= size + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT; }
 
   /** 켜진 엔진에 한 번에 보낼 수 있는 글 길이. 소스는 한글이 많을수록 토큰이 많아, text 를 엔진에 재어 보고 정한다. */
   public static AiParts.Room room(int port, String text) {
@@ -535,8 +548,9 @@ public final class AiEngine {
       Path dropped = null;
       int context = context(modelBytes(model), use);
       if (!use.isEmpty() && (draftCard != null || drafts(modelBytes(model), draft, use))) {
-        int both = draftCard != null ? context : gpuShare(use) >= modelBytes(model) + Files.size(draft) + DRAFT_BIG_ROOM ? BIG_CONTEXT : CONTEXT;
+        int both = draftCard != null ? context : shared(modelBytes(model) + Files.size(draft), gpuShare(use));
         String off = tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), both, false, progress);
+        if (off != null && both > BIG_CONTEXT) off = tryStart(exe, variant, model, ngram, use, eyes, new Draft(draft, draftCard), BIG_CONTEXT, false, progress);
         if (off == null) {
           Running r = running().orElseThrow(() -> new IOException("엔진이 켜졌다가 바로 꺼졌습니다."));
           drafted = new Drafted(r.pid(), draft.getFileName().toString(), draftCard == null ? "" : draftCard.name(), null);
@@ -547,6 +561,7 @@ public final class AiEngine {
         progress.accept("보조 모델(" + draft.getFileName() + ")을 같이 올리지 못해 빼고 켭니다.");
       }
       String failure = tryStart(exe, variant, model, ngram, use, eyes, null, context, false, progress);
+      if (failure != null && context > BIG_CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, null, BIG_CONTEXT, false, progress);
       if (failure != null && context > CONTEXT) failure = tryStart(exe, variant, model, ngram, use, eyes, null, CONTEXT, false, progress);
       // 그림 읽기를 남는 카드에 못 올리면 PC 메모리에 두고 다시 켠다.
       if (failure != null && eyes != null) failure = tryStart(exe, variant, model, ngram, use, null, null, CONTEXT, false, progress);
@@ -615,6 +630,7 @@ public final class AiEngine {
   /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), draft 는 답을 빠르게 하는 보조 모델(없으면 null), helper 면 남는 카드의 작은 AI. */
   private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, Draft draft, int context, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
+    boolean copies = draft != null && !copyRefused;
     int port = freePort();
     Path log = stateDir().resolve("engine-" + (helper ? "helper" : variant) + ".log");
     List<String> cmd = new ArrayList<>(List.of(exe.toString(), "-m", model.toString(), "--host", "127.0.0.1", "--port", String.valueOf(port),
@@ -639,7 +655,7 @@ public final class AiEngine {
     // 4 GB 가 넘는 ngram 표는 엔진이 디스크에서 필요한 줄만 읽는다(메모리에 다 올리지 않음).
     if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
     if (draft != null) {
-      cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
+      cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", copies ? DRAFT_TYPE + "," + COPY_TYPE : DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
       if (extra != null) cmd.addAll(List.of("--spec-draft-device", draft.card() == null ? String.join(",", names) : extraDevice));
     }
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
@@ -662,6 +678,10 @@ public final class AiEngine {
     while (System.nanoTime() < deadline) {
       if (!p.isAlive()) {
         int code = p.exitValue();
+        if (copies && tail(log).contains(COPY_TYPE)) {
+          copyRefused = true;
+          return tryStart(exe, variant, model, ngram, cards, vision, draft, context, helper, progress);
+        }
         String why = code == DLL_NOT_FOUND ? "DLL 을 읽지 못했습니다(보안 프로그램 또는 그래픽 드라이버)." : "엔진이 꺼졌습니다(종료 번호 " + code + ").";
         return why + tail(log);
       }

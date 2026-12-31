@@ -157,9 +157,21 @@ public final class AiRules {
   private static final Pattern FIRST = Pattern.compile("(?m)^\\s*(?:-\\s*)?먼저 볼 곳\\s*[:：]\\s*(.+)$");
 
   /** 규칙 글의 「먼저 볼 곳: 폴더, 폴더」 에 적힌 폴더들. 같은 이름이 여럿일 때 먼저 고를 곳이고, 다른 폴더도 찾는다. */
-  public static List<String> first(String rules) {
+  public static List<String> first(String rules) { return dirs(FIRST, rules); }
+
+  private static final Pattern EDITABLE = Pattern.compile("(?m)^\\s*(?:-\\s*)?수정 범위\\s*[:：]\\s*(.+)$");
+
+  /** 규칙 글의 「수정 범위: 폴더, 폴더」 에 적힌 폴더들. 적혀 있으면 이 밖의 파일은 읽기만 하고 고치지 않는다. */
+  public static List<String> editable(String rules) { return dirs(EDITABLE, rules); }
+
+  /** [수정 범위] 를 AI 에게 알리는 글. 범위가 없으면 빈 글. */
+  public static String editableNote(List<String> editable) {
+    return editable.isEmpty() ? "" : "\n[수정 범위] " + String.join(", ", editable) + " 안의 파일만 고친다. 이 밖의 파일은 읽기만 하고 고치는 코드를 쓰지 않는다. 거기를 고쳐야 하면 「요청: 파일 — 바꿀 내용」 한 줄로만 적는다.";
+  }
+
+  private static List<String> dirs(Pattern line, String rules) {
     List<String> out = new ArrayList<>();
-    Matcher m = FIRST.matcher(rules);
+    Matcher m = line.matcher(rules);
     while (m.find()) {
       for (String part : m.group(1).split("[,、·]")) {
         String dir = part.replaceAll("[`「」\"']", "").strip().replace('\\', '/').replaceAll("^/+|/+$", "");

@@ -2,6 +2,7 @@ package ei.db.mybatis;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
@@ -86,6 +87,15 @@ public final class AnswerWholeCheck {
     """;
 
   public static void main(String[] args) {
+    // 조각이 원본에서 처음 달라지는 줄. 들여쓰기가 달라도 찾고, 새 조각 · 못 찾은 조각은 0.
+    eq(AnswerWhole.changed("a\nb\n  void f() {\n    x();\n  }\n", new AnswerWhole.Piece("void f() {\n  y();\n}", "void f() {\n  x();\n}", 0)), 4);
+    eq(AnswerWhole.changed("a\nb\n", new AnswerWhole.Piece("void g() {}", null, 0)), 0);
+    eq(AnswerWhole.changed("a\nb\n", new AnswerWhole.Piece("c", "zz", 0)), 0);
+    String svc = "package a.b;\nimport java.util.List;\npublic class S {\n  List<String> all() { return List.of(); }\n}\n";
+    eq(AnswerLoss.unimported(svc, svc.replace("return List.of();", "Optional<Project> p = find(); Map.Entry<String, Long> e = null; String s = StringUtils.trim(\"Abc\"); // Zebra\n return List.of();")), List.of("Optional", "Project", "Map", "StringUtils"));
+    eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.*;").replace("return List.of();", "Optional<Integer> p = null; Thread t; return List.of();")), List.of());
+    eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.List;\nimport c.d.*;").replace("return List.of();", "Other o; return List.of();")), List.of());
+
     losses();
     freeze();
     nearest();
@@ -97,13 +107,20 @@ public final class AnswerWholeCheck {
     eq(r.failed(), List.of());
     eq(r.lost(), List.of());
     eq(r.pieces().size(), 1);
-    has(r.text(), "범위 비교로 바꿉니다.", "`StockMapper.xml · selectStockList`\n```xml\n<select id=\"selectStockList\"", "ELSE '' END AS HOLD_NM   /* 보류 여부 */", "<!-- 공장을 고른 때만 -->", "TO_DATE(#{toDt}, 'YYYYMMDD') + 1\n</select>\n```");
+    has(r.text(), "범위 비교로 바꿉니다.", "### StockMapper.xml\n\n`selectStockList · 17줄`\n```xml\n<select id=\"selectStockList\"", "ELSE '' END AS HOLD_NM   /* 보류 여부 */", "<!-- 공장을 고른 때만 -->", "TO_DATE(#{toDt}, 'YYYYMMDD') + 1\n</select>\n```");
     hasNot(r.text(), "SEARCH", "REPLACE", "=======");
     eq(r.after().get(0).equals(MAPPER.replaceFirst("SUBSTR\\(s.IN_DTM, 1, 8\\) <!\\[CDATA\\[<=]]> #\\{toDt}", "s.IN_DTM <![CDATA[<]]> TO_DATE(#{toDt}, 'YYYYMMDD') + 1")), true);
     // AI 가 묶음 위에 적은 파일 이름은 두 번 보이지 않는다.
     AnswerWhole.Result once = AnswerWhole.of("바꿉니다.\n\n`view/Stock.vue`\n\n```js\n<<<<<<< SEARCH\nconst busy = ref(false)\n=======\nconst busy = ref(true)\n>>>>>>> REPLACE\n```", List.of(new AnswerWhole.Source("Stock.vue", "/p/view/Stock.vue", VUE, false)), "고쳐줘");
     eq(once.text().split("Stock\\.vue", -1).length, 2);
-    has(once.text(), "바꿉니다.\n\n`Stock.vue");
+    has(once.text(), "바꿉니다.\n\n### Stock.vue (");
+    // 묶음 위에 적은 설명은 그 파일의 제목 아래로 옮겨, 설명과 코드가 떨어지지 않는다.
+    AnswerWhole.Result grouped = AnswerWhole.of("## 고칠 곳\n- view/Stock.vue\n\n`view/Stock.vue` 의 `busy`: 처음부터 켠다.\n\n```js\n<<<<<<< SEARCH\nconst busy = ref(false)\n=======\nconst busy = ref(true)\n>>>>>>> REPLACE\n```", List.of(new AnswerWhole.Source("Stock.vue", "/p/view/Stock.vue", VUE, false)), "고쳐줘");
+    has(grouped.text(), "- view/Stock.vue", "### Stock.vue\n- `busy`: 처음부터 켠다. (");
+    if (Pattern.compile("(?m)^`\\d+줄`$").matcher(grouped.text()).find()) throw new AssertionError("줄 번호만 따로 떨어진 줄\n" + grouped.text());
+    hasNot(grouped.text(), "의 `busy`");
+    shaped();
+    named();
     // 어느 쿼리인지 모르면 넣지 않고 알린다.
     r = AnswerWhole.of(FIX, List.of(file), "속도 개선해줘");
     eq(r.failed().size(), 1);
@@ -161,7 +178,7 @@ public final class AnswerWholeCheck {
     // 자바: 고친 메서드를 완성된 채로
     AnswerWhole.Source java = new AnswerWhole.Source("StockService.java", "/p/StockService.java", JAVA, false);
     r = AnswerWhole.of("목록이 없을 때를 막습니다.\n<<<<<<< SEARCH\n    return mapper.selectStockList(cond);\n=======\n    List<StockDto> list = mapper.selectStockList(cond);\n    return list == null ? List.of() : list;\n>>>>>>> REPLACE", List.of(file, java), "");
-    has(r.text(), "`StockService.java · list`\n```java\n/** 재고 목록. */\n@Transactional(readOnly = true)\npublic List<StockDto> list(", "    // 공장은 필수다".substring(2), "return list == null ? List.of() : list;\n}\n```");
+    has(r.text(), "### StockService.java\n\n`list · 14줄`\n```java\n/** 재고 목록. */\n@Transactional(readOnly = true)\npublic List<StockDto> list(", "    // 공장은 필수다".substring(2), "return list == null ? List.of() : list;\n}\n```");
     eq(r.lost(), List.of());
     has(r.after().get(1), "import a.b.StockDto;", "private void check(");
     has(String.join("\n", AnswerLoss.of("StockService.java", JAVA, JAVA.replace("    // 공장은 필수다\n", "").replace("  @Transactional(readOnly = true)\n", "").replace("import java.util.List;\n", "").replaceAll("(?s)\n  private void check.*?\n  }\n", ""))),
@@ -1774,6 +1791,10 @@ public final class AnswerWholeCheck {
     String missing = change("  int deleteShop(Long no);\n}", "  }");
     AnswerWhole.Result failed = new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(change("    log.info(\"start\");\n    int cnt = 0;", "")));
     has(AnswerWhole.again(failed, List.of(file("Other.java", "package a;\nclass Other { void a() { log.info(\"start\", 1); } }\n"), impl)), "ShopServiceImpl.java 에서 비슷한 줄이다");
+    String runs = "class T {\n  void a() {\n    run();\n  }\n  void b() {\n    run();\n  }\n}\n";
+    has(AnswerWhole.why("<<<<<<< SEARCH\n  run();\n=======\n  runAll();\n>>>>>>> REPLACE", List.of(file("T.java", runs))), "T.java 의 2곳(3, 6줄)에 맞는다");
+    has(AnswerWhole.why("<<<<<<< SEARCH\n    go();\n=======\n    run();\n  }\n  void b() {\n>>>>>>> REPLACE", List.of(file("T.java", runs))), "T.java 의 3줄에 이미 그대로 있다");
+    if (!AnswerWhole.why("<<<<<<< SEARCH\n    go();\n=======\n    stop();\n>>>>>>> REPLACE", List.of(file("T.java", runs))).isEmpty()) throw new AssertionError("까닭을 모르면 적지 않는다");
     has(AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), List.of(), List.of(missing)), layers), "ShopMapper.java 에서 비슷한 줄이다");
     // 통째로 쓴 쿼리들과 새 조각은 코드 블록이 나뉘어 있어도 함께 견준다. 묶음으로 고친 쿼리도 같다.
     String cols = "```xml\n<sql id=\"shopCols\">SHOP_NO, SHOP_NM</sql>\n```\n";
@@ -1811,6 +1832,53 @@ public final class AnswerWholeCheck {
 
   private static void hasNot(String text, String... parts) { for (String p : parts) if (text.contains(p)) throw new AssertionError("있음: " + p + "\n---\n" + text); }
 
+  /** 여러 파일을 고친 답: 코드는 모두 그 파일의 제목 아래에 있고, 코드가 옮겨 간 자리에 코드 없는 제목 · 「…추가:」 가 남지 않는다. */
+  private static void shaped() {
+    String mapper = "package a;\n\npublic interface ShopMapper {\n  ShopDto getShop(String no);\n\n  int insertShop(ShopDto dto);\n}\n";
+    String xml = "<mapper namespace=\"a.ShopMapper\">\n  <select id=\"getShop\" resultType=\"ShopDto\">\n    SELECT SHOP_NO FROM TB_SHOP WHERE SHOP_NO = #{no}\n  </select>\n\n  <insert id=\"insertShop\">\n    INSERT INTO TB_SHOP (SHOP_NO) VALUES (#{no})\n  </insert>\n</mapper>\n";
+    String service = "package a;\n\npublic class ShopService {\n  public void save(ShopDto dto) {\n    mapper.insertShop(dto);\n  }\n\n  public void close(ShopDto dto) {\n    dto.close();\n  }\n}\n";
+    List<AnswerWhole.Source> from = List.of(new AnswerWhole.Source("ShopMapper.xml", "/p/ShopMapper.xml", xml, false), new AnswerWhole.Source("ShopService.java", "/p/ShopService.java", service, false), new AnswerWhole.Source("ShopMapper.java", "/p/ShopMapper.java", mapper, false));
+    String one = "<<<<<<< SEARCH\n  ShopDto getShop(String no);\n=======\n  ShopDto getShop(String no);\n\n  String selectShopByKey(ShopDto dto);\n>>>>>>> REPLACE\n";
+    String two = "<<<<<<< SEARCH\n  <insert id=\"insertShop\">\n=======\n  <select id=\"selectShopByKey\" resultType=\"String\">\n    SELECT SHOP_NO FROM TB_SHOP WHERE KEY_NO = #{keyNo}\n  </select>\n\n  <insert id=\"insertShop\">\n>>>>>>> REPLACE\n";
+    String three = "<<<<<<< SEARCH\n    mapper.insertShop(dto);\n=======\n    if (mapper.selectShopByKey(dto) == null) mapper.insertShop(dto);\n>>>>>>> REPLACE\n";
+    String four = "<<<<<<< SEARCH\n    dto.close();\n=======\n    if (dto != null) dto.close();\n>>>>>>> REPLACE\n";
+    String java = "```java\n";
+    for (String answer : List.of(
+      // 31판에서 받은 꼴
+      "## 고칠 곳\n\n`…ShopMapper.java`의 `getShop` 뒤에 키 조회 메서드 추가:\n\n" + one + "\n`…ShopMapper.xml`의 `insertShop` 앞에 키 조회 쿼리 추가:\n\n" + two + "\n`…ShopService.java`의 `save`: 같은 상점이 있으면 넣지 않는다.\n\n" + three + "\n`…ShopService.java`의 `close`: 빈 값을 거른다.\n\n" + four,
+      "## 고칠 곳\n\n### 1. ShopMapper.java\n키 조회 메서드를 더합니다.\n" + java + one + "```\n\n### 2. ShopMapper.xml\n- 키 조회 쿼리 추가\n```xml\n" + two + "```\n\n### 3. ShopService.java\n1. 같은 상점이 있으면 넣지 않는다.\n" + java + three + four + "```",
+      "## 고칠 곳\n\n**ShopMapper.java**\n" + java + one + "```\n\n**ShopMapper.xml**:\n```xml\n" + two + "```\n\n`a/ShopService.java` 파일:\n" + java + three + "```\n\n다음도 고칩니다:\n" + java + four + "```\n\n## 확인할 것\n- 상점 등록")) {
+      AnswerWhole.Result r = AnswerWhole.of(answer, from, "같은 상점이 두 번 들어가. 고쳐줘");
+      eq(r.failed(), List.of());
+      String title = "";
+      List<String> titles = new ArrayList<>();
+      String above = "";
+      boolean code = false;
+      for (String line : r.text().split("\n")) {
+        if (line.startsWith("```")) {
+          if (!code && !title.startsWith("### Shop")) throw new AssertionError("파일 제목이 없는 코드\n" + r.text());
+          code = !code;
+        }
+        else if (!code && line.startsWith("#")) titles.add(title = line);
+        if (!code && line.matches("#.*") && above.matches("### .*|\\*\\*.*\\*\\*")) throw new AssertionError("코드 없는 제목\n" + r.text());
+        if (!code && line.matches(".*[:：]$")) throw new AssertionError("코드 없이 끝난 줄: " + line + "\n" + r.text());
+        if (!line.isBlank()) above = line;
+      }
+      if (titles.stream().filter(t -> t.startsWith("### ShopMapper.xml")).count() != 1 || titles.stream().filter(t -> t.startsWith("### ShopService.java")).count() != 1 || titles.stream().filter(t -> t.startsWith("### ShopMapper.java")).count() != 1) throw new AssertionError("파일마다 제목 하나\n" + r.text());
+      if (r.text().indexOf("### ShopMapper.java") > r.text().indexOf("### ShopMapper.xml") || r.text().indexOf("### ShopMapper.xml") > r.text().indexOf("### ShopService.java")) throw new AssertionError("파일은 AI 가 고친 차례로 보인다\n" + r.text());
+      if (r.text().contains("다음도 고칩니다")) throw new AssertionError(r.text());
+      if (System.getProperty("shape") != null) System.out.println(r.text() + "\n\n==========\n");
+    }
+  }
+
+  /** 통째로 쓴 쿼리도 어느 파일인지 말하지 않았으면 파일 제목 아래에 둔다. */
+  private static void named() {
+    AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);
+    String code = "```xml\n" + LIST.replace("s.PLANT_CD = p.PLANT_CD", "p.PLANT_CD = s.PLANT_CD").strip() + "\n```";
+    has(AnswerWhole.of("조인을 바꿉니다.\n" + code + "\n\n끝", List.of(file), "").text(), "조인을 바꿉니다.\n\n### StockMapper.xml\n\n```xml\n<select", "\n\n끝");
+    for (String told : List.of("### StockMapper.xml\n조인을 바꿉니다.\n", "`StockMapper.xml` 의 조인을 바꿉니다.\n")) eq(AnswerWhole.of(told + code, List.of(file), "").text(), told + code);
+  }
+
   /** 조건의 서브쿼리를 MAX() 로 감싼 것은 칼럼이 빠진 것이 아니고, 이름이 같은 파일은 제목에 폴더가 보인다. */
   private static void same() {
     String was = "<mapper>\n<select id=\"selectPlan\">\nSELECT A.ID\n     , B.REV_NO\n  FROM TB_PLAN A\n  LEFT OUTER JOIN TB_REV B\n    ON B.REV_NO = (SELECT P.REV_NO FROM TB_PART P WHERE P.ID = A.PART_ID)\n WHERE A.USE_YN = 'Y'\n</select>\n</mapper>\n";
@@ -1825,6 +1893,6 @@ public final class AnswerWholeCheck {
     StringBuilder answer = new StringBuilder();
     for (String[] e : new String[][]{{"orderNew/List.vue", "a"}, {"orderDetail/tab/List.vue", "b"}, {"Other.vue", "c"}}) answer.append("`").append(e[0]).append("`:\n<<<<<<< SEARCH\nconst ").append(e[1]).append(" = 1;\n=======\nconst ").append(e[1]).append(" = 2;\n>>>>>>> REPLACE\n\n");
     String text = AnswerWhole.of(answer.toString(), two, "고쳐줘").text();
-    for (String title : List.of("`orderNew/List.vue`", "`tab/List.vue`", "`Other.vue`")) if (!text.contains("\n" + title + "\n```")) throw new AssertionError("제목 " + title + "\n" + text);
+    for (String title : List.of("### orderNew/List.vue (2줄)", "### tab/List.vue (2줄)", "### Other.vue (2줄)")) if (!("\n" + text).contains("\n" + title + "\n\n```")) throw new AssertionError("제목 " + title + "\n" + text);
   }
 }

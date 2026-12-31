@@ -58,9 +58,14 @@ public final class SourceShare {
    * @param room    이어 보낼 수 있는 글 길이(글자)
    */
   public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope) {
+    return share(project, names, searches, working, near, removed, already, db, room, scope, false);
+  }
+
+  /** @param lines 찾은 낱말이 든 메서드 대신, 든 줄을 모두 알려 준다 */
+  public static Shared share(Project project, List<String> names, List<String> searches, Map<VirtualFile, String> working, Collection<VirtualFile> near, Set<String> removed, Set<String> already, @Nullable DbConfig db, int room, List<Path> scope, boolean lines) {
     SourceFinder finder = new SourceFinder(project, working, near);
     SourceFinder.Found found = ReadAction.nonBlocking(() -> finder.find(names, removed)).expireWhen(project::isDisposed).executeSynchronously();
-    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. 충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n");
+    StringBuilder b = new StringBuilder("[보낸 소스] 달라고 한 것을 프로젝트에서 찾았다. " + (lines ? "이 소스가 부르는 것까지 봐야 하면 다시 달라고 하고, 원인을 읽은 줄로 설명할 수 있으면 「원인:」 과 「고칠 곳:」 을 쓴다.\n" : "충분하면 이제 답하고, 이 소스가 부르는 것까지 봐야 알 수 있으면 다시 달라고 한다.\n"));
     List<Sent> sent = new ArrayList<>();
     List<String> notes = new ArrayList<>(found.notes());
     List<SourceFinder.Source> in = new ArrayList<>();
@@ -82,31 +87,39 @@ public final class SourceShare {
     AiSource source = AiSourceService.get(project).source();
     for (String word : searches) {
       int left = Math.min(SEARCH, room - b.length());
+      if (lines) {
+        String where = left < LEAST ? "" : source.lines(word, left, scope);
+        if (where.isEmpty()) {
+          String other = left < LEAST ? "" : source.elsewhere(word, scope);
+          notes.add("검색 「" + word + "」: " + (left < LEAST ? "이번 차례에는 보낼 자리가 없다. 필요하면 다음 차례에 다시 찾는다." : other.isEmpty() ? "그 글자가 든 파일이 없다." : other));
+        }
+        else {
+          b.append(searched(word)).append(where).append('\n');
+          sent.add(new Sent("검색 「" + word + "」", null));
+        }
+        continue;
+      }
       Set<String> skip = new HashSet<>(already);
       skip.addAll(removed);
       List<AiSource.Hit> hits = left < LEAST ? List.of() : source.grep(word, left, scope, skip);
       if (hits.isEmpty()) {
-        notes.add("검색 「" + word + "」: " + (left < LEAST ? "보낼 자리가 없다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
+        notes.add("검색 「" + word + "」: " + (left < LEAST ? "이번 차례에는 보낼 자리가 없다. 필요하면 다음 차례에 다시 찾는다." : "아직 보내지 않은 파일에는 그 글자가 없다."));
         continue;
       }
-      b.append("[검색: ").append(word).append("]\n").append(AiSource.format(hits));
+      b.append(searched(word)).append(AiSource.format(hits));
       for (AiSource.Hit h : hits) sent.add(new Sent(h.path() + " (" + h.fromLine() + "~" + h.toLine() + ")", h.path()));
+      List<String> rest = source.skipped();
+      if (!rest.isEmpty()) notes.add("검색 「" + word + "」: 이 밖에 " + rest.size() + "곳에 더 있다. " + String.join(", ", rest.subList(0, Math.min(rest.size(), MORE_PLACES))) + (rest.size() > MORE_PLACES ? ", …" : "") + " 볼 곳은 「필요: 파일이름 줄~줄」 로 읽는다.");
     }
     if (!notes.isEmpty()) b.append("[알림]\n- ").append(String.join("\n- ", notes)).append('\n');
     return new Shared(b.toString(), sent);
   }
 
-  /** names 가운데 프로젝트에 있는데 아직 보내지 않은 파일들. 자리가 모자라면 asked 의 메서드만. 없으면 sent 가 비었다. */
-  public static Shared unsent(Project project, List<String> names, Set<String> asked, Collection<VirtualFile> near, Set<String> already, int room, List<Path> scope) {
-    List<SourceFinder.Source> found = new ArrayList<>();
-    for (SourceFinder.Source s : mentioned(project, names, Map.of(), near, Set.of(), null)) {
-      if (inside(s.file().toNioPath(), scope) && already.stream().noneMatch(a -> a.equals(s.label()) || a.startsWith(s.label() + "\0"))) found.add(s.with(asked));
-    }
-    StringBuilder b = new StringBuilder("[보낸 소스] 프로젝트에서 더 찾은 소스다.\n");
-    List<Sent> sent = new ArrayList<>();
-    sources(b, found, sent, new ArrayList<>(), already, Math.min(LIMIT, room));
-    return new Shared(b.toString(), sent);
-  }
+  /** 검색 결과의 머리 줄. */
+  public static String searched(String word) { return "[검색: " + word + "]\n"; }
+
+  /** 조각으로 못 보낸 곳 가운데 자리를 알리는 수. */
+  private static final int MORE_PLACES = 30;
 
   /** scope 의 폴더들 안에 있는가. scope 가 비었거나 파일이 아니면 그렇다. */
   public static boolean inside(@Nullable Path file, List<Path> scope) { return scope.isEmpty() || file == null || scope.stream().anyMatch(file::startsWith); }

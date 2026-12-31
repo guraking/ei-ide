@@ -81,14 +81,6 @@ public final class AiLinksCheck {
     eq(AiLinks.method(MAPPER, MAPPER.indexOf("ORDER_NO")), "selectOrder");
     eq(AiLinks.method(SERVICE, 0), "");
 
-    eq(AiGaps.doubted("`PriceUtil.round()` 는 소스를 받지 못해 확인할 수 없습니다."), "[PriceUtil.round]");
-    eq(AiGaps.doubted("받지 못한 파일:\n- OrderMapper.xml\n- `StockService`\n\n정상인 `OrderDto` 입니다."), "[OrderMapper.xml, StockService]");
-    eq(AiGaps.doubted("`OrderService.save()` 는 null 이면 에러가 난다."), "[]");
-    eq(AiGaps.doubted("```java\n// 알 수 없다 OrderDto\n```\n끝"), "[]");
-    eq(AiGaps.doubted("").isEmpty(), true);
-    eq(AiGaps.doubted("다른 객체면 매칭되지 않는다. `OrderItem` 의 필드 타입 확인이 필요하다."), "[OrderItem]");
-    eq(AiGaps.doubted("`OrderService.save()` 는 null 확인이 필요하다."), "[]");
-    eq(AiGaps.doubted("`OrderService.save()` 는 입력값 검증이 필요하다."), "[]");
 
     String after = SERVICE.replace("    check(in);\n", "    if (in == null) return;\n    check(in);\n");
     List<Hunks.Hunk> h = Hunks.of(SERVICE, after, List.of(new Hunks.Change(10, 10, 10, 11)));

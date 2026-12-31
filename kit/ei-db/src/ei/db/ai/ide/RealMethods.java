@@ -43,6 +43,7 @@ import com.intellij.psi.util.PropertyUtilBase;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtil;
 import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiMarkdown;
 import org.jetbrains.annotations.Nullable;
 
@@ -201,7 +202,9 @@ public final class RealMethods {
     // 여러 모듈이 같은 jar 를 물면 같은 클래스가 여러 번 나온다.
     Map<String, PsiClass> out = new LinkedHashMap<>();
     for (PsiClass c : all) if (c.getQualifiedName() != null && !KNOWN.matcher(c.getQualifiedName()).matches()) out.putIfAbsent(c.getQualifiedName(), c);
-    return out.size() > SAME_NAME ? List.of() : List.copyOf(out.values());
+    if (out.size() <= SAME_NAME) return List.copyOf(out.values());
+    AiCuts.note("같은 이름 클래스 " + SAME_NAME + "개", name + " 이 " + out.size() + "개라 어느 것인지 몰라 메서드 목록을 보내지 않음: " + String.join(", ", out.keySet()));
+    return List.of();
   }
 
   /** 답이 import 없이 쓴 이름의 클래스: 프로젝트 · 라이브러리에 하나뿐인 것, 없으면 업무 코드가 쓰는 라이브러리의 것. 어느 것인지 모르면 null. */
@@ -257,6 +260,7 @@ public final class RealMethods {
     for (String s : signatures(c, false)) {
       if (b.length() + s.length() > CLASS_LIMIT) {
         b.append("  …(더 있음)\n");
+        AiCuts.note("메서드 목록 " + CLASS_LIMIT + "자", c.getName() + " 의 목록을 " + s + " 부터 적지 못함");
         break;
       }
       b.append("  ").append(s).append('\n');

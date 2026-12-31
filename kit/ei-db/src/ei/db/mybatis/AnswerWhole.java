@@ -85,7 +85,7 @@ public final class AnswerWhole {
     List<String> unplaced = new ArrayList<>();
     // 살펴본 코드마다, 그것이 통째로 다시 쓴 화면 파일의 경로.
     Map<String, String> wholes = new HashMap<>();
-    String said = AnswerFront.edits(conditions(answer.replace("\r", ""), sources), sources, fresh, talk, files, wholes, unplaced);
+    String said = AnswerFront.edits(conditions(AiEdits.headed(answer), sources), sources, fresh, talk, files, wholes, unplaced);
     List<String> now = new ArrayList<>();
     for (Source s : sources) now.add(s.text());
     List<String> failed = new ArrayList<>();
@@ -98,6 +98,9 @@ public final class AnswerWhole {
     Map<String, Set<String>> spots = new HashMap<>();
     String prose = prose(said);
     StringBuilder left = new StringBuilder();
+    // 원본마다 AI 가 묶음 바로 위에 적은 설명 줄. 완성된 코드 위에 파일별로 다시 놓는다.
+    Map<Integer, List<String>> notes = new HashMap<>();
+    Set<Integer> turns = new LinkedHashSet<>();
     int from = 0;
     int last = -1;
     // 앞의 묶음이 코드 블록 안에서 끝났는가.
@@ -132,6 +135,8 @@ public final class AnswerWhole {
           if (put == -1 && !known && tells(lastLine(told)) && (layer != null && layer.isEmpty() || rest.stream().anyMatch(k -> !seen.get(block).contains(sources.get(k).path())))) put = ELSEWHERE;
           if (put >= 0) {
             last = put;
+            noted(left, sources.get(put), notes.computeIfAbsent(put, x -> new ArrayList<>()));
+            turns.add(put);
             left.append(HOLE);
           }
           else if (put == ELSEWHERE) {
@@ -146,6 +151,8 @@ public final class AnswerWhole {
       if (put >= 0) {
         last = put;
         if (sources.get(put).path() != null) done.add(sources.get(put).path());
+        noted(left, sources.get(put), notes.computeIfAbsent(put, x -> new ArrayList<>()));
+        turns.add(put);
         left.append(HOLE);
       }
       else {
@@ -168,17 +175,45 @@ public final class AnswerWhole {
     Set<String> lost = new LinkedHashSet<>();
     StringBuilder made = new StringBuilder();
     int first = 0;
-    for (int k = 0; k < sources.size(); k++) {
+    for (int k = 0; k < sources.size(); k++) after.add(now.get(k).equals(sources.get(k).text()) ? null : now.get(k));
+    // 파일은 AI 가 고친 차례로 보인다.
+    for (int k = 0; k < sources.size(); k++) turns.add(k);
+    for (int k : turns) {
       Source s = sources.get(k);
-      boolean same = now.get(k).equals(s.text());
-      after.add(same ? null : now.get(k));
-      if (same) continue;
+      if (after.get(k) == null) continue;
       Source base = base(s, sources);
       List<Piece> own = pieces(base, now.get(k), k, units.getOrDefault(k, Set.of()));
       own.addAll(outside.getOrDefault(k, List.of()));
       // 새 조각 · 쿼리는 코드 블록에 따로 쓴다.
       String full = MapperDoc.isMapperText(s.text()) ? merged(now.get(k), written, sources, false) : now.get(k);
-      for (Piece p : own) made.append(label(s, p, sources)).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      // 파일마다 제목 · 무엇을 바꾸는지 · 코드를 한 묶음으로 보인다.
+      boolean titled = !own.isEmpty() && s.path() != null;
+      List<String> notesOf = new ArrayList<>(titled ? notes.getOrDefault(k, List.of()) : List.of());
+      StringBuilder codes = new StringBuilder();
+      String at = "";
+      // 제목에 파일 이름을 적었으면 코드 위에는 쿼리 · 메서드 이름만 적는다.
+      for (Piece p : own) {
+        String name = label(new Source(s.name(), null, s.text(), s.answer()), p, sources);
+        // 설명 줄이 이미 그 이름으로 시작하면 코드 위에 또 적지 않는다.
+        int noted = -1;
+        if (!name.isEmpty()) for (int t = 0; t < notesOf.size() && noted < 0; t++) if (notesOf.get(t).startsWith(name.strip())) noted = t;
+        // 코드가 여럿이면 어느 것인지 보이게 코드마다 이름을 적는다.
+        if (own.size() > 1) noted = -1;
+        else if (noted >= 0) name = "";
+        else if (name.isEmpty() && own.size() == 1) noted = notesOf.size() - 1;
+        // 저장한 답에서도 어디를 고치는지 보이게 원본 파일에서 처음 달라지는 줄을 적는다. 새로 넣는 조각 · 대화에 붙인 글은 줄이 정해지지 않아 적지 않는다.
+        int line = s.path() == null ? 0 : changed(s.text(), p);
+        // 이름을 적은 설명 줄이 있으면 줄 번호도 그 줄 끝에 붙인다. 숫자만 따로 떨어진 줄을 만들지 않는다.
+        if (line > 0 && noted >= 0) notesOf.set(noted, notesOf.get(noted) + " (" + line + "줄)");
+        else if (line > 0 && name.isEmpty() && own.size() == 1) at = " (" + line + "줄)";
+        else if (line > 0) name = name.isEmpty() ? "\n`" + line + "줄부터`" : name.substring(0, name.length() - 1) + " · " + line + "줄`";
+        codes.append(name).append("\n```").append(lang(s, p.code())).append('\n').append(p.code()).append("\n```\n");
+      }
+      if (titled) {
+        made.append("\n### ").append(titled(s, sources)).append(at).append('\n');
+        for (String note : notesOf) made.append("- ").append(note).append('\n');
+      }
+      made.append(codes);
       if (pieces.isEmpty()) first = k;
       pieces.addAll(own);
       if (base.answer() && base.path() == null) for (Piece p : own) lost.addAll(query(p.code(), x -> merged(x.text(), p.code() + "\n" + written, sources, true), sources, null, wholes, talk, answer, fresh));
@@ -201,15 +236,32 @@ public final class AnswerWhole {
       head = clean(head).stripTrailing();
       // 코드 위에 파일 이름을 다시 적으므로 AI 가 묶음 바로 위에 적은 이름은 뺀다.
       String named = head.substring(head.lastIndexOf('\n') + 1).replaceAll("[`*#:\\s]", "");
-      if (!pieces.isEmpty() && !named.isEmpty() && named.substring(named.lastIndexOf('/') + 1).equals(sources.get(first).name())) head = head.substring(0, Math.max(0, head.lastIndexOf('\n'))).stripTrailing();
+      if (!pieces.isEmpty() && notes.getOrDefault(first, List.of()).isEmpty() && !named.isEmpty() && named.substring(named.lastIndexOf('/') + 1).equals(sources.get(first).name())) head = head.substring(0, Math.max(0, head.lastIndexOf('\n'))).stripTrailing();
       text = head + "\n\n" + made.toString().strip() + "\n" + (tail.isBlank() ? "" : "\n" + clean(tail));
       text = text.strip();
     }
-    for (AiMarkdown.Block b : blocks) lost.addAll(query(b.text(), all, sources, pieces, wholes, talk, answer, fresh));
+    for (AiMarkdown.Block b : blocks) {
+      int size = pieces.size();
+      lost.addAll(query(b.text(), all, sources, pieces, wholes, talk, answer, fresh));
+      if (pieces.size() > size) text = headed(text, b.text(), pieces.get(size).was(), sources);
+    }
     List<String> loose = pieces.isEmpty() && failed.isEmpty() && fresh.isEmpty() ? AnswerFront.loose(said, sources) : List.of();
     failed.addAll(loose.isEmpty() ? unplaced : loose);
     for (String c : clauses(said, sources, now, written)) if (!failed.contains(c)) failed.add(c);
     return new Result(text, pieces, after, List.copyOf(lost), failed);
+  }
+
+  /** 통째로 쓴 code 가 어느 파일의 것인지 앞의 말에 없으면 파일 제목을 넣은 답. was 는 그 파일에 있던 글이다. */
+  private static String headed(String text, String code, String was, List<Source> sources) {
+    List<Source> in = sources.stream().filter(s -> s.path() != null && !s.answer() && !spots(s.text(), was).isEmpty()).toList();
+    if (in.size() != 1) return text;
+    Matcher m = CODE.matcher(text);
+    for (int last = 0; m.find(); last = m.end()) {
+      if (!m.group(1).strip().equals(code.strip())) continue;
+      if (mentioned(text.substring(last, m.start()), in.get(0).name())) return text;
+      return text.substring(0, m.start()).stripTrailing() + "\n\n### " + titled(in.get(0), sources) + "\n\n" + text.substring(m.start());
+    }
+    return text;
   }
 
   /** 쿼리 일부만 적은 코드의 시작: 쉼표 · AND · ORDER BY 나 동적 태그. */
@@ -351,10 +403,8 @@ public final class AnswerWhole {
   private static String shown(String block, String before) {
     Matcher m = PARTS.matcher(block.strip());
     if (!m.matches()) return block;
-    StringBuilder b = new StringBuilder();
-    if (!m.group(1).isBlank()) for (String l : m.group(1).split("\n")) b.append("- ").append(l).append('\n');
-    if (!m.group(2).isBlank()) for (String l : m.group(2).split("\n")) b.append("+ ").append(l).append('\n');
-    return fenced(before) ? b.toString() : "\n```diff\n" + b + "```\n";
+    String b = AiEdits.changed(m.group(1).isBlank() ? List.of() : List.of(m.group(1).split("\n")), m.group(2).isBlank() ? List.of() : List.of(m.group(2).split("\n")));
+    return fenced(before) ? b : "\n```diff\n" + b + "```\n";
   }
 
   /** 코드 블록이 열린 채 끝나는가. */
@@ -597,6 +647,62 @@ public final class AnswerWhole {
   private static final Pattern FENCE_LINE = Pattern.compile("(?m)^[ \\t]*```.*$");
   /** 무엇을 고치는지 말하지 않는 줄: 파일 이름이나 「변경 후」 만 있다. */
   private static final Pattern PLAIN_LINE = Pattern.compile("(?:[\\w$./\\\\-]+\\.(?:java|xml)|변경|수정|기존|파일|코드|전|후|SEARCH|REPLACE|[\\s\\p{P}\\p{S}\\d]++)*+");
+
+  /** 「`파일` 의 `이름`: 설명」 꼴의 줄. */
+  private static final Pattern NOTE_LINE = Pattern.compile("[`\\w가-힣)]\\s*[:：]\\s*\\S");
+
+  /** 바로 아래의 코드를 가리키고 끝나는 줄. */
+  private static final Pattern POINTS = Pattern.compile("[:：][\\s*`]*$");
+  private static final Pattern HEADING = Pattern.compile("\\s{0,3}#{1,6}\\s.*");
+  /** 줄 앞의 목록 · 번호 · 제목 표시. */
+  private static final Pattern MARK = Pattern.compile("^\\s*(?:#{1,6}\\s+|[-*•]\\s+)?(?:\\d{1,2}[.)]\\s+)?");
+
+  /**
+   * left 끝에서 묶음을 설명한 줄들을 떼어 notes 에 옮긴다. 코드가 파일 제목 아래로 가므로 남겨 두면 코드 없는 제목 · 「…추가:」 가 된다.
+   * 떼는 것: 묶음 위의 그 파일 제목과 제목 아래의 글, 제목이 없으면 묶음 바로 위의 그 파일을 말한 줄이나 「:」 로 끝난 줄.
+   */
+  private static void noted(StringBuilder left, Source s, List<String> notes) {
+    if (s.path() == null) return;
+    int end = left.length();
+    // 묶음을 연 코드 블록 줄(```js)은 건너뛴다.
+    if (fenced(left.toString())) end = left.lastIndexOf("```");
+    // 한 코드 블록에 이어 적은 둘째 묶음에는 따로 적은 설명이 없다.
+    if (left.indexOf(HOLE, end) >= 0) return;
+    int close = left.lastIndexOf("```", end - 1);
+    int from = Math.max(left.lastIndexOf(HOLE, end - 1), close < 0 ? -1 : left.indexOf("\n", close)) + 1;
+    if (from >= end) return;
+    List<String> lines = List.of(left.substring(from, end).split("\n", -1));
+    int last = lines.size() - 1;
+    while (last >= 0 && lines.get(last).isBlank()) last--;
+    if (last < 0) return;
+    int first = last;
+    while (first >= 0 && !HEADING.matcher(lines.get(first)).matches()) first--;
+    // 그 파일의 제목이 아니면 바로 위의 한 줄만 본다.
+    if (first < 0 || !mentioned(lines.get(first), s.name()) || lines.subList(first, last + 1).stream().anyMatch(l -> l.stripLeading().startsWith("|"))) {
+      String line = lines.get(last);
+      if (HEADING.matcher(line).matches() || !POINTS.matcher(line).find() && !(line.contains(s.name()) && (NOTE_LINE.matcher(line).find() || note(line, s).isEmpty()))) return;
+      first = last;
+    }
+    int start = from;
+    for (int k = 0; k < first; k++) start += lines.get(k).length() + 1;
+    for (String line : lines.subList(first, last + 1)) {
+      String note = note(line, s);
+      if (!note.isEmpty()) notes.add(note);
+    }
+    left.delete(start, end);
+  }
+
+  /** 제목 아래의 목록에 적을 글. 파일 이름은 제목에 적으므로 뺀다. 이름뿐인 줄이면 빈 글. */
+  private static String note(String line, Source s) {
+    String text = MARK.matcher(line).replaceFirst("").strip();
+    int at = text.indexOf(s.name());
+    // 파일 이름 앞에 경로 · 표시만 있을 때 뺀다. 말 가운데의 이름은 둔다.
+    if (at >= 0 && text.substring(0, at).matches("[\\s`*_\\[(…./\\\\\\w-]*")) text = text.substring(at + s.name().length()).replaceFirst("^[`*_\\])]*\\s*(?:파일)?\\s*(?:의|에서|에)?\\s*[-–:：]?\\s*", "").strip();
+    // 「다음과 같이 고칩니다:」 는 코드가 바로 아래에 있을 때만 하는 말이다.
+    if (POINTS.matcher(text).find() && !text.contains("`") && (AGAIN.matcher(text).find() || text.matches("(?:다음|아래|이렇게).*"))) return "";
+    text = POINTS.matcher(text).replaceFirst("").strip();
+    return PLAIN_LINE.matcher(text).matches() ? "" : text;
+  }
 
   private static String lastLine(String told) {
     String last = "";
@@ -968,6 +1074,18 @@ public final class AnswerWhole {
     return lines(text.substring(alone ? from : start, end).replaceFirst("^\\s*\\n", "").split("\n", -1), 0, Integer.MAX_VALUE);
   }
 
+  /** 원본 파일에서 이 조각이 처음 달라지는 줄(1부터). 원본에서 자리를 못 찾으면 0. */
+  static int changed(String file, Piece p) {
+    if (file == null || p.was() == null || p.was().isBlank()) return 0;
+    int start = ei.db.ai.AiLines.at(file, p.was());
+    if (start < 0) return 0;
+    String[] was = p.was().strip().split("\n", -1);
+    String[] now = p.code().strip().split("\n", -1);
+    int same = 0;
+    while (same < Math.min(was.length, now.length) && was[same].strip().equals(now[same].strip())) same++;
+    return start + Math.min(same, was.length - 1) + 1;
+  }
+
   private static String label(Source s, Piece p, List<Source> sources) {
     List<String> names = AiLinks.methods(p.code());
     Matcher id = Pattern.compile("^(?:<!--(?:[^-]|-(?!->))*+-->\\s*+)?<\\w+[^>]*?\\bid\\s*=\\s*\"([^\"]+)\"").matcher(p.code());
@@ -1101,13 +1219,13 @@ public final class AnswerWhole {
     return out;
   }
 
-  /** 묶음의 SEARCH 줄이 많이 든 자바 · 매퍼부터. 화면 파일의 차례는 그대로다. */
+  /** 묶음의 SEARCH 줄이 많이 든 파일부터. 같은 수면 차례는 그대로다. 모양이 같은 화면 둘 가운데 그 줄이 더 많은 쪽이 고치려던 파일이다. */
   private static List<Source> likely(String block, List<Source> sources) {
     Matcher m = PARTS.matcher(block.strip());
     Set<String> want = new LinkedHashSet<>();
     if (m.matches()) for (String l : m.group(1).split("\n")) if (!l.isBlank()) want.add(l.strip());
     Map<Source, Long> count = new HashMap<>();
-    for (Source s : sources) count.put(s, script(s) ? 0 : s.text().lines().map(String::strip).filter(want::contains).distinct().count());
+    for (Source s : sources) count.put(s, s.text().lines().map(String::strip).filter(want::contains).distinct().count());
     List<Source> out = new ArrayList<>(sources);
     out.sort(Comparator.comparingLong((Source s) -> -count.get(s)));
     return out;
@@ -1126,15 +1244,48 @@ public final class AnswerWhole {
           b.append(s.name()).append(" 에서 비슷한 줄이다. 앞의 「숫자: 」 는 줄 번호라 SEARCH 에 적지 않는다.\n").append(near).append("---\n");
           break;
         }
+        b.append(why(f, sources));
       }
     }
     List<String> lost = new ArrayList<>(r.lost());
     List<String> wrong = new ArrayList<>(lost);
     wrong.removeIf(l -> !FrontLinks.broken(l));
     lost.removeAll(wrong);
+    List<String> nulls = new ArrayList<>(lost);
+    nulls.removeIf(l -> !AnswerNulls.missing(l));
+    lost.removeAll(nulls);
+    if (!nulls.isEmpty()) b.append("새로 쓴 조건은 칼럼이 NULL 인 행까지 뺀다. 이 프로젝트의 다른 쿼리는 같은 칼럼을 NULL 도 같이 본다. NULL 인 행을 일부러 빼는 것이 아니면 「→」 뒤처럼 고친다. XML 에서 부등호는 <![CDATA[<>]]> 로 쓴다.\n- ").append(String.join("\n- ", nulls)).append('\n');
     if (!lost.isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", lost)).append('\n');
     if (!wrong.isEmpty()) b.append("프로젝트의 소스 · DTO 와 맞지 않는다. 이름을 지어내지 말고 받은 소스에 있는 이름으로 고친다. 새로 필요한 것이면 그 파일도 같이 고친다.\n- ").append(String.join("\n- ", wrong)).append('\n');
     return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다. 앞 답에 새 파일이 있었으면 「새 파일: 경로」 와 코드 블록으로 모두 다시 쓴다.\n").append(CHANGE).toString();
+  }
+
+  /** 자리를 찾지 못한 묶음의 까닭: REPLACE 의 줄이 이미 원본에 있거나, SEARCH 가 여러 곳에 맞는다. 알 수 없으면 빈 글. */
+  static String why(String block, List<Source> sources) {
+    Matcher m = PARTS.matcher(block.strip());
+    if (!m.matches()) return "";
+    for (Source s : sources) {
+      List<Integer> search = spots(s.text(), m.group(1));
+      if (search.size() > 1) return "SEARCH 가 " + s.name() + " 의 " + search.size() + "곳(" + search.toString().replaceAll("[\\[\\]]", "") + "줄)에 맞는다. 앞뒤 줄을 더 적어 한 곳만 맞게 한다.\n---\n";
+      List<Integer> done = search.isEmpty() ? spots(s.text(), m.group(2)) : List.of();
+      if (!done.isEmpty()) return "REPLACE 에 적은 줄이 " + s.name() + " 의 " + done.get(0) + "줄에 이미 그대로 있다. 이미 고쳐져 있으면 이 묶음은 다시 쓰지 않는다.\n---\n";
+    }
+    return "";
+  }
+
+  /** part 의 줄들(앞뒤 빈칸은 보지 않음)이 text 에 그대로 이어져 있는 자리의 줄 번호들. part 가 비었으면 없다. */
+  static List<Integer> spots(String text, String part) {
+    List<String> want = new ArrayList<>();
+    for (String l : part.strip().split("\n")) want.add(l.strip());
+    List<Integer> out = new ArrayList<>();
+    if (part.isBlank()) return out;
+    String[] lines = text.split("\n", -1);
+    for (int k = 0; k + want.size() <= lines.length; k++) {
+      boolean same = true;
+      for (int i = 0; i < want.size() && same; i++) same = lines[k + i].strip().equals(want.get(i));
+      if (same) out.add(k + 1);
+    }
+    return out;
   }
 
   /** 있는 코드를 고쳐 달라는 질문 뒤에 붙이는, 답의 모양. */
@@ -1146,6 +1297,7 @@ public final class AnswerWhole {
       =======
       바꾼 줄들
       >>>>>>> REPLACE
+      - SEARCH 에 적은 줄 가운데 REPLACE 에 다시 적지 않은 줄은 지워진다. 남길 줄은 REPLACE 에도 그대로 적는다.
       - 묶음마다 바로 앞에 파일 이름과 쿼리 id 나 메서드, 무엇을 왜 바꾸는지 한 줄을 쓴다(예: `파일이름.java` 의 `메서드`: …). 고칠 곳이 여럿이면 묶음을 여러 번 쓴다. 「전」 「후」 로 나눠 보이지 않는다.
       - 짧게 「속도 개선」 「에러 고쳐줘」 라고만 해도 요청에 필요한 줄만 바꾼다. 결과로 나오는 행과 값은 그대로여야 한다.
       - 쿼리: 조회 칼럼과 그 식 · 테이블 별칭 · 상수 값 · <if> 같은 태그와 조건 · #{파라미터} · 주석은 원본 그대로 둔다. 매퍼 XML 에 쓰는 부등호는 <![CDATA[<=]]> 처럼 감싼다.

@@ -41,11 +41,19 @@ import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
 import ei.db.DbSettings;
 import ei.db.EiDbBundle;
+import ei.db.ai.AiLines;
+import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
 import ei.db.front.AiEdits;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.LineNumberConverter;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import ei.db.front.Hunks;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerMerge;
@@ -128,8 +136,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   }
 
   /** 새 질문. shown 은 화면에 보일 질문. 보낸 사람은 늘 자기 질문을 보게 맨 아래로 간다. */
-  Turn ask(String shown) {
+  Turn ask(String shown, List<String> pics) {
     Turn t = new Turn(question(shown, LocalTime.now()));
+    AiPics row = new AiPics(FlowLayout.RIGHT);
+    row.show(pics, null);
+    t.add(row, 1);
     t.waiting(EiDbBundle.message("ai.preparing"));
     place(t);
     toBottom();
@@ -173,9 +184,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     add(t);
     revalidate();
   }
-
-  /** 안에 든 것의 높이가 바뀌었다. */
-  void grown() { following(() -> {}); }
 
   /** change 전에 맨 아래를 보고 있었으면 change 뒤에도 맨 아래를 보인다. */
   private void following(Runnable change) {
@@ -293,14 +301,16 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /** 고를 수 있고 폭에 맞춰 줄이 바뀌는 글. */
   static JBTextArea plain(String text) {
-    JBTextArea area = new JBTextArea(text);
+    JBTextArea area = new JBTextArea();
     area.setEditable(false);
     area.setLineWrap(true);
     area.setWrapStyleWord(true);
     area.setOpaque(false);
     area.setFont(JBFont.label());
     area.setBorder(JBUI.Borders.empty());
+    // 커서를 멈춘 뒤에 글을 넣는다. 먼저 넣으면 커서가 나중에 대화 칸을 그 글로 끌어올린다.
     keepScroll(area.getCaret());
+    area.setText(text);
     copies(area);
     return area;
   }
@@ -365,7 +375,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 답의 이름에 링크를 다는 일. 답이 끝나고 정해진다. */
     private @Nullable UnaryOperator<String> linker;
     private Consumer<String> go = to -> {};
-    private @Nullable PlanCard card;
     /** 답의 코드 → 고치기 전 글과 넣는 일. */
     private Map<String, Shown> shown = Map.of();
 
@@ -404,13 +413,43 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
 
     /** 한 줄로 접어 두고 누르면 lines 가 한 줄에 하나씩 펼쳐진다. 답 위에 차례로 쌓인다. */
-    void fold(String title, List<String> lines) {
+    void fold(String title, List<String> lines) { folded(title, lines); }
+
+    private @Nullable JBTextArea moreList;
+    private @Nullable ActionLink moreLink;
+    private int moreCount;
+
+    /** 찾는 동안 더 읽은 소스. 차례마다 줄이 늘지 않게 한 줄에 모으고 수만 고친다. */
+    private final List<String> moreSent = new ArrayList<>();
+
+    void more(List<String> lines) {
       if (lines.isEmpty()) return;
+      moreSent.addAll(lines);
+      String text = AiLinks.listed(moreSent);
+      moreCount = (int)text.lines().filter(l -> !l.isBlank()).count();
+      String title = EiDbBundle.message("ai.need.sent.all", moreCount);
+      if (moreList == null || moreLink == null) {
+        moreList = folded(title, List.of(text));
+        return;
+      }
+      JBTextArea list = moreList;
+      ActionLink link = moreLink;
+      following(() -> {
+        list.setText(text);
+        link.setText(title);
+        link.setToolTipText(title);
+        AiTranscript.this.revalidate();
+      });
+    }
+
+    private @Nullable JBTextArea folded(String title, List<String> lines) {
+      if (lines.isEmpty()) return null;
       JBTextArea list = plain(String.join("\n", lines));
       list.setForeground(NamedColorUtil.getInactiveTextColor());
       list.setBorder(JBUI.Borders.emptyLeft(20));
       list.setVisible(false);
       ActionLink link = new ActionLink(title);
+      moreLink = link;
       link.setToolTipText(title);
       link.setIcon(AllIcons.General.ArrowRight);
       link.addActionListener(e -> {
@@ -424,6 +463,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       p.add(head);
       p.add(list);
       following(() -> add(p, getComponentZOrder(body)));
+      return list;
     }
 
     /** 지금까지 받은 답을 지우고 다시 기다린다(소스를 더 달라고 한 답 · 계획을 다시 쓰게 할 때). */
@@ -455,15 +495,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       render();
     }
 
-    /** 답의 글 대신 계획 카드를 보인다. 답을 마친 뒤에 부른다. */
-    void card(PlanCard card) {
-      this.card = card;
-      following(() -> {
-        body.setVisible(false);
-        add(card, getComponentZOrder(body));
-      });
-    }
-
     /** 답 위에 적는 알림(규칙 파일을 못 읽음 · 잘림). */
     void notice(String text) {
       JBTextArea area = plain(text);
@@ -489,10 +520,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       following(() -> add(area));
     }
 
-    /** 답 아래의 단추. */
-    void action(AiChip button) {
-      JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-      row.add(button);
+    /** 답 아래 한 줄에 놓는 단추들. */
+    void action(AiChip... buttons) {
+      JPanel row = new AiChip.Row(6);
+      for (AiChip b : buttons) row.add(b);
       following(() -> add(row));
     }
 
@@ -563,7 +594,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private void release() {
       render.stop();
       clock.stop();
-      if (card != null) card.release();
       for (View v : views) v.release();
       views.clear();
     }
@@ -595,7 +625,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       show(b);
     }
 
-    private void link() { pane.show(turn.linker == null ? html : turn.linker.apply(html)); }
+    // 긴 경로는 줄 끝에서 잘려 파일 이름이 안 보인다. 링크를 단 뒤에 이름만 남긴다.
+    private void link() { pane.show(AiLinks.brief(turn.linker == null ? html : turn.linker.apply(html))); }
 
     @Override public JComponent component() { return pane; }
     @Override public boolean accepts(AiMarkdown.Block b) { return !b.code(); }
@@ -708,7 +739,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         Dimension content = editor.getContentComponent().getPreferredSize();
         Insets in = getInsets();
         boolean wide = getWidth() > 0 && content.width > getWidth() - in.left - in.right;
-        return new Dimension(content.width, editor.getLineHeight() * Math.max(1, editor.getDocument().getLineCount()) + in.top + in.bottom
+        return new Dimension(content.width, editor.getLineHeight() * Math.max(1, editor.offsetToVisualPosition(editor.getDocument().getTextLength()).line + 1) + in.top + in.bottom
                                             + (wide ? bar.getPreferredSize().height : 0));
       }
     };
@@ -743,7 +774,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 이 코드에 보일 버튼들. 원본이 없는 조각만 커서 자리에 넣는다. */
     static List<Put> of(String lang, String code, @Nullable Shown s) {
       // 자리를 찾지 못해 바꿀 줄만 보인 것 · 원본에 끼우지 않은 SEARCH/REPLACE 는 넣을 수 있는 코드가 아니다.
-      if (lang.equals("diff") || AiEdits.marked(code)) return List.of();
+      if (lang.equals("diff") || AiEdits.marked(code) || AiEdits.signed(code) || s != null && s.spoiled) return List.of();
       if (s != null && s.created != null) return List.of(CREATE);
       if (s != null && s.was.isBlank() && s.apply != null) return List.of(ADD);
       if (s != null ? s.was.isBlank() : !AnswerMerge.applicable(lang, code)) return List.of(CARET);
@@ -796,6 +827,31 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return was.isBlank() || all.isEmpty() ? lang : EiDbBundle.message("ai.code.changed", lang, plus, minus);
   }
 
+  /** 바뀐 줄 앞뒤로 남길 줄 수, 이보다 짧은 안 바뀐 곳은 접지 않는다. */
+  private static final int FOLD_KEEP = 3;
+  private static final int FOLD_LEAST = 6;
+
+  /** 대화의 코드 카드에서 안 바뀐 줄을 접어 바뀐 줄이 바로 보이게 한다. 접힌 곳을 누르면 펴진다. 「복사」 · 「교체」 는 전체 코드 그대로다. */
+  private static void fold(EditorEx editor, String was, JComponent card) {
+    if (was.isBlank() || editor.getFoldingModel().getAllFoldRegions().length > 0) return;
+    Document doc = editor.getDocument();
+    List<int[]> changed = new ArrayList<>();
+    for (Hunks.Change c : PlanRun.changes(stripped(was), stripped(doc.getText()))) changed.add(new int[] {c.fromB(), Math.max(c.toB(), c.fromB() + 1)});
+    List<int[]> folds = AiLines.folds(changed, doc.getLineCount(), FOLD_KEEP, FOLD_LEAST);
+    if (folds.isEmpty()) return;
+    editor.getFoldingModel().runBatchFoldingOperation(() -> {
+      for (int[] f : folds) {
+        var region = editor.getFoldingModel().addFoldRegion(doc.getLineStartOffset(f[0]), doc.getLineEndOffset(f[1] - 1), EiDbBundle.message("ai.code.same", f[1] - f[0]));
+        if (region != null) region.setExpanded(false);
+      }
+    });
+    // 접고 펴면 카드 높이가 달라진다.
+    editor.getFoldingModel().addListener(new com.intellij.openapi.editor.ex.FoldingListener() {
+      @Override public void onFoldProcessingEnd() { card.revalidate(); }
+    }, ((com.intellij.openapi.editor.impl.EditorImpl)editor).getDisposable());
+    card.revalidate();
+  }
+
   private static String stripped(String text) {
     StringBuilder b = new StringBuilder();
     for (String line : text.split("\n", -1)) b.append(line.strip()).append('\n');
@@ -826,9 +882,11 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   /**
    * 답의 완성된 코드가 고치기 전에 어땠는지와, 그 파일의 전 · 후 창을 여는 일(할 수 없으면 null, true 면 기존 코드를 주석으로 남긴다).
-   * file 은 원본이 든 파일(모르거나 새로 만들 파일이면 null), created 는 새로 만들 파일의 경로.
+   * file 은 원본이 든 파일(모르거나 새로 만들 파일이면 null), created 는 새로 만들 파일의 경로. spoiled 면 깨진 코드라 넣는 버튼을 보이지 않는다.
    */
-  record Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created) {}
+  record Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created, boolean spoiled) {
+    Shown(String was, @Nullable VirtualFile file, @Nullable Consumer<Boolean> apply, @Nullable String created) { this(was, file, apply, created, false); }
+  }
 
   /** 코드 하나: 위에 언어 · 넣는 버튼들 · 「복사」 · 「크게 보기」, 아래에 에디터. */
   private final class CodeView implements View {
@@ -900,9 +958,35 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       editor.getMarkupModel().removeAllHighlighters();
       boolean fresh = s != null && s.created != null;
       name.setText(s == null ? lang : fresh && s.was.isBlank() ? s.created : mark(editor, fresh ? s.created : lang, s.was));
+      if (s != null) fold(editor, s.was, panel);
+      if (s != null) numbered(s);
       links.setVisible(true);
       links.revalidate();
       links.repaint();
+    }
+
+    /** 원본 파일의 줄 번호를 코드 왼쪽과 제목에 보인다. 새로 넣거나 바꾼 줄은 「+」. 원본에서 자리를 못 찾으면 번호 없이 둔다. */
+    private void numbered(Shown s) {
+      Document real = s.file == null || s.was.isBlank() ? null : FileDocumentManager.getInstance().getDocument(s.file);
+      int start = real == null ? -1 : AiLines.at(real.getText(), s.was);
+      if (start < 0) return;
+      List<int[]> changes = new ArrayList<>();
+      for (Hunks.Change c : PlanRun.changes(stripped(s.was), stripped(doc.getText()))) changes.add(new int[] {c.fromA(), c.toA(), c.fromB(), c.toB()});
+      int[] numbers = AiLines.numbers(changes, doc.getLineCount(), start);
+      int first = AiLines.first(changes, start);
+      editor.getGutter().setLineNumberConverter(new LineNumberConverter() {
+        @Override public Integer convert(Editor e, int line) { return line >= 1 && line <= numbers.length && numbers[line - 1] > 0 ? numbers[line - 1] : null; }
+        @Override public String convertLineNumberToString(Editor e, int line) { Integer n = convert(e, line); return n == null ? "+" : String.valueOf(n); }
+        @Override public Integer getMaxLineNumber(Editor e) { return start + numbers.length; }
+      });
+      editor.getSettings().setLineNumbersShown(true);
+      name.setText(EiDbBundle.message("ai.code.line", name.getText(), first));
+      name.setToolTipText(EiDbBundle.message("ai.code.line.tip"));
+      name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+      name.addMouseListener(new MouseAdapter() {
+        @Override public void mouseClicked(MouseEvent e) { new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true); }
+      });
+      panel.revalidate();
     }
 
     @Override

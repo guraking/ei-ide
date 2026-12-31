@@ -13,6 +13,7 @@ import com.intellij.psi.search.FilenameIndex;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.util.text.EditDistance;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiLines;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
@@ -148,6 +149,8 @@ public final class SourceFinder {
   }
 
   private void one(String name, List<Source> out, List<String> notes) {
+    // 「폴더/매퍼.xml#쿼리id」 · 「매퍼.xml.쿼리id」 처럼 파일 이름 뒤에 메서드 · 쿼리를 붙인 이름은 「매퍼.쿼리id」 로 읽는다.
+    if (!FILE_NAME.matcher(name).matches()) name = name.replaceFirst("^(?:.*/)?([^/]+?)\\.(?:xml|java|vue|[mc]?js|jsx|tsx?)[.#]([A-Za-z_$][\\w$]*)$", "$1.$2");
     if (FILE_NAME.matcher(name).matches() || name.contains("/")) {
       List<VirtualFile> files = files(name);
       // 매퍼 인터페이스 파일을 달라고 했으면 짝 XML 도 보낸다.
@@ -285,8 +288,9 @@ public final class SourceFinder {
     List<VirtualFile> linked = new ArrayList<>();
     for (VirtualFile f : files) if (linked(f)) linked.add(f);
     if (linked.size() == 1) return linked.get(0);
-    List<String> paths = new ArrayList<>();
-    for (VirtualFile f : linked.isEmpty() ? files : linked) if (paths.size() < CANDIDATES) paths.add(path(project, f));
+    List<String> same = new ArrayList<>();
+    for (VirtualFile f : linked.isEmpty() ? files : linked) same.add(path(project, f));
+    List<String> paths = new ArrayList<>(AiCuts.first(same, CANDIDATES, "「" + name + "」 과 이름이 같은 파일"));
     List<VirtualFile> home = home(linked.isEmpty() ? files : linked);
     if (home.size() == 1) {
       paths.remove(path(project, home.get(0)));
