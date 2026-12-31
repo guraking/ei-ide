@@ -29,6 +29,8 @@ public final class AiMemo {
     void found(List<String> labels);
     /** 지금까지 보이던 글을 버리고 다시 받는다. */
     void again(String why);
+    /** 지금까지 보이던 답은 쓸 만하다. 초안으로 두고 그것을 고친 답을 다시 받는다. */
+    default void hold(String why) { again(why); }
     /** 보낸 글과 받은 글을 기록한다. */
     void traced(String what, String sent, String received);
   }
@@ -282,7 +284,8 @@ public final class AiMemo {
     if (!wrong.isEmpty()) {
       int size = msgs.size();
       AiCuts.note("정리 다시 받기", String.join(" / ", wrong));
-      view.again("정리를 다시 쓰는 중…");
+      if (AiMd.is(r.text())) view.hold("빠진 것을 채워 정리를 다시 쓰는 중");
+      else view.again("정리를 쓰는 중…");
       Said s = ask(wrong.equals(List.of(AiMd.AGAIN)) ? AiMd.AGAIN
                    : "앞의 정리에 빠진 것이 있다.\n\n- " + String.join("\n- ", wrong) + "\n\n바로잡아 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
       boolean better = !s.stopped() && AiMd.is(s.text()) && (!AiMd.is(r.text()) || wrong(s.text(), question, was, wants).size() <= wrong.size());
@@ -324,6 +327,11 @@ public final class AiMemo {
       AiCuts.note("바뀐 정해진 것", String.join(" / ", flipped));
       notices.add("앞에서 정해진 것이 바뀌었습니다. 바꾸신 것이 맞는지 봐 주세요:\n- " + String.join("\n- ", flipped));
     }
+    List<String> absent = absent(md);
+    if (!absent.isEmpty()) {
+      AiCuts.note("없는 파일", String.join(" / ", absent));
+      notices.add("「고칠 곳」 에 적은 파일 가운데 소스에서 찾지 못한 것이 있습니다:\n- " + String.join("\n- ", absent));
+    }
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
   }
@@ -333,7 +341,7 @@ public final class AiMemo {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
     int size = msgs.size();
-    view.again("빠진 것이 없는지 되짚는 중…");
+    view.hold("더 물을 것이 없는지 소스를 다시 보는 중");
     Said s = second(REVIEW);
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
@@ -359,7 +367,7 @@ public final class AiMemo {
   }
 
   /** 정리로 쓸 수 없는 까닭들. 없으면 빈 목록. */
-  private static List<String> wrong(String text, String question, @Nullable String was, boolean wants) {
+  private List<String> wrong(String text, String question, @Nullable String was, boolean wants) {
     if (!AiMd.is(text)) return wants || AiMd.coded(text) ? List.of(AiMd.AGAIN) : List.of();
     List<String> out = new ArrayList<>();
     String md = AiMd.shaped(AiMd.bare(text).text());
@@ -370,6 +378,19 @@ public final class AiMemo {
       if (!forgotten.isEmpty()) out.add("앞에서 정해진 것이 사라졌다. 이번 답으로 바뀐 것이면 바뀐 대로, 아니면 그대로 「정해진 것」 에 다시 적는다: " + String.join(" / ", forgotten));
     }
     else for (String line : AiItems.lines(AiItems.missing(question, md))) out.add("요청의 " + line + " 이(가) 정리에 없다. 고칠 것이 없으면 그 번호와 까닭을 「손대지 않는 곳」 에 적는다.");
+    List<String> absent = absent(md);
+    if (!absent.isEmpty()) out.add("「고칠 곳」 에 적은 경로에 그런 파일이 없다. glob 으로 찾고 읽어 본 뒤 맞는 경로로 고친다. 새로 만들 파일이면 그 줄에 새 파일이라고 적는다: " + String.join(" / ", absent));
+    return out;
+  }
+
+  /** 고칠 곳에 적었지만 소스에 없는 경로들. 이름이 같은 파일이 있으면 그 경로도 적는다. */
+  private List<String> absent(String md) {
+    List<String> out = new ArrayList<>();
+    if (tools == null) return out;
+    for (String path : AiMd.paths(md)) {
+      List<String> alike = tools.elsewhere(path);
+      if (alike != null) out.add(path + (alike.isEmpty() ? "" : " (이름이 같은 파일: " + String.join(", ", alike) + ")"));
+    }
     return out;
   }
 
@@ -418,7 +439,7 @@ public final class AiMemo {
   /** 되짚어 틀린 곳을 고친 답. 고칠 것이 없거나 받지 못했으면 그대로다. */
   private Said proved(Said r) throws InterruptedException {
     int size = msgs.size();
-    view.again("쓴 코드를 정리와 맞춰 보는 중…");
+    view.hold("쓴 코드를 정리와 맞춰 보는 중");
     Said s = second(PROOF);
     boolean fixes = s != null && !s.stopped() && written(s.text());
     String both = fixes ? AiEdits.amended(r.text(), AiEdits.headed(s.text())) : r.text();
@@ -433,7 +454,7 @@ public final class AiMemo {
     if (left.isEmpty()) return r;
     int size = msgs.size();
     AiCuts.note("빠진 파일", "정리에 있는데 코드가 없어 다시 물음: " + String.join(", ", left));
-    view.again("빠진 파일을 마저 쓰는 중…");
+    view.hold("빠진 파일을 마저 쓰는 중");
     Said s = headed(ask("정리에 고치거나 만들기로 적은 이 파일의 코드가 답에 없다: " + String.join(", ", left) + "\n이 파일들의 코드만 이어서 쓴다. 이미 쓴 것은 다시 쓰지 않는다. 정말 고칠 것이 없으면 파일마다 까닭을 한 줄로 적는다."));
     String both = s.stopped() || s.text().isBlank() ? r.text() : AiEdits.once(r.text().stripTrailing() + "\n\n" + s.text());
     back(size, both);

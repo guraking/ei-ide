@@ -1327,6 +1327,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
 
       @Override public void again(String why) { onTurn(t -> t.restart(why)); }
+      @Override public void hold(String why) { onTurn(t -> t.hold(why)); }
       @Override public void traced(String what, String sent, String received) { AiChatWindow.this.traced(what, sent, received); }
     };
   }
@@ -1387,8 +1388,18 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   private void open(Path md) {
     VirtualFile f = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(md);
-    if (f == null) setStatus(EiDbBundle.message("ai.md.gone", md.toString()));
-    else FileEditorManager.getInstance(project).openFile(f, true);
+    if (f == null) Notify.warning(project, EiDbBundle.message("ai.md.gone", md.toString()));
+    else reveal(project, () -> FileEditorManager.getInstance(project).openFile(f, true));
+  }
+
+  /** 대화에서 누른 파일을 연다. 대화 창이 최대화돼 에디터를 덮고 있으면 먼저 줄인다. 스윙 클릭에는 IDE 잠금이 없어 여기서 잡는다. */
+  static void reveal(Project project, Runnable open) {
+    WriteIntentReadAction.run(() -> {
+      ToolWindowManager windows = ToolWindowManager.getInstance(project);
+      ToolWindow w = windows.getToolWindow(ID);
+      if (w != null && windows.isMaximized(w)) windows.setMaximized(w, false);
+      open.run();
+    });
   }
 
   /** 「진행」: 이 정리가 지금 이야기하는 것일 때만 코드를 쓴다. */
@@ -1936,7 +1947,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (!fix.isEmpty()) AiCuts.note("자리 모자람", "원본과 다른 곳을 다시 묻지 못함");
         break;
       }
-      onTurn(t -> t.restart(EiDbBundle.message("ai.lost.again")));
+      onTurn(t -> t.hold(EiDbBundle.message("ai.lost.again")));
       int size = k.line().msgs().size();
       Reply second = more(k, fix);
       AnswerWhole.Result better = second.stopped() ? null : compared(k, second.text(), from, question, talk, removes);
@@ -2108,7 +2119,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     names.keySet().removeAll(asked);
     String fix = AnswerNew.ask(asked);
     if (!asked.isEmpty() && k.line().left() - fix.length() > AGAIN_LEAST) {
-      onTurn(t -> t.restart(EiDbBundle.message("ai.new.naming")));
+      onTurn(t -> t.hold(EiDbBundle.message("ai.new.naming")));
       int size = k.line().msgs().size();
       Reply said = more(k, fix);
       k.line().back(size, first.text());
@@ -2320,7 +2331,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (!links.targets().isEmpty()) {
       t.links(html -> AiLinks.link(html, links::href), to -> {
         Target at = links.targets().get(Integer.parseInt(to));
-        if (at.file().isValid()) new OpenFileDescriptor(project, at.file(), at.offset()).navigate(true);
+        if (at.file().isValid()) reveal(project, () -> new OpenFileDescriptor(project, at.file(), at.offset()).navigate(true));
       });
     }
     // 답이 길어 끊긴 것은 답 끝에 적혀 있다.

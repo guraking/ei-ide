@@ -1,5 +1,6 @@
 package ei.db.ai.ide;
 
+import com.intellij.openapi.application.WriteIntentReadAction;
 import com.intellij.ui.ColorUtil;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.components.panels.NonOpaquePanel;
@@ -67,7 +68,8 @@ final class AiChip extends JToggleButton {
   /** 누르는 버튼. text 가 비면 아이콘만. */
   static AiChip button(String text, Icon icon, String tip, Runnable run) {
     AiChip c = new AiChip(text, icon, tip, false);
-    c.addActionListener(e -> run.run());
+    // 스윙 클릭에는 IDE 잠금이 없어, 파일을 찾거나 저장하는 일은 직접 잡아야 된다.
+    c.addActionListener(e -> WriteIntentReadAction.run(run));
     return c;
   }
 

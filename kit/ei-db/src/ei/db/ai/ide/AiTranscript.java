@@ -39,6 +39,7 @@ import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
+import ei.db.ai.AiMd;
 import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiLines;
@@ -364,6 +365,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private final StringBuilder answer = new StringBuilder();
     /** 이어 쓰기 전부터 있던 글의 길이. 여기까지면 아직 기다리는 중이다. */
     private int kept;
+    /** 보이는 답을 초안으로 두고 고친 답을 받는 까닭. 받은 답이 진짜면 null. */
+    private @Nullable String held;
     private final JPanel body = new NonOpaquePanel(new Stack(GAP));
     private final List<View> views = new ArrayList<>();
     private final JBLabel wait = new JBLabel("", AnimatedIcon.Default.INSTANCE, SwingConstants.LEFT);
@@ -392,7 +395,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 답이 나오기 전까지 보이는 한 줄. */
     void waiting(String text) {
       if (answer.length() > kept) return;
-      waitText = text;
+      waitText = held == null ? text : EiDbBundle.message("ai.held", held, text);
       following(() -> {
         tick();
         wait.setVisible(true);
@@ -408,6 +411,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
 
     void append(String piece) {
+      if (held != null) return;
       answer.append(piece);
       if (!render.isRunning()) render.start();
     }
@@ -471,6 +475,10 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 받은 답을 keep 으로 바꿔 두고, 이어 쓸 답을 기다린다. */
     void restart(String keep, String text) {
+      if (held != null) {
+        waiting(text);
+        return;
+      }
       render.stop();
       answer.setLength(0);
       answer.append(keep);
@@ -478,6 +486,22 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (keep.isEmpty()) following(() -> cut(0));
       else render();
       waiting(text);
+    }
+
+    /** 지금까지 받은 답을 초안으로 그대로 두고, settle 로 고친 답이 올 때까지 그 아래에 무엇을 하는지 보인다. */
+    void hold(String why) {
+      if (answer.isEmpty()) {
+        restart(why);
+        return;
+      }
+      held = why;
+      render.stop();
+      String got = answer.toString();
+      answer.setLength(0);
+      answer.append(AiMd.is(got) ? AiMd.shaped(AiMd.bare(got).text()) : AiEdits.unmarked(got));
+      kept = answer.length();
+      render();
+      waiting(EiDbBundle.message("ai.thinking"));
     }
 
     /** 답을 마무리하기 전에, 완성된 코드들이 고치기 전에 어땠는지 알린다. 글이 그대로면 다시 그리지 않으므로 이미 다 받은 코드에도 버튼 · 바뀐 줄을 단다. */
@@ -488,6 +512,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 받은 답을 다듬은 글로 바꾼다. */
     void settle(String text) {
+      held = null;
       if (text.contentEquals(answer)) return;
       render.stop();
       answer.setLength(0);
@@ -984,7 +1009,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       name.setToolTipText(EiDbBundle.message("ai.code.line.tip"));
       name.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
       name.addMouseListener(new MouseAdapter() {
-        @Override public void mouseClicked(MouseEvent e) { new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true); }
+        @Override public void mouseClicked(MouseEvent e) { AiChatWindow.reveal(project, () -> new OpenFileDescriptor(project, s.file, first - 1, 0).navigate(true)); }
       });
       panel.revalidate();
     }
