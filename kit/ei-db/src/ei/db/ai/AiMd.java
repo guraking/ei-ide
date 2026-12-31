@@ -523,7 +523,7 @@ public final class AiMd {
   private static final Pattern FILE = Pattern.compile("[\\w$-]+\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
 
   /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
-  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
+  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
 
   /** 고치거나 만들겠다고 적은 파일들의 이름. */
   public static Set<String> files(String md) {
