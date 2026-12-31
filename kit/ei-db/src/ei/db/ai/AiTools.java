@@ -223,15 +223,20 @@ public final class AiTools {
   /** 덜 보인 파일들: 앞의 것은 이름으로, 나머지는 폴더마다 몇 개인지. */
   static String less(List<String> rest) {
     if (rest.size() <= NAMED) return String.join(", ", rest);
+    return String.join(", ", rest.subList(0, NAMED)) + ". 그 밖에 폴더마다: " + folders(rest.subList(NAMED, rest.size()));
+  }
+
+  /** 폴더마다 몇 개인지. */
+  private static String folders(List<String> rest) {
     Map<String, Integer> folders = new TreeMap<>();
-    for (String f : rest.subList(NAMED, rest.size())) folders.merge(f.contains("/") ? f.substring(0, f.lastIndexOf('/') + 1) : "./", 1, Integer::sum);
+    for (String f : rest) folders.merge(f.contains("/") ? f.substring(0, f.lastIndexOf('/') + 1) : "./", 1, Integer::sum);
     List<String> out = new ArrayList<>();
     int more = 0;
     for (Map.Entry<String, Integer> e : folders.entrySet()) {
       if (out.size() < NAMED) out.add(e.getKey() + " " + e.getValue() + "개");
       else more += e.getValue();
     }
-    return String.join(", ", rest.subList(0, NAMED)) + ". 그 밖에 폴더마다: " + String.join(", ", out) + (more > 0 ? ", 다른 폴더에 " + more + "개" : "");
+    return String.join(", ", out) + (more > 0 ? ", 다른 폴더에 " + more + "개" : "");
   }
 
   /** 파일 하나에서 맞은 줄들(0부터). late: 시간을 넘김, failed: 읽지 못함. */
@@ -295,7 +300,7 @@ public final class AiTools {
     if (found.isEmpty()) return "찾은 파일이 없다.";
     label = "파일 「" + pattern + "」";
     if (found.size() > HITS) AiCuts.left("파일 이름 " + HITS + "개", found.subList(HITS, found.size()));
-    return found.size() + "개" + (found.size() > HITS ? " 가운데 처음 " + HITS + "개만 보인다. pattern 을 좁힌다" : "") + "\n" + String.join("\n", found.subList(0, Math.min(HITS, found.size())));
+    return found.size() + "개" + (found.size() > HITS ? " 가운데 처음 " + HITS + "개만 보인다. pattern 을 좁힌다. 덜 보인 것은 폴더마다: " + folders(found.subList(HITS, found.size())) : "") + "\n" + String.join("\n", found.subList(0, Math.min(HITS, found.size())));
   }
 
   String read(String path, int start, int lines) {

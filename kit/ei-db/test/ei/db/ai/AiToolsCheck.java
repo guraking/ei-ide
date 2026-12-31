@@ -37,6 +37,9 @@ public final class AiToolsCheck {
     rest.clear();
     for (int k = 0; k < 50; k++) rest.add("p" + k + "/F.xml 1건");
     has(AiTools.less(rest), "p39/ 1개", ", 다른 폴더에 10개");
+    Map<String, Path> names = new HashMap<>();
+    for (int k = 0; k < 130; k++) names.put((k < 90 ? "a/" : "b/") + String.format("F%03d.xml", k), root.resolve("none"));
+    has(new AiTools(names, Map.of(), null, 0, () -> false).run(call("glob", "{\"pattern\":\"*.xml\"}")), "130개 가운데 처음 100개만", "덜 보인 것은 폴더마다: ", "b/ 30개\n");
     has(t.run(call("search", "{\"pattern\":\"a\",\"path\":\"없는/*.x\"}")), "맞는 파일이 없다");
     has(t.run(call("search", "{\"pattern\":\"(\"}")), "정규식 오류");
     eq(t.label(), "");

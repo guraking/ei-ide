@@ -123,6 +123,11 @@ public final class AiMemoCheck {
     s = memo(tools, "취소 표시로 보여요", one, one).settle("취소 표시로 보여요", true, two);
     has(s.notices().toString(), "정해진 것 가운데", "엑셀에는 넣지 않는다");
 
+    // 메모장에서 ANSI 로 저장한 정리도 읽는다.
+    Files.write(q.file(), Files.readString(q.file()).getBytes("MS949"));
+    has(q.fresh().md(), "조회 화면과 엑셀");
+    eq(AiMd.list(root.resolve("정리")).size(), 1);
+
     // 진행 전의 코드는 빼고 정리를 다시 받는다.
     s = memo(tools, asked, CODE, MD).settle(asked, true, null);
     has(s.md(), "## 고칠 곳");

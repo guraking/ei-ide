@@ -466,10 +466,11 @@ public final class AiMd {
     if (!told && questions(md) == 0) return md;
     List<String> now = new ArrayList<>();
     if (told) now.add("- 진행하라며 적은 말(추천보다 먼저 따른다): " + String.join(" ", answer.strip().split("\\s*\\R\\s*")));
-    for (List<String> q : left) {
+    for (int k = 0; k < left.size(); k++) {
+      List<String> q = left.get(k);
       String advice = "";
       for (String more : q) if (more.startsWith("추천: ")) advice = more.substring("추천: ".length());
-      now.add("- " + q.get(0) + "\n  - " + (told ? "적은 말에 답이 없으면 " : "") + (advice.isEmpty() ? "답을 받지 못함" : "추천대로: " + advice));
+      now.add("- " + (told ? "(" + (k + 1) + "번) " : "") + q.get(0) + "\n  - " + (told ? "적은 말에 답이 없으면 " : "") + (advice.isEmpty() ? "답을 받지 못함" : "추천대로: " + advice));
     }
     StringBuilder b = new StringBuilder();
     boolean in = false;
@@ -599,7 +600,7 @@ public final class AiMd {
    * 그 파일이 그대로면 덮어쓰고, 사용자가 고쳤거나 지웠으면 새 파일로 적는다.
    */
   public static Path save(Path dir, LocalDate day, String text, Path now, String was) throws IOException {
-    if (now != null && Files.isRegularFile(now) && Files.readString(now, StandardCharsets.UTF_8).equals(was)) {
+    if (now != null && Files.isRegularFile(now) && AiSource.read(now).equals(was)) {
       Files.writeString(now, text, StandardCharsets.UTF_8);
       return now;
     }
@@ -625,7 +626,7 @@ public final class AiMd {
     try (DirectoryStream<Path> all = Files.newDirectoryStream(dir, "*.md")) {
       for (Path p : all) {
         try {
-          String text = Files.size(p) > BIG ? "" : Files.readString(p, StandardCharsets.UTF_8);
+          String text = Files.size(p) > BIG ? "" : AiSource.read(p);
           if (is(text) || text.contains(REQUEST)) out.add(new Saved(p, title(text), Files.getLastModifiedTime(p).toMillis()));
           else other.add(p.getFileName().toString());
         }

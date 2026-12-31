@@ -50,7 +50,7 @@ public final class AiMemo {
     public Paper fresh() {
       if (file == null || !Files.isRegularFile(file)) return this;
       try {
-        String now = Files.readString(file);
+        String now = AiSource.read(file);
         if (now.equals(written)) return this;
         AiCuts.note("정리 파일", "사용자가 고친 글을 씀: " + file);
         return new Paper(AiMd.body(now), file, now, request, false);
@@ -336,7 +336,7 @@ public final class AiMemo {
 
   /** 저장해 둔 정리 파일을 다시 연다. */
   public static Paper opened(Path file) throws IOException {
-    String text = Files.readString(file);
+    String text = AiSource.read(file);
     return new Paper(AiMd.body(text), file, text, AiMd.request(text), false);
   }
 
