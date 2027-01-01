@@ -193,7 +193,11 @@ final class CanvasBenchDialog extends DialogWrapper {
         JComponent root = BenchUi.splitter(false, TREE_SPLIT, KEY + "treeSplit", treePanel(), right);
         // 대화창의 Ctrl+Enter 는 IntelliJ 가 액션 단축키로 넘기지 않아 Swing 키로 받는다
         root.registerKeyboardAction(e -> run(), KeyStroke.getKeyStroke(RUN_SHORTCUT), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
-        return root;
+        // 칸마다의 최소 폭이 더해져 작은 화면보다 창이 넓어지지 않게 한다
+        JPanel whole = new JPanel(new BorderLayout());
+        whole.add(root, BorderLayout.CENTER);
+        whole.setMinimumSize(JBUI.emptySize());
+        return whole;
     }
 
     private JComponent treePanel() {
