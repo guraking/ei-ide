@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * 해외 시간 예제: 지역 사이 변환 · 로그인한 사용자의 국가 시간으로 보기와 저장 · 사용자 시간대 기간 조회.
- * 테이블은 ISSUE(일시는 UTC 로 저장) · USERS(COUNTRY_CD 와, 국가만으로 정할 수 없을 때 쓰는 TIME_ZONE) · COUNTRY(국가마다 대표 TIME_ZONE) 로 통일한다.
+ * 테이블은 ISSUE(일시는 UTC 로 저장) · USERS(COUNTRY_CD 와, 국가만으로 정할 수 없을 때 쓰는 TIME_ZONE) · COUNTRY(국가마다 COUNTRY_NM 과 대표 TIME_ZONE) 로 통일한다.
  * MySQL 은 CONVERT_TZ 를 쓰므로 MYSQL 에 따로 쓴 글을 둔다.
  * 모든 글은 Oracle 23ai · PostgreSQL 16 · MySQL 8.0 에서 같은 데이터로 실행해 결과를 비교했다.
  */
@@ -28,6 +28,184 @@ final class ZoneExamples {
              u.USER_ID""";
 
   static final List<Examples.Example> ALL = List.of(
+      new Examples.Example(GROUP, "국가 코드 · 국가 이름 · 시간대 이름 적는 법 (많이 쓰는 나라)", "한국은 KR · Asia/Seoul, 미국 동부는 US · America/New_York 처럼 적습니다. 국가 코드는 두 글자, 시간대 이름은 「대륙/도시」 이고 대소문자까지 그대로 씁니다. 미국 · 캐나다 · 호주 · 러시아는 지역마다 한 줄입니다. 여기 없는 나라는 「쓸 수 있는 시간대 이름 찾기」 로 찾습니다.",
+          """
+          SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE FROM DUAL
+          UNION ALL SELECT 'JP', '일본', 'Asia/Tokyo' FROM DUAL
+          UNION ALL SELECT 'CN', '중국', 'Asia/Shanghai' FROM DUAL
+          UNION ALL SELECT 'TW', '대만', 'Asia/Taipei' FROM DUAL
+          UNION ALL SELECT 'HK', '홍콩', 'Asia/Hong_Kong' FROM DUAL
+          UNION ALL SELECT 'VN', '베트남', 'Asia/Ho_Chi_Minh' FROM DUAL
+          UNION ALL SELECT 'TH', '태국', 'Asia/Bangkok' FROM DUAL
+          UNION ALL SELECT 'ID', '인도네시아', 'Asia/Jakarta' FROM DUAL
+          UNION ALL SELECT 'MY', '말레이시아', 'Asia/Kuala_Lumpur' FROM DUAL
+          UNION ALL SELECT 'SG', '싱가포르', 'Asia/Singapore' FROM DUAL
+          UNION ALL SELECT 'PH', '필리핀', 'Asia/Manila' FROM DUAL
+          UNION ALL SELECT 'IN', '인도', 'Asia/Kolkata' FROM DUAL
+          UNION ALL SELECT 'AE', '아랍에미리트', 'Asia/Dubai' FROM DUAL
+          UNION ALL SELECT 'SA', '사우디아라비아', 'Asia/Riyadh' FROM DUAL
+          UNION ALL SELECT 'TR', '튀르키예', 'Europe/Istanbul' FROM DUAL
+          UNION ALL SELECT 'DE', '독일', 'Europe/Berlin' FROM DUAL
+          UNION ALL SELECT 'FR', '프랑스', 'Europe/Paris' FROM DUAL
+          UNION ALL SELECT 'GB', '영국', 'Europe/London' FROM DUAL
+          UNION ALL SELECT 'IT', '이탈리아', 'Europe/Rome' FROM DUAL
+          UNION ALL SELECT 'ES', '스페인', 'Europe/Madrid' FROM DUAL
+          UNION ALL SELECT 'NL', '네덜란드', 'Europe/Amsterdam' FROM DUAL
+          UNION ALL SELECT 'BE', '벨기에', 'Europe/Brussels' FROM DUAL
+          UNION ALL SELECT 'CH', '스위스', 'Europe/Zurich' FROM DUAL
+          UNION ALL SELECT 'AT', '오스트리아', 'Europe/Vienna' FROM DUAL
+          UNION ALL SELECT 'CZ', '체코', 'Europe/Prague' FROM DUAL
+          UNION ALL SELECT 'SK', '슬로바키아', 'Europe/Bratislava' FROM DUAL
+          UNION ALL SELECT 'PL', '폴란드', 'Europe/Warsaw' FROM DUAL
+          UNION ALL SELECT 'HU', '헝가리', 'Europe/Budapest' FROM DUAL
+          UNION ALL SELECT 'RO', '루마니아', 'Europe/Bucharest' FROM DUAL
+          UNION ALL SELECT 'SE', '스웨덴', 'Europe/Stockholm' FROM DUAL
+          UNION ALL SELECT 'RU', '러시아 모스크바', 'Europe/Moscow' FROM DUAL
+          UNION ALL SELECT 'RU', '러시아 블라디보스토크', 'Asia/Vladivostok' FROM DUAL
+          UNION ALL SELECT 'US', '미국 동부 (뉴욕)', 'America/New_York' FROM DUAL
+          UNION ALL SELECT 'US', '미국 중부 (시카고)', 'America/Chicago' FROM DUAL
+          UNION ALL SELECT 'US', '미국 산지 (덴버)', 'America/Denver' FROM DUAL
+          UNION ALL SELECT 'US', '미국 서부 (로스앤젤레스)', 'America/Los_Angeles' FROM DUAL
+          UNION ALL SELECT 'US', '미국 하와이', 'Pacific/Honolulu' FROM DUAL
+          UNION ALL SELECT 'CA', '캐나다 동부 (토론토)', 'America/Toronto' FROM DUAL
+          UNION ALL SELECT 'CA', '캐나다 서부 (밴쿠버)', 'America/Vancouver' FROM DUAL
+          UNION ALL SELECT 'MX', '멕시코', 'America/Mexico_City' FROM DUAL
+          UNION ALL SELECT 'BR', '브라질', 'America/Sao_Paulo' FROM DUAL
+          UNION ALL SELECT 'AU', '호주 동부 (시드니)', 'Australia/Sydney' FROM DUAL
+          UNION ALL SELECT 'AU', '호주 서부 (퍼스)', 'Australia/Perth' FROM DUAL
+          UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland' FROM DUAL
+          UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo' FROM DUAL
+          UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg' FROM DUAL""",
+          """
+          SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE
+          UNION ALL SELECT 'JP', '일본', 'Asia/Tokyo'
+          UNION ALL SELECT 'CN', '중국', 'Asia/Shanghai'
+          UNION ALL SELECT 'TW', '대만', 'Asia/Taipei'
+          UNION ALL SELECT 'HK', '홍콩', 'Asia/Hong_Kong'
+          UNION ALL SELECT 'VN', '베트남', 'Asia/Ho_Chi_Minh'
+          UNION ALL SELECT 'TH', '태국', 'Asia/Bangkok'
+          UNION ALL SELECT 'ID', '인도네시아', 'Asia/Jakarta'
+          UNION ALL SELECT 'MY', '말레이시아', 'Asia/Kuala_Lumpur'
+          UNION ALL SELECT 'SG', '싱가포르', 'Asia/Singapore'
+          UNION ALL SELECT 'PH', '필리핀', 'Asia/Manila'
+          UNION ALL SELECT 'IN', '인도', 'Asia/Kolkata'
+          UNION ALL SELECT 'AE', '아랍에미리트', 'Asia/Dubai'
+          UNION ALL SELECT 'SA', '사우디아라비아', 'Asia/Riyadh'
+          UNION ALL SELECT 'TR', '튀르키예', 'Europe/Istanbul'
+          UNION ALL SELECT 'DE', '독일', 'Europe/Berlin'
+          UNION ALL SELECT 'FR', '프랑스', 'Europe/Paris'
+          UNION ALL SELECT 'GB', '영국', 'Europe/London'
+          UNION ALL SELECT 'IT', '이탈리아', 'Europe/Rome'
+          UNION ALL SELECT 'ES', '스페인', 'Europe/Madrid'
+          UNION ALL SELECT 'NL', '네덜란드', 'Europe/Amsterdam'
+          UNION ALL SELECT 'BE', '벨기에', 'Europe/Brussels'
+          UNION ALL SELECT 'CH', '스위스', 'Europe/Zurich'
+          UNION ALL SELECT 'AT', '오스트리아', 'Europe/Vienna'
+          UNION ALL SELECT 'CZ', '체코', 'Europe/Prague'
+          UNION ALL SELECT 'SK', '슬로바키아', 'Europe/Bratislava'
+          UNION ALL SELECT 'PL', '폴란드', 'Europe/Warsaw'
+          UNION ALL SELECT 'HU', '헝가리', 'Europe/Budapest'
+          UNION ALL SELECT 'RO', '루마니아', 'Europe/Bucharest'
+          UNION ALL SELECT 'SE', '스웨덴', 'Europe/Stockholm'
+          UNION ALL SELECT 'RU', '러시아 모스크바', 'Europe/Moscow'
+          UNION ALL SELECT 'RU', '러시아 블라디보스토크', 'Asia/Vladivostok'
+          UNION ALL SELECT 'US', '미국 동부 (뉴욕)', 'America/New_York'
+          UNION ALL SELECT 'US', '미국 중부 (시카고)', 'America/Chicago'
+          UNION ALL SELECT 'US', '미국 산지 (덴버)', 'America/Denver'
+          UNION ALL SELECT 'US', '미국 서부 (로스앤젤레스)', 'America/Los_Angeles'
+          UNION ALL SELECT 'US', '미국 하와이', 'Pacific/Honolulu'
+          UNION ALL SELECT 'CA', '캐나다 동부 (토론토)', 'America/Toronto'
+          UNION ALL SELECT 'CA', '캐나다 서부 (밴쿠버)', 'America/Vancouver'
+          UNION ALL SELECT 'MX', '멕시코', 'America/Mexico_City'
+          UNION ALL SELECT 'BR', '브라질', 'America/Sao_Paulo'
+          UNION ALL SELECT 'AU', '호주 동부 (시드니)', 'Australia/Sydney'
+          UNION ALL SELECT 'AU', '호주 서부 (퍼스)', 'Australia/Perth'
+          UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland'
+          UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo'
+          UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg'"""),
+      new Examples.Example(GROUP, "국가 테이블에 국가 이름과 시간대 넣기 (국가마다 한 줄)", "아래 사용자 국가 시간 예제들이 쓰는 COUNTRY 테이블을 채웁니다. 시간대가 여럿인 나라는 대표 하나만 넣고(미국은 뉴욕), 다른 지역 사용자는 USERS.TIME_ZONE 에 따로 적습니다. 필요 없는 나라는 줄을 지웁니다.",
+          """
+          INSERT INTO COUNTRY (COUNTRY_CD, COUNTRY_NM, TIME_ZONE)
+          SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE FROM DUAL
+          UNION ALL SELECT 'JP', '일본', 'Asia/Tokyo' FROM DUAL
+          UNION ALL SELECT 'CN', '중국', 'Asia/Shanghai' FROM DUAL
+          UNION ALL SELECT 'TW', '대만', 'Asia/Taipei' FROM DUAL
+          UNION ALL SELECT 'HK', '홍콩', 'Asia/Hong_Kong' FROM DUAL
+          UNION ALL SELECT 'VN', '베트남', 'Asia/Ho_Chi_Minh' FROM DUAL
+          UNION ALL SELECT 'TH', '태국', 'Asia/Bangkok' FROM DUAL
+          UNION ALL SELECT 'ID', '인도네시아', 'Asia/Jakarta' FROM DUAL
+          UNION ALL SELECT 'MY', '말레이시아', 'Asia/Kuala_Lumpur' FROM DUAL
+          UNION ALL SELECT 'SG', '싱가포르', 'Asia/Singapore' FROM DUAL
+          UNION ALL SELECT 'PH', '필리핀', 'Asia/Manila' FROM DUAL
+          UNION ALL SELECT 'IN', '인도', 'Asia/Kolkata' FROM DUAL
+          UNION ALL SELECT 'AE', '아랍에미리트', 'Asia/Dubai' FROM DUAL
+          UNION ALL SELECT 'SA', '사우디아라비아', 'Asia/Riyadh' FROM DUAL
+          UNION ALL SELECT 'TR', '튀르키예', 'Europe/Istanbul' FROM DUAL
+          UNION ALL SELECT 'DE', '독일', 'Europe/Berlin' FROM DUAL
+          UNION ALL SELECT 'FR', '프랑스', 'Europe/Paris' FROM DUAL
+          UNION ALL SELECT 'GB', '영국', 'Europe/London' FROM DUAL
+          UNION ALL SELECT 'IT', '이탈리아', 'Europe/Rome' FROM DUAL
+          UNION ALL SELECT 'ES', '스페인', 'Europe/Madrid' FROM DUAL
+          UNION ALL SELECT 'NL', '네덜란드', 'Europe/Amsterdam' FROM DUAL
+          UNION ALL SELECT 'BE', '벨기에', 'Europe/Brussels' FROM DUAL
+          UNION ALL SELECT 'CH', '스위스', 'Europe/Zurich' FROM DUAL
+          UNION ALL SELECT 'AT', '오스트리아', 'Europe/Vienna' FROM DUAL
+          UNION ALL SELECT 'CZ', '체코', 'Europe/Prague' FROM DUAL
+          UNION ALL SELECT 'SK', '슬로바키아', 'Europe/Bratislava' FROM DUAL
+          UNION ALL SELECT 'PL', '폴란드', 'Europe/Warsaw' FROM DUAL
+          UNION ALL SELECT 'HU', '헝가리', 'Europe/Budapest' FROM DUAL
+          UNION ALL SELECT 'RO', '루마니아', 'Europe/Bucharest' FROM DUAL
+          UNION ALL SELECT 'SE', '스웨덴', 'Europe/Stockholm' FROM DUAL
+          UNION ALL SELECT 'RU', '러시아', 'Europe/Moscow' FROM DUAL
+          UNION ALL SELECT 'US', '미국', 'America/New_York' FROM DUAL
+          UNION ALL SELECT 'CA', '캐나다', 'America/Toronto' FROM DUAL
+          UNION ALL SELECT 'MX', '멕시코', 'America/Mexico_City' FROM DUAL
+          UNION ALL SELECT 'BR', '브라질', 'America/Sao_Paulo' FROM DUAL
+          UNION ALL SELECT 'AU', '호주', 'Australia/Sydney' FROM DUAL
+          UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland' FROM DUAL
+          UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo' FROM DUAL
+          UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg' FROM DUAL""",
+          """
+          INSERT INTO COUNTRY (COUNTRY_CD, COUNTRY_NM, TIME_ZONE)
+          SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE
+          UNION ALL SELECT 'JP', '일본', 'Asia/Tokyo'
+          UNION ALL SELECT 'CN', '중국', 'Asia/Shanghai'
+          UNION ALL SELECT 'TW', '대만', 'Asia/Taipei'
+          UNION ALL SELECT 'HK', '홍콩', 'Asia/Hong_Kong'
+          UNION ALL SELECT 'VN', '베트남', 'Asia/Ho_Chi_Minh'
+          UNION ALL SELECT 'TH', '태국', 'Asia/Bangkok'
+          UNION ALL SELECT 'ID', '인도네시아', 'Asia/Jakarta'
+          UNION ALL SELECT 'MY', '말레이시아', 'Asia/Kuala_Lumpur'
+          UNION ALL SELECT 'SG', '싱가포르', 'Asia/Singapore'
+          UNION ALL SELECT 'PH', '필리핀', 'Asia/Manila'
+          UNION ALL SELECT 'IN', '인도', 'Asia/Kolkata'
+          UNION ALL SELECT 'AE', '아랍에미리트', 'Asia/Dubai'
+          UNION ALL SELECT 'SA', '사우디아라비아', 'Asia/Riyadh'
+          UNION ALL SELECT 'TR', '튀르키예', 'Europe/Istanbul'
+          UNION ALL SELECT 'DE', '독일', 'Europe/Berlin'
+          UNION ALL SELECT 'FR', '프랑스', 'Europe/Paris'
+          UNION ALL SELECT 'GB', '영국', 'Europe/London'
+          UNION ALL SELECT 'IT', '이탈리아', 'Europe/Rome'
+          UNION ALL SELECT 'ES', '스페인', 'Europe/Madrid'
+          UNION ALL SELECT 'NL', '네덜란드', 'Europe/Amsterdam'
+          UNION ALL SELECT 'BE', '벨기에', 'Europe/Brussels'
+          UNION ALL SELECT 'CH', '스위스', 'Europe/Zurich'
+          UNION ALL SELECT 'AT', '오스트리아', 'Europe/Vienna'
+          UNION ALL SELECT 'CZ', '체코', 'Europe/Prague'
+          UNION ALL SELECT 'SK', '슬로바키아', 'Europe/Bratislava'
+          UNION ALL SELECT 'PL', '폴란드', 'Europe/Warsaw'
+          UNION ALL SELECT 'HU', '헝가리', 'Europe/Budapest'
+          UNION ALL SELECT 'RO', '루마니아', 'Europe/Bucharest'
+          UNION ALL SELECT 'SE', '스웨덴', 'Europe/Stockholm'
+          UNION ALL SELECT 'RU', '러시아', 'Europe/Moscow'
+          UNION ALL SELECT 'US', '미국', 'America/New_York'
+          UNION ALL SELECT 'CA', '캐나다', 'America/Toronto'
+          UNION ALL SELECT 'MX', '멕시코', 'America/Mexico_City'
+          UNION ALL SELECT 'BR', '브라질', 'America/Sao_Paulo'
+          UNION ALL SELECT 'AU', '호주', 'Australia/Sydney'
+          UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland'
+          UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo'
+          UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg'"""),
       new Examples.Example(GROUP, "해외 시간을 한국 시간으로 바꾸기 (지역을 바인드로)", "해외 법인이 보낸 현지 시각(:localDt, 예: 2026-12-20 09:30)을 한국 시간으로 바꿉니다. :zone 은 America/New_York · Europe/Berlin 처럼 시간대 이름이고, 서머타임은 날짜에 맞춰 저절로 계산됩니다.",
           """
           SELECT

@@ -915,7 +915,7 @@ LocalDateTime result = DateUtil.kstToUtc(dt);
 null
 
 ## convertZone
-> 일시를 다른 지역(해외) 시간으로 바꾼다. 지역은 Asia/Seoul · America/New_York 처럼 시간대 이름으로 쓰고, 서머타임은 날짜에 맞춰 저절로 계산된다. 서머타임이 시작하며 건너뛴 시간은 그만큼 뒤로 밀고, 끝나며 두 번 있는 시간은 앞의 것으로 본다. 하나라도 null 이면 null, 없는 시간대 이름이면 예외.
+> 일시를 다른 지역(해외) 시간으로 바꾼다. 지역은 Asia/Seoul · America/New_York 처럼 시간대 이름으로 쓰고, 서머타임은 날짜에 맞춰 저절로 계산된다. 서머타임이 시작하며 건너뛴 시간은 그만큼 뒤로 밀고, 끝나며 두 번 있는 시간은 앞의 것으로 본다. 하나라도 null 이면 null, 없는 시간대 이름이면 예외. 많이 쓰는 이름: 한국 Asia/Seoul · 일본 Asia/Tokyo · 중국 Asia/Shanghai · 베트남 Asia/Ho_Chi_Minh · 인도 Asia/Kolkata · 독일 Europe/Berlin · 체코 Europe/Prague · 영국 Europe/London · 미국 동부 America/New_York · 중부 America/Chicago · 서부 America/Los_Angeles · 멕시코 America/Mexico_City · 브라질 America/Sao_Paulo.
 @입력 LocalDateTime dt, String fromZone, String toZone
 @예외 값 있음
 --- 메서드
@@ -937,7 +937,7 @@ null | "Asia/Seoul" | "UTC"
 2026-12-20T09:30:00 | "Asia/Busan" | "UTC"
 
 ## toKst
-> 해외 시간을 한국 시간으로. zone 은 그 시간이 어느 지역 시간인지(America/New_York 등). 하나라도 null 이면 null.
+> 해외 시간을 한국 시간으로. zone 은 그 시간이 어느 지역 시간인지(America/New_York 등). 하나라도 null 이면 null. 많이 쓰는 이름: 한국 Asia/Seoul · 일본 Asia/Tokyo · 중국 Asia/Shanghai · 베트남 Asia/Ho_Chi_Minh · 인도 Asia/Kolkata · 독일 Europe/Berlin · 체코 Europe/Prague · 영국 Europe/London · 미국 동부 America/New_York · 중부 America/Chicago · 서부 America/Los_Angeles · 멕시코 America/Mexico_City · 브라질 America/Sao_Paulo.
 @쓰는 메서드 convertZone
 @입력 LocalDateTime dt, String zone
 --- 메서드
@@ -956,7 +956,7 @@ LocalDateTime result = DateUtil.toKst(dt, zone);
 null | "America/New_York"
 
 ## fromKst
-> 한국 시간을 해외 시간으로. zone 은 바꿀 지역(America/New_York 등). 하나라도 null 이면 null.
+> 한국 시간을 해외 시간으로. zone 은 바꿀 지역(America/New_York 등). 하나라도 null 이면 null. 많이 쓰는 이름: 한국 Asia/Seoul · 일본 Asia/Tokyo · 중국 Asia/Shanghai · 베트남 Asia/Ho_Chi_Minh · 인도 Asia/Kolkata · 독일 Europe/Berlin · 체코 Europe/Prague · 영국 Europe/London · 미국 동부 America/New_York · 중부 America/Chicago · 서부 America/Los_Angeles · 멕시코 America/Mexico_City · 브라질 America/Sao_Paulo.
 @쓰는 메서드 convertZone
 @입력 LocalDateTime dt, String zone
 --- 메서드
@@ -975,7 +975,7 @@ LocalDateTime result = DateUtil.fromKst(dt, zone);
 null | "America/New_York"
 
 ## zoneOfCountry
-> 국가 코드(KR · US · DE 처럼 ISO 두 글자)의 대표 시간대 이름. 미국 · 캐나다 · 브라질 · 러시아 · 호주처럼 시간대가 여럿인 나라는 수도나 가장 큰 도시의 시간대 하나만 나오므로(미국은 동부), 그런 나라 사용자는 계정에 시간대를 따로 두고 userZone 을 쓴다. null 이거나 모르는 코드면 null.
+> 국가 코드(ISO 두 글자: 한국 KR · 일본 JP · 중국 CN · 베트남 VN · 인도 IN · 독일 DE · 체코 CZ · 영국 GB · 미국 US · 멕시코 MX · 브라질 BR)의 대표 시간대 이름. 미국 · 캐나다 · 브라질 · 러시아 · 호주처럼 시간대가 여럿인 나라는 수도나 가장 큰 도시의 시간대 하나만 나오므로(미국은 동부), 그런 나라 사용자는 계정에 시간대를 따로 두고 userZone 을 쓴다. null 이거나 모르는 코드면 null.
 @import java.util.HashMap
 @import java.util.Locale
 @import java.util.Map
@@ -1069,6 +1069,24 @@ String result = DateUtil.zoneOfCountry(country);
 "de"
 "CZ"
 "IN"
+"ZZ"
+null
+
+## countryName
+> 국가 코드의 한국어 이름(KR 은 대한민국, US 는 미국). 계정의 국가를 화면에 보일 때 쓴다. null 이면 null, 모르는 코드면 코드 그대로거나 「알려지지 않은 지역」(Java 판에 따라 다름).
+@import java.util.Locale
+@입력 String country
+--- 메서드
+public static String countryName(String country) {
+    return country == null ? null : Locale.forLanguageTag("und-" + country.trim()).getDisplayCountry(Locale.KOREAN);
+}
+--- 사용
+String result = DateUtil.countryName(country);
+--- 값
+"KR"
+"US"
+"de"
+"CZ"
 "ZZ"
 null
 
