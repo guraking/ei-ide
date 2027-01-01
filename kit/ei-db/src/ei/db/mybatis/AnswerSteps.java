@@ -294,6 +294,8 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
 
     Map<String, String> after = after();
     List<String> lost = new ArrayList<>(lost(step, text));
+    Map<String, String> origin = origin(step.keySet());
+    if (!origin.equals(step) && !lost.isEmpty()) lost = new ArrayList<>(AnswerLoss.real(lost, lost(origin, text), told));
     lost.removeIf(l -> !told.add(l) && !AnswerLoss.broken(l));
     StringBuilder wrong = new StringBuilder();
     if (!bad.isEmpty()) wrong.append("괄호나 태그가 깨졌거나 줄여 쓴 코드라 소스에 넣지 않았다: ").append(String.join(", ", bad)).append("\n이 파일에서 고칠 곳은 지금 소스를 기준으로 모두 다시 쓴다.\n");
@@ -301,6 +303,13 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     String real = unreal(AiEdits.unmarked(r.text()));
     if (!real.isEmpty()) wrong.append(wrong.isEmpty() ? "" : "\n").append(real);
     return new AiMemo.Put(paths(), wrong.toString(), later(after));
+  }
+
+  /** 고친 파일과 붙인 쿼리(열쇠가 곧 원본이다)의 처음 글. */
+  private Map<String, String> origin(Collection<String> keys) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (String k : keys) out.put(k, work.containsKey(k) ? work.get(k).before() : k);
+    return out;
   }
 
   private Set<String> paths() { return new LinkedHashSet<>(touched); }
@@ -696,9 +705,9 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     if (!outside.isEmpty()) check.add(EiDbBundle.message("ai.files.outside", String.join(", ", editable), String.join(", ", outside.stream().map(AnswerSteps::name).toList())));
     try {
       if (!stop.getAsBoolean()) {
-        Map<String, String> before = new LinkedHashMap<>();
-        for (String path : touched) if (work.containsKey(path)) before.put(path, work.get(path).before());
-        for (String q : pasted.keySet()) before.put(q, q);
+        List<String> keys = new ArrayList<>(touched.stream().filter(work::containsKey).toList());
+        keys.addAll(pasted.keySet());
+        Map<String, String> before = origin(keys);
         check.addAll(lost(before, String.join("\n", notes)));
         check.addAll(apart(after()));
       }

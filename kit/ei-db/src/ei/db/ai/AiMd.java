@@ -449,15 +449,6 @@ public final class AiMd {
     return out.substring(0, at) + "\n## " + ASK + "\n\n1. 「" + want + MINE + "\n   - 추천: 맞으면 「진행」, 다르면 바라는 모습을 한 줄로 적어 주세요.\n";
   }
 
-  /** 모양을 잡은 정리 md 의 물을 것 끝에 질문들을 더한다. */
-  static String more(String md, List<String> questions) {
-    List<String> all = new ArrayList<>(section(md, ASK));
-    if (questions(all).isEmpty()) all.clear();
-    for (String q : questions) all.add("1. " + q);
-    int at = md.indexOf("\n## " + ASK + "\n");
-    return shaped((at < 0 ? md : md.substring(0, at)) + "\n## " + ASK + "\n\n" + String.join("\n", all) + "\n");
-  }
-
   /** Moa 가 더한 질문의 끝. 다른 이야기를 이어 가면 맞다는 뜻이라 답이 없어도 다시 묻지 않는다. */
   private static final String MINE = "」 로 이해했습니다. 맞나요?";
 
