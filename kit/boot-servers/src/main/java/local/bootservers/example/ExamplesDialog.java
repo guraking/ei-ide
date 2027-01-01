@@ -38,6 +38,7 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.ReadonlyStatusHandler;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.ClientProperty;
 import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.EditorTextField;
@@ -55,6 +56,7 @@ import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.components.TextComponentEmptyText;
 import com.intellij.ui.table.JBTable;
+import com.intellij.ui.render.RenderingHelper;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.Alarm;
 import com.intellij.util.ui.JBFont;
@@ -73,6 +75,8 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.event.ChangeEvent;
@@ -261,6 +265,7 @@ final class ExamplesDialog extends DialogWrapper {
                 }
             }
         });
+        ClientProperty.put(tree, RenderingHelper.SHRINK_LONG_RENDERER, true);
         tree.setRootVisible(false);
         tree.setShowsRootHandles(true);
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
@@ -270,6 +275,7 @@ final class ExamplesDialog extends DialogWrapper {
             public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
                 DefaultMutableTreeNode node = (DefaultMutableTreeNode) value;
                 append(String.valueOf(node.getUserObject()));
+                setToolTipText(String.valueOf(node.getUserObject()));
                 if (!(node.getUserObject() instanceof Entry) && node.getParent() != null) {
                     append("  " + node.getLeafCount(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
                 }
@@ -288,7 +294,9 @@ final class ExamplesDialog extends DialogWrapper {
         top.setBorder(JBUI.Borders.customLineBottom(JBColor.border()));
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(top, BorderLayout.NORTH);
-        panel.add(ScrollPaneFactory.createScrollPane(tree, true), BorderLayout.CENTER);
+        JScrollPane scroll = ScrollPaneFactory.createScrollPane(tree, true);
+        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        panel.add(scroll, BorderLayout.CENTER);
         return panel;
     }
 

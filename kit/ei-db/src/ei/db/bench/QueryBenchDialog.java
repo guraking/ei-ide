@@ -17,6 +17,7 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightVirtualFile;
+import com.intellij.ui.ClientProperty;
 import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.EditorTextField;
@@ -31,6 +32,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
+import com.intellij.ui.render.RenderingHelper;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBFont;
@@ -59,6 +61,8 @@ import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.Timer;
@@ -85,6 +89,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -148,6 +154,8 @@ public final class QueryBenchDialog extends DialogWrapper {
   private Examples.Example shown;
   /** 창이 채운 SQL. SQL 영역이 이것과 다르면 사람이 고친 것이다. */
   private String generated = "";
+  /** 사람이 고쳤거나 도구로 바꾼 SQL 이면 참. 다른 예제를 고를 때 되돌리기에 남긴다. */
+  private boolean mine;
   /** 아래 영역에 쉬운 설명이 나와 있으면 참. */
   private boolean explaining;
 
@@ -315,6 +323,7 @@ public final class QueryBenchDialog extends DialogWrapper {
         e.consume();
       }
     });
+    ClientProperty.put(tree, RenderingHelper.SHRINK_LONG_RENDERER, true);
     tree.setRootVisible(false);
     tree.setShowsRootHandles(true);
     tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
@@ -324,6 +333,7 @@ public final class QueryBenchDialog extends DialogWrapper {
       public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
         DefaultMutableTreeNode n = (DefaultMutableTreeNode) value;
         append(String.valueOf(n.getUserObject()));
+        setToolTipText(String.valueOf(n.getUserObject()));
         if (!(n.getUserObject() instanceof Examples.Example)) append("  " + n.getChildCount(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
       }
     });
@@ -335,7 +345,9 @@ public final class QueryBenchDialog extends DialogWrapper {
     find.setBorder(JBUI.Borders.customLineBottom(JBColor.border()));
     JPanel p = new JPanel(new BorderLayout());
     p.add(find, BorderLayout.NORTH);
-    p.add(ScrollPaneFactory.createScrollPane(tree, true), BorderLayout.CENTER);
+    JScrollPane scroll = ScrollPaneFactory.createScrollPane(tree, true);
+    scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+    p.add(scroll, BorderLayout.CENTER);
     return p;
   }
 
@@ -434,7 +446,8 @@ public final class QueryBenchDialog extends DialogWrapper {
   }
 
   private void showExample(Examples.Example e) {
-    if (touched()) remember();
+    if (touched() || mine) remember();
+    mine = false;
     shown = e;
     BenchSettings.set(project, EXAMPLE_KEY, e.group() + "/" + e.title());
     title.setText(e.title());
@@ -480,9 +493,24 @@ public final class QueryBenchDialog extends DialogWrapper {
 
   private void edited() {
     if (!touched()) return;
+    Set<String> before = tableNames(generated);
     generated = sql.getText();
+    mine = true;
+    Set<String> after = tableNames(generated);
+    if (shown != null && !before.isEmpty() && !after.isEmpty() && Collections.disjoint(before, after)) {
+      shown = null;
+      tree.clearSelection();
+      title.setText("직접 쓴 SQL");
+      about.setText("");
+    }
     names.edited(generated);
     renamed();
+  }
+
+  private static Set<String> tableNames(String text) {
+    Set<String> r = new HashSet<>();
+    for (ExampleNames.Table t : ExampleNames.find(text)) r.add(t.name());
+    return r;
   }
 
   /** 고른 이름이 바뀌었다. 고치던 SQL 이 있으면 그것부터 이름 줄에 반영한 뒤(edited)에 바꾼다. */
@@ -494,6 +522,7 @@ public final class QueryBenchDialog extends DialogWrapper {
   private void fill(String text, List<String> lines) {
     if (!text.isEmpty() && !text.equals(sql.getText())) {
       put(text);
+      mine = true;
       names.edited(text);
     }
     say(String.join("\n", lines), false);
@@ -666,7 +695,7 @@ public final class QueryBenchDialog extends DialogWrapper {
     if (sql.getText().isBlank()) return;
     try {
       DialectConvert.Result r = c.run();
-      bench.replace(r.sql(), r.notes().isEmpty() ? List.of("바꿀 곳이 없었습니다.") : r.notes());
+      bench.replace(r.sql(), r.notes().isEmpty() && r.sql().strip().equals(sql.getText().strip()) ? List.of("바꿀 곳이 없었습니다.") : r.notes());
     } catch (IllegalArgumentException e) {
       say(e.getMessage(), true);
     }
