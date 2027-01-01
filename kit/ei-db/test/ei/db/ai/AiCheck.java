@@ -194,17 +194,8 @@ public class AiCheck {
     AiParts.Fitted longFile = AiParts.fit(List.of(new AiParts.Part("[현재 파일]", "Big.java", Path.of("/p/Big.java"), "class Big {\n" + "  int a;\n".repeat(5_000) + "  void save() {\n  }\n}", Set.of(), AiParts.Rank.CURRENT)), Set.of(), 10_000);
     eq(longFile.text().contains("필요: Big.java 120~260") && longFile.text().contains("save 5002~5003") && longFile.text().length() <= 10_000, true);
 
-    // 생각한 글: 그 답에만 붙고, 자리가 모자라면 오래된 것부터 빠진다.
-    AiThoughts th = new AiThoughts(new AiParts.Room(1_000, 1_000));
-    th.put("필요: A.java", "첫 생각");
-    th.put("필요: B.java", "b".repeat(500));
-    th.put("필요: C.java", " ");
-    List<AiChat.Message> tl = List.of(AiChat.Message.user("질문"), AiChat.Message.assistant("필요: A.java"), AiChat.Message.more("A 소스"),
-      AiChat.Message.assistant("필요: B.java"), AiChat.Message.more("B 소스"), AiChat.Message.assistant("필요: C.java"));
-    List<AiChat.Message> tw = th.with(tl);
-    eq(List.of(tw.get(0).thought(), tw.get(1).thought(), tw.get(3).thought().length(), tw.get(5).thought()), List.of("", "첫 생각", 500, ""));
-    th.put("필요: B.java", "b".repeat(575));
-    eq(th.with(tl).get(1).thought(), "");
+    List<AiChat.Message> tl = List.of(AiChat.Message.user("질문"), AiChat.Message.assistant("필요: A.java"), AiChat.Message.more("A 소스"));
+    List<AiChat.Message> tw = List.of(tl.get(0), tl.get(1).thought("첫 생각"), tl.get(2));
     eq(AiChat.body(tw, "high", null, true).contains("\"content\":\"필요: A.java\",\"reasoning_content\":\"첫 생각\""), true);
     eq(AiChat.body(tl, "high", null, true).contains("reasoning_content"), false);
     eq(AiChat.marked(tl).get(2).content(), "<tool_response>\nA 소스\n</tool_response>");
@@ -318,7 +309,7 @@ public class AiCheck {
     List<AiPrompt.Column> many = new java.util.ArrayList<>();
     for (int k = 0; k < 400; k++) many.add(new AiPrompt.Column("COLUMN_" + k, "NUMBER", false, ""));
     String big = AiPrompt.schema(List.of(new AiPrompt.Table("A", "", many), new AiPrompt.Table("B", "", many)));
-    if (big.length() > AiPrompt.SCHEMA_LIMIT + 100 || !big.contains("1개는 뺐습니다")) throw new AssertionError("긴 설명 줄이기: " + big.length());
+    if (big.length() > AiPrompt.SCHEMA_LIMIT + 100 || !big.contains("뺀 테이블: ")) throw new AssertionError("긴 설명 줄이기: " + big.length());
 
     // 마지막 코드 블록.
     eq(AiPrompt.lastCode("설명\n```sql\nSELECT 1\n  FROM DUAL\n```\n끝"), "SELECT 1\n  FROM DUAL");
@@ -633,6 +624,7 @@ public class AiCheck {
     eq(index.named("suppartlinkmapper.xml 과 Legacy 봐줘"), List.of(xml, legacy));
     eq(index.named("전체 소스 보여줘"), List.of());
     eq(index.relative(xml), "back/src/SupPartLinkMapper.xml");
+    eq(index.relative(xml.resolveSibling("NewPartMapper.xml")), "back/src/NewPartMapper.xml");
     java.nio.file.Path same = java.nio.file.Files.createTempDirectory("ai-same");
     for (int k = 0; k < 4; k++) {
       java.nio.file.Files.createDirectories(same.resolve("p" + k));

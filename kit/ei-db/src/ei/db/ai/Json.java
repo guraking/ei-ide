@@ -46,6 +46,36 @@ public final class Json {
     return b.append('"').toString();
   }
 
+  /** parse 가 읽는 모양의 값을 글로. 숫자는 Integer · Long · Double. */
+  public static String write(Object v) {
+    StringBuilder b = new StringBuilder();
+    write(v, b);
+    return b.toString();
+  }
+
+  private static void write(Object v, StringBuilder b) {
+    if (v instanceof Map<?, ?> m) {
+      String sep = "{";
+      for (Map.Entry<?, ?> e : m.entrySet()) {
+        b.append(sep).append(quote((String)e.getKey())).append(':');
+        write(e.getValue(), b);
+        sep = ",";
+      }
+      b.append(m.isEmpty() ? "{}" : "}");
+    }
+    else if (v instanceof List<?> l) {
+      b.append('[');
+      for (int k = 0; k < l.size(); k++) {
+        if (k > 0) b.append(',');
+        write(l.get(k), b);
+      }
+      b.append(']');
+    }
+    else if (v instanceof String s) b.append(quote(s));
+    else if (v == null || v instanceof Boolean || v instanceof Number) b.append(v);
+    else throw new IllegalArgumentException("JSON 으로 쓸 수 없는 값: " + v.getClass());
+  }
+
   /** 객체 안의 경로(키 또는 배열 칸 번호)를 따라간 값. 없으면 null. */
   public static Object at(Object root, Object... path) {
     Object cur = root;

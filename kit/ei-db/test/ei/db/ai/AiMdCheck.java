@@ -5,7 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** AiMd 점검: 「진행」 알아보기, 정리의 모양, 파일. */
 public final class AiMdCheck {
@@ -105,8 +107,8 @@ public final class AiMdCheck {
       ## 확인이 필요한 것
       없음
       """);
-    has(fresh, "# 공지 목록 화면\n", "## 따라 할 것\n\n- " + AiMd.MISSING, "## 손대지 않는 곳\n\n- " + AiMd.MISSING, "## 확인이 필요한 것\n\n- 없음");
-    eq("원인은 없다", fresh.contains("## 원인"), false);
+    has(fresh, "# 공지 목록 화면\n", "## 확인이 필요한 것\n\n- 없음");
+    eq("적지 않은 제목은 없다", fresh.contains("## 원인") || fresh.contains("## 따라 할 것") || fresh.contains("## 손대지 않는 곳"), false);
     eq("부르는 파일은 세지 않는다", AiMd.files(fresh), Set.of("NoticeList.vue", "NoticeService.java"));
     eq("물을 것 없음", AiMd.copy(fresh), "");
     eq("물을 것 없음 수", AiMd.questions(fresh), 0);
@@ -137,6 +139,18 @@ public final class AiMdCheck {
     eq("정해진 뒤 「아직」 이 빠진 것은 뒤집힘이 아니다", AiMd.flipped(two.replace("저장을 막는다", "저장을 막는다. 알릴 사람은 아직 정해지지 않았다."), two), List.of());
     // 고칠 곳에 적었어도 고치지 않겠다는 파일은 세지 않는다.
     eq("고칠 곳의 경로", AiMd.paths("## 고칠 곳\n- `web\\src\\A.vue` save: 막는다\n- …/b/B.java 의 C.java 호출\n- src/D.java: 새 파일\n- E.xml 은 변경 없음\n- F.xml: 조건을 더한다\n\n## 손대지 않는 곳\n- G.java\n"), Set.of("web/src/A.vue", "b/B.java", "F.xml"));
+    eq("점이 든 이름과 여러 모양의 경로", AiMd.targets("## 고칠 곳\n- `vite.config.js`: 프록시\n- src/order.service.ts: 저장\n- `@/views/a/index.vue`: 막는다\n- /src/views/b/index.vue: 막는다\n- ./C.java: 막는다\n- D.java 는 고칠 것이 없다\n"), Set.of("vite.config.js", "src/order.service.ts", "views/a/index.vue", "src/views/b/index.vue", "C.java"));
+    eq("나란히 적은 파일", AiMd.targets("## 고칠 곳\n- `A.vue`, `B.vue` 와 C.js: 저장을 막고 D.js 를 부른다\n- E.java 의 F.java 호출\n"), Set.of("A.vue", "B.vue", "C.js", "E.java"));
+    eq("짝을 붙여 나란히 적은 파일", AiMd.targets("## 고칠 곳\n- `a/A.java`와 XML, `B.java`와 XML, `C.java`: 조건을 더한다\n"), Set.of("a/A.java", "B.java", "C.java"));
+    eq("파일마다 할 일을 적은 줄", AiMd.targets("## 고칠 곳\n- `A.java`에 D.java 를 부르는 메서드(값이 없으면 막음) 추가, `B.java`에 필드 추가, C.java에 있는 것처럼 한다\n"), Set.of("A.java", "B.java"));
+    eq("세지 않은 파일", AiMd.aside("## 고칠 곳\n- `A.java`: D.java 를 부른다\n## 손대지 않는 곳\n- E.java\n"), Set.of("D.java"));
+    eq("고친 뒤 덧붙인 말", AiMd.targets("## 고칠 곳\n- A.xml: 조건을 더한다. selectB 는 쓰지 않아 손대지 않는다\n- B.java: 막고 다른 것은 바꾸지 않는다\n- C.java 는 고치지 않는다\n- 백엔드 D.java · 프론트 E.vue: 더한다\n- 백엔드: F.java, 프론트: G.vue\n"), Set.of("A.xml", "B.java", "D.java", "E.vue", "F.java", "G.vue"));
+    Map<String, Set<String>> stems = Map.of("OrderService", Set.of("OrderService.java"), "OrderDto", Set.of("OrderDto.java"), "OrderMapper", new TreeSet<>(Set.of("OrderMapper.java", "OrderMapper.xml")), "orders", Set.of("orders.js"));
+    String bare = "## 고칠 곳\n- OrderService.save: OrderDto 를 받는다\n- 백엔드: `OrderService.load` · 프론트: `orders`\n- 백엔드: OrderDto · 화면: OrderDto\n- 등록 화면: OrderDto 에 담는다\n- **OrderDto**, `OrderMapper`: 칼럼\n- orders 를 읽는다\n- `orders`: 주소\n- OrderService 는 고칠 것이 없다\n- com/a/OrderService.java: 그대로\n- src/OrderDto/ 폴더\n\n## 손대지 않는 곳\n- OrderService\n";
+    String named = bare.replace("백엔드: OrderDto · 화면: OrderDto", "백엔드: OrderDto.java · 화면: OrderDto.java").replace("OrderService.save:", "OrderService.java save:").replace("`OrderService.load`", "`OrderService.java` `load`").replace("**OrderDto**", "**OrderDto.java**").replace("`orders`", "`orders.js`");
+    eq("확장자 없이 적은 이름", AiMd.named(bare, s -> stems.getOrDefault(s, Set.of()), false), named);
+    eq("확장자가 여럿", AiMd.named(bare, s -> stems.getOrDefault(s, Set.of()), true), named.replace("`OrderMapper`", "`OrderMapper.java, OrderMapper.xml`"));
+    eq("파일 없는 줄", AiMd.fileless("## 고칠 곳\n- 등록 화면: 칸을 더한다\n  - 이유 칸\n- 목록 화면\n  - List.vue: 표시\n- DB: 칼럼 두 개\n- A.java: 저장\n- 배치는 고치지 않는다\n- 조회 쿼리에 조건\n"), List.of("등록 화면: 칸을 더한다", "조회 쿼리에 조건"));
     eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n- D.java: 같이 고치지 않으면 안 된다\n"), Set.of("A.java", "B.vue", "D.java"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
     String went = AiMd.agreed(settled, "추천대로 진행해줘");

@@ -1,5 +1,6 @@
 package ei.db.mybatis;
 
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiNames;
 import ei.db.bench.SqlParts;
@@ -784,6 +785,9 @@ public final class AnswerLoss {
       String is = after.substring(a.start, a.end);
       if (!was.equals(is)) out.addAll(of(b.attr("id"), was, is, before, after, said));
     }
+    Set<String> twice = AnswerMerge.twice(MapperDoc.parse(after));
+    twice.removeAll(AnswerMerge.twice(MapperDoc.parse(before)));
+    if (!twice.isEmpty()) out.add("같은 id 가 둘이라 매퍼를 읽지 못한다. 하나만 남긴다: " + String.join(", ", twice));
     // 쿼리 위에 적은 주석은 쿼리 밖에 있다.
     List<String> notes = gone(comments(COMMENT, between(before, had)), comments(COMMENT, between(after, now)), () -> comments(COMMENT, before), () -> comments(COMMENT, after));
     if (!notes.isEmpty()) add(out, "빠진 주석: ", reworded(notes, comments(COMMENT, before), comments(COMMENT, after), after, said));
@@ -1396,6 +1400,8 @@ public final class AnswerLoss {
     return out;
   }
 
+  /** 개발 도구가 빈 메서드에 넣어 주는 주석. */
+  private static final Pattern GENERATED = Pattern.compile("(?i)TODO\\s+auto-generated");
   private static final Pattern COMMENT_WORD = Pattern.compile("\\d++|[A-Za-z_$][\\w$]*+|[가-힣]++");
   /** 주석을 고치라는 말. */
   private static final Pattern NOTES_TOLD = Pattern.compile("주석[^\\n.]{0,15}?(?:고[치쳐친]|바[꾸꿔꾼]|수정|다듬|정리|다시)");
@@ -1404,6 +1410,7 @@ public final class AnswerLoss {
 
   /** gone 에서 새 주석이 그 말을 담아 더 자세히 쓰거나 고쳐 쓴 것을 뺀다. now 는 고친 뒤의 글. */
   private static List<String> reworded(List<String> gone, List<String> was, List<String> is, String now, String said) {
+    if (gone.removeIf(s -> GENERATED.matcher(s).find())) AiCuts.note("빠진 주석", "개발 도구가 만든 주석이라 넘김");
     if (gone.isEmpty()) return gone;
     List<String> fresh = new ArrayList<>(is);
     fresh.removeAll(Set.copyOf(was));

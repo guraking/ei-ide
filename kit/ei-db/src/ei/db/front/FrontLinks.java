@@ -593,6 +593,27 @@ public final class FrontLinks {
                                                  "track", "tspan", "u", "ul", "use", "var", "video", "view", "wbr");
   private static final Pattern EVENT = Pattern.compile("(?:click|dblclick|contextmenu|wheel|scroll|input|change|focus|blur|focusin|focusout|submit|reset|load|error|resize|select|invalid|(?:mouse|key|touch|pointer|drag|animation|transition|composition)\\w*|drop|copy|cut|paste)");
 
+  /** 값을 넣는 요소만 내는 이벤트. 안에서 올라와 부모의 @ 에 잡힌다. */
+  private static final Set<String> VALUE_EVENTS = Set.of("change", "input");
+
+  /** 태그 t 안(슬롯에 넣는 것)에 값을 넣는 요소가 있거나, 있는지 모르는가. */
+  private static boolean typed(FrontDoc d, Tag t) {
+    for (Tag in : d.deep) if (in.from() > t.from() && in.end() <= t.end() && !in.name().isEmpty() && (INPUTS.contains(in.name()) || !HTML.contains(in.name()) && !FrontFlow.flat(in.name()).equals("template"))) return true;
+    return false;
+  }
+
+  /** 컴포넌트 c 가 값을 넣는 요소를 그리거나, 그리는지 모르는가. */
+  private boolean typed(FrontDoc c, int depth) {
+    for (Tag in : c.deep) {
+      String n = in.name();
+      if (INPUTS.contains(n) || in.attr("contenteditable") != null || in.attr(":contenteditable") != null || in.attr("v-html") != null) return true;
+      if (n.isEmpty() || HTML.contains(n) || Set.of("template", "slot", "transition", "transitiongroup", "keepalive").contains(FrontFlow.flat(n))) continue;
+      FrontDoc kid = depth == 0 || BUILT_IN.contains(FrontFlow.flat(n)) ? null : certain(c, n);
+      if (kid == null || !kid.ext.equals("vue") || typed(kid, depth - 1)) return true;
+    }
+    return c.text.contains("dispatchEvent");
+  }
+
   /** 받는 것을 아는 자식 컴포넌트. props · emits 가 null 이면 다 알 수 없는 것이다. types 는 React 에서 props 의 타입을 적은 글이다. */
   private record Kid(FrontDoc doc, @Nullable Set<String> props, @Nullable Set<String> emits, String types) {}
 
@@ -626,7 +647,7 @@ public final class FrontLinks {
         String bare = n.replaceFirst("^[:@]", "").replaceFirst("\\..*", "");
         if (n.startsWith("#") || bare.startsWith("[") || n.contains(".native") || bare.matches("(?i)(?:data|aria)-.*")) continue;
         if (n.startsWith("@")) {
-          if (emits != null && !EVENT.matcher(bare).matches() && !bare.startsWith("hook:") && !bare.startsWith("vue:") && !bare.startsWith("vnode-") && !emits.contains(FrontFlow.flat(bare)) && (props == null || !props.contains("on" + FrontFlow.flat(bare)))) out.get(NO_EMIT).add("@" + bare + " (" + file + ")");
+          if (emits != null && (!EVENT.matcher(bare).matches() || VALUE_EVENTS.contains(bare) && !typed(d, t) && !typed(c, MAX_WRAPS)) && !bare.startsWith("hook:") && !bare.startsWith("vue:") && !bare.startsWith("vnode-") && !emits.contains(FrontFlow.flat(bare)) && (props == null || !props.contains("on" + FrontFlow.flat(bare)))) out.get(NO_EMIT).add("@" + bare + " (" + file + ")");
         }
         else if (props == null) continue;
         else if (n.startsWith("v-model")) {

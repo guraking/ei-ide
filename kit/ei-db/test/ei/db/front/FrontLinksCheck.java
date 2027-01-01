@@ -93,6 +93,10 @@ public class FrontLinksCheck {
     eq(List.of(), vue("label=\"조회\"", "label=\"조회\" size=\"s\" class=\"order-foot\" data-id=\"1\""));
     eq(List.of("자식 컴포넌트가 받지 않는 props: list (OrderGrid.vue)"), vue(":rows=\"rows\"", ":list=\"rows\""));
     eq(List.of("자식 컴포넌트가 emit 하지 않는 이벤트: @row-pick (OrderGrid.vue)"), vue("@select", "@row-pick"));
+    // change 는 안에 값을 넣는 요소가 있어야 난다. click 은 어디서나 난다.
+    eq(List.of("자식 컴포넌트가 emit 하지 않는 이벤트: @change (Btn.vue)"), vue("label=\"조회\"", "label=\"조회\" @change=\"1\" @click=\"1\""));
+    Work typed = project().file("/w/common/src/components/Btn.vue", "<template><label><input type=\"checkbox\"></label></template>\n<script>\nexport default { name: 'BaseButton', props: { label: String }, emits: ['press'] }\n</script>\n");
+    eq(List.of(), lines(typed, LIST, VUE.replace("label=\"조회\"", "label=\"조회\" @change=\"1\"")));
     // 이름으로 등록한, 다른 폴더의 공통 컴포넌트.
     eq(List.of("자식 컴포넌트가 받지 않는 props: color (Btn.vue)"), vue("label=\"조회\"", "label=\"조회\" color=\"red\""));
     eq(List.of("그 파일에서 export 하지 않은 이름: saveOrders (@/api/order)"), vue("{ getOrders }", "{ getOrders, saveOrders }"));

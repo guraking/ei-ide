@@ -9,6 +9,7 @@ import ei.db.DbSessions;
 import ei.db.EiDbBundle;
 import ei.db.Meta;
 import ei.db.SchemaCache;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiPrompt;
 import ei.db.front.SpecNames;
 
@@ -67,11 +68,15 @@ record NewTables(String schema, List<String> names, List<String> unknown, Map<St
       }
       List<AiPrompt.Table> tables = new ArrayList<>();
       List<String> names = new ArrayList<>();
+      List<String> left = new ArrayList<>();
       List<String> columns = new ArrayList<>();
       Map<String, Set<String>> byTable = new HashMap<>();
       for (Map.Entry<String, String> f : found.entrySet()) {
         indicator.checkCanceled();
-        if (tables.size() == TABLE_LIMIT) break;
+        if (tables.size() == TABLE_LIMIT) {
+          left.add(f.getKey().toUpperCase(Locale.ROOT));
+          continue;
+        }
         List<AiPrompt.Column> cols = new ArrayList<>();
         for (Meta.Column col : SchemaCache.columns(conn, c, f.getValue(), f.getKey())) {
           cols.add(new AiPrompt.Column(col.name().toUpperCase(Locale.ROOT), col.typeLabel(), col.pk(), col.comment()));
@@ -90,6 +95,8 @@ record NewTables(String schema, List<String> names, List<String> unknown, Map<St
       // 다 읽지 못했으면 없는 이름이라고 할 수 없다.
       List<String> unknown = found.size() > TABLE_LIMIT ? List.of() : SpecNames.unknown(request, known, columns);
       String schema = AiPrompt.schema(tables);
+      if (!schema.isEmpty() && !left.isEmpty()) schema += "(구조를 적지 않은 테이블: " + String.join(", ", left) + ")\n";
+      AiCuts.left("테이블 " + TABLE_LIMIT + "개", left);
       // 요청의 이름을 그대로 쓰라는 규칙보다 DB 가 먼저다.
       if (!schema.isEmpty() && !unknown.isEmpty()) schema += "(요청에 적은 " + String.join(", ", unknown) + " 은(는) 위 테이블에 없다. 요청에서 새로 만든다고 한 것이면 그대로 쓰고, 아니면 위에서 같은 뜻의 칼럼을 찾아 그 이름을 쓴다.)\n";
       return new NewTables(schema, names, unknown, byTable, null);

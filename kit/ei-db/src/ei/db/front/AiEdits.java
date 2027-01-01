@@ -1,6 +1,7 @@
 package ei.db.front;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1139,28 +1140,79 @@ public final class AiEdits {
   /** 비슷한 줄의 앞뒤로 같이 보일 줄 수. */
   private static final int AROUND = 2;
 
-  /** 자리를 찾지 못한 글의 첫 줄과 가장 비슷한 줄을, 줄 번호를 붙여 앞뒤 줄과 함께. 비슷한 줄이 없으면 빈 글. */
+  /** 견주는 줄 수와 보이는 줄 수의 한도. */
+  private static final int COMPARED = 40;
+
+  /** 자리를 찾지 못한 글의 줄들과 차례까지 가장 비슷한 곳을, 줄 번호를 붙여 앞뒤 줄과 함께. 비슷한 곳이 없으면 빈 글. */
   public static String nearest(String text, String search) {
-    String first = search.strip().lines().findFirst().orElse("");
-    Set<String> words = new HashSet<>();
-    for (Matcher m = WORD.matcher(first.toLowerCase(Locale.ROOT)); m.find(); ) words.add(m.group());
-    if (words.isEmpty()) return "";
+    List<Set<String>> want = new ArrayList<>();
+    int all = 0;
+    for (String l : LINE.split(search.strip(), 2)[0].lines().filter(l -> !l.isBlank()).limit(COMPARED).toList()) {
+      Set<String> words = new HashSet<>();
+      for (Matcher m = WORD.matcher(l.toLowerCase(Locale.ROOT)); m.find(); ) words.add(m.group());
+      all += words.size();
+      want.add(words);
+    }
+    if (all == 0) return "";
     String[] lines = text.split("\n", -1);
+    // 소스의 줄마다 그 줄에 있는 낱말들. 빈 줄은 세지 않는다.
+    List<Integer> at = new ArrayList<>();
+    List<String> low = new ArrayList<>();
+    for (int k = 0; k < lines.length; k++) {
+      if (lines[k].isBlank()) continue;
+      at.add(k);
+      low.add(lines[k].toLowerCase(Locale.ROOT));
+    }
     int best = -1;
     int most = 0;
-    for (int k = 0; k < lines.length; k++) {
-      String line = lines[k].toLowerCase(Locale.ROOT);
+    for (int k = 0; k < at.size(); k++) {
       int n = 0;
-      for (String w : words) if (line.contains(w)) n++;
+      for (int i = 0; i < want.size() && k + i < at.size(); i++) for (String w : want.get(i)) if (low.get(k + i).contains(w)) n++;
       if (n > most) {
         most = n;
         best = k;
       }
     }
-    if (most < words.size() * ALIKE || most == 0) return "";
+    if (most < all * ALIKE) return "";
+    int last = at.get(Math.min(at.size(), best + want.size()) - 1);
     StringBuilder b = new StringBuilder();
-    for (int k = Math.max(0, best - AROUND); k <= Math.min(lines.length - 1, best + AROUND); k++) b.append(k + 1).append(": ").append(lines[k]).append('\n');
+    for (int k = Math.max(0, at.get(best) - AROUND); k <= Math.min(lines.length - 1, last + AROUND); k++) b.append(k + 1).append(": ").append(lines[k]).append('\n');
     return b.toString();
+  }
+
+  /** 도구가 보인 줄 번호: 「12⇥글」 · 「12: 글」 · 「12- 글」. */
+  private static final Pattern NUMBERED = Pattern.compile("[ \\t]*(\\d{1,6})(?:\\t|: |- |:$)(.*)");
+
+  /** 소스를 읽을 때 본 줄 번호까지 베껴 쓴 묶음에서 번호를 뗀 답. SEARCH 의 모든 줄에 이어지는 번호가 있고, 그대로는 texts(지금 소스의 글들) 어디에도 없을 때만이다. */
+  public static String unnumbered(String answer, Collection<String> texts) {
+    StringBuilder out = new StringBuilder();
+    int from = 0;
+    for (int[] at : blocks(answer)) {
+      String block = answer.substring(at[0], at[1]);
+      List<String> now = new ArrayList<>();
+      int part = 0;
+      int next = -1;
+      boolean all = true;
+      for (String l : block.split("\n", -1)) {
+        boolean split = part == 1 && SPLIT.matcher(l).matches();
+        Matcher m = NUMBERED.matcher(l);
+        if (part == 0) part = 1;
+        else if (split) part = 2;
+        else if (m.matches() && !CLOSE.matcher(l).matches()) {
+          int n = Integer.parseInt(m.group(1));
+          if (part == 1) {
+            all &= next < 0 || n == next;
+            next = n + 1;
+          }
+          l = m.group(2);
+        }
+        else if (part == 1 && !l.isBlank()) all = false;
+        now.add(l);
+      }
+      out.append(answer, from, at[0]).append(all && next >= 0 && texts.stream().allMatch(t -> find(t, block)[0] == NONE) ? String.join("\n", now) : block);
+      from = at[1];
+    }
+    return out.append(answer.substring(from)).toString();
   }
 
   /** search 가 줄의 처음부터 있는 자리. 긴 줄의 끝부분만 같은 것은 세지 않는다. */

@@ -20,15 +20,13 @@ final class AiCodeDialog extends DialogWrapper {
 
   private final Project project;
   private final String lang;
-  private final AiTranscript.@Nullable Shown shown;
   private final AiTranscript.Putter putter;
   private final EditorEx editor;
 
-  AiCodeDialog(Project project, String lang, String code, AiTranscript.@Nullable Shown shown, AiTranscript.Putter putter) {
+  AiCodeDialog(Project project, String lang, String code, AiTranscript.Putter putter) {
     super(project, false, IdeModalityType.MODELESS);
     this.project = project;
     this.lang = lang;
-    this.shown = shown;
     this.putter = putter;
     editor = AiTranscript.viewer(project, lang, code);
     setTitle(EiDbBundle.message("ai.code.title"));
@@ -38,7 +36,7 @@ final class AiCodeDialog extends DialogWrapper {
 
   @Override
   protected JComponent createCenterPanel() {
-    return AiTranscript.codePanel(lang, AiTranscript.codeLinks(lang, editor.getDocument()::getText, shown, putter), editor.getComponent());
+    return AiTranscript.codePanel(lang, AiTranscript.codeLinks(lang, editor.getDocument()::getText, putter), editor.getComponent());
   }
 
   @Override

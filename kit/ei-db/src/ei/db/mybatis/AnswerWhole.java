@@ -1,5 +1,8 @@
 package ei.db.mybatis;
 
+import com.intellij.util.diff.Diff;
+import com.intellij.util.diff.FilesTooBigForDiffException;
+import ei.db.ai.AiCuts;
 import ei.db.ai.AiPrompt;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
@@ -68,6 +71,18 @@ public final class AnswerWhole {
   private static final int LONG_LINES = 150;
   private static final String VARIABLE = "=";
   private static final String HOLE = "\u0000";
+
+  /** 바뀐 줄 묶음들. 너무 커서 견주지 못하면 빈 목록. */
+  public static List<Hunks.Change> changes(String before, String after) {
+    List<Hunks.Change> out = new ArrayList<>();
+    try {
+      for (Diff.Change c = Diff.buildChanges(before, after); c != null; c = c.link) out.add(new Hunks.Change(c.line0, c.line0 + c.deleted, c.line1, c.line1 + c.inserted));
+    }
+    catch (FilesTooBigForDiffException e) {
+      return List.of();
+    }
+    return out;
+  }
 
   /** 대화에 붙인 글에서 쿼리만. 쿼리가 없으면 빈 글. */
   public static String pasted(String message) {
@@ -357,6 +372,12 @@ public final class AnswerWhole {
     return aliases.stream().allMatch(a -> Pattern.compile("(?i)(?<![\\w$#.])" + Pattern.quote(a) + (nested ? "(?![\\w$.])" : "(?![\\w$])")).matcher(near).find()) ? last : null;
   }
 
+  /** originals 의 k 번째를 now 의 글로 고쳤을 때 빠지거나 달라진 것들. said 는 사용자와 AI 가 한 말. */
+  public static List<String> lost(int k, List<Source> originals, List<String> now, String said) {
+    if (originals.get(k).path() == null) return raw(originals.get(k).text(), now.get(k), prose(said));
+    return AnswerLoss.of(originals.get(k).name(), originals.get(k).text(), now.get(k), said, moved(k, originals, now, Set.of(), prose(said)));
+  }
+
   /** 옮기라고 했으면 fresh 에, k 말고 다른 파일에 새로 넣은 줄들을 더한 것. */
   private static Set<String> moved(int k, List<Source> sources, List<String> now, Set<String> fresh, String said) {
     if (!AnswerLoss.MOVES.matcher(said).find()) return fresh;
@@ -381,7 +402,7 @@ public final class AnswerWhole {
       // 떨어져 있는 곳을 하나로 묶지 않게 뒤에서부터 한 곳씩 넣어 본다.
       List<String> lines = new ArrayList<>(List.of(was.get(k).split("\n", -1)));
       String[] to = now.get(k).split("\n", -1);
-      List<Hunks.Change> changes = PlanRun.changes(was.get(k), now.get(k));
+      List<Hunks.Change> changes = changes(was.get(k), now.get(k));
       for (int i = changes.size() - 1; i >= 0; i--) {
         Hunks.Change c = changes.get(i);
         String before = String.join("\n", lines);
@@ -400,7 +421,7 @@ public final class AnswerWhole {
   private static final Pattern PARTS = Pattern.compile("(?s)^[ \\t]*<{5,}[^\\n]*\\n(.*?)(?:^|\\n)[ \\t]*={5,}[ \\t]*\\n(.*?)(?:^|\\n)?[ \\t]*>{5,}[^\\n]*$");
 
   /** 넣지 못한 묶음을 「- 바꿀 줄」 「+ 바꾼 줄」 로. before 가 코드 블록 안에서 끝났으면 블록을 새로 열지 않는다. */
-  private static String shown(String block, String before) {
+  static String shown(String block, String before) {
     Matcher m = PARTS.matcher(block.strip());
     if (!m.matches()) return block;
     String b = AiEdits.changed(m.group(1).isBlank() ? List.of() : List.of(m.group(1).split("\n")), m.group(2).isBlank() ? List.of() : List.of(m.group(2).split("\n")));
@@ -458,8 +479,8 @@ public final class AnswerWhole {
     String[] lines = was.split("\n", -1);
     String[] a = one.split("\n", -1);
     String[] b = two.split("\n", -1);
-    List<Hunks.Change> first = PlanRun.changes(was, one);
-    List<Hunks.Change> second = PlanRun.changes(was, two);
+    List<Hunks.Change> first = changes(was, one);
+    List<Hunks.Change> second = changes(was, two);
     if (first.isEmpty() || second.isEmpty()) return null;
     List<String> out = new ArrayList<>();
     int at = 0;
@@ -983,7 +1004,7 @@ public final class AnswerWhole {
     boolean[] inA = covered(was, a.length, old);
     boolean[] inB = covered(to, b.length, now);
     List<Piece> out = new ArrayList<>();
-    List<Hunks.Change> changes = PlanRun.changes(was, to);
+    List<Hunks.Change> changes = changes(was, to);
     for (int i = 0; i < changes.size(); i++) {
       Hunks.Change c = changes.get(i);
       int[] x = bare(inA, c.fromA(), c.toA());
@@ -1185,9 +1206,12 @@ public final class AnswerWhole {
   /** 「변경 전」 이라고 적고 보인 코드. */
   private static final Pattern OLD_LABEL = Pattern.compile("(?:변경|수정)\\s*+전|(?:기존|원본|현재)(?:\\s*+(?:코드|쿼리))?+[\\s\\p{P}*]*+$|^[\\s\\p{P}#*]*+전[\\s\\p{P}*]*+$");
 
+  /** 코드 바로 위의 말 told 가 「변경 전」 이라고 적은 것인가. */
+  static boolean old(String told) { return OLD_LABEL.matcher(lastLine(told)).find(); }
+
   /** blocks 의 k 번째가 「변경 전」 으로 보인 쿼리들이고 뒤에 고친 것이 따로 있는가. */
   private static boolean replaced(List<AiMarkdown.Block> blocks, int k) {
-    if (!blocks.get(k).code() || blocks.get(k - 1).code() || !OLD_LABEL.matcher(lastLine(blocks.get(k - 1).text())).find()) return false;
+    if (!blocks.get(k).code() || blocks.get(k - 1).code() || !old(blocks.get(k - 1).text())) return false;
     Set<String> keys = written(blocks.get(k).text()).keySet();
     return !keys.isEmpty() && blocks.subList(k + 1, blocks.size()).stream().anyMatch(b -> b.code() && written(b.text()).keySet().containsAll(keys));
   }
@@ -1233,7 +1257,7 @@ public final class AnswerWhole {
 
   /** 견준 것을 짚어 한 번 더 묻는 글. */
   public static String again(Result r, List<Source> sources) {
-    StringBuilder b = new StringBuilder("[Moa 확인] 위 답을 원본과 비교했다.\n");
+    StringBuilder b = new StringBuilder("[Moa 확인] 위 답을 지금 소스에 넣어 보았다.\n");
     if (!r.failed().isEmpty()) {
       b.append("아래 묶음은 원본에서 자리를 찾지 못했거나 여러 곳이다. 묶음 바로 앞에 고치는 파일 이름과 쿼리 id 를 적고, SEARCH 에는 원본에 있는 줄을 빈칸까지 그대로, 한 곳만 맞게 앞뒤 줄까지 적는다. 새로 만드는 파일의 코드면 앞에 「새 파일: 경로/이름.확장자」 를 적고 처음부터 끝까지 쓴다.\n");
       for (String f : r.failed()) {
@@ -1257,7 +1281,7 @@ public final class AnswerWhole {
     if (!nulls.isEmpty()) b.append("새로 쓴 조건은 칼럼이 NULL 인 행까지 뺀다. 이 프로젝트의 다른 쿼리는 같은 칼럼을 NULL 도 같이 본다. NULL 인 행을 일부러 빼는 것이 아니면 「→」 뒤처럼 고친다. XML 에서 부등호는 <![CDATA[<>]]> 로 쓴다.\n- ").append(String.join("\n- ", nulls)).append('\n');
     if (!lost.isEmpty()) b.append("원본에 있던 것이 빠지거나 달라졌다. 요청에 꼭 필요해서 바꾼 것이 아니면 원본대로 둔다.\n- ").append(String.join("\n- ", lost)).append('\n');
     if (!wrong.isEmpty()) b.append("프로젝트의 소스 · DTO 와 맞지 않는다. 이름을 지어내지 말고 받은 소스에 있는 이름으로 고친다. 새로 필요한 것이면 그 파일도 같이 고친다.\n- ").append(String.join("\n- ", wrong)).append('\n');
-    return b.append("원본에서 바꿀 곳만 묶음으로 처음부터 모두 다시 쓴다. 전체를 다시 쓰지 않는다. 설명은 앞 답과 같게 짧게 쓴다. 앞 답에 새 파일이 있었으면 「새 파일: 경로」 와 코드 블록으로 모두 다시 쓴다.\n").append(CHANGE).toString();
+    return b.append("맞게 들어간 묶음과 새 파일은 이미 소스에 넣었으니 다시 쓰지 않는다. 짚은 것만 묶음으로 다시 쓴다. SEARCH 에는 지금 소스의 줄을 적는다.\n").append(CHANGE).toString();
   }
 
   /** 자리를 찾지 못한 묶음의 까닭: REPLACE 의 줄이 이미 원본에 있거나, SEARCH 가 여러 곳에 맞는다. 알 수 없으면 빈 글. */
@@ -1272,6 +1296,86 @@ public final class AnswerWhole {
     }
     return "";
   }
+
+  /**
+   * answer 에서, 앞에서 고친 파일(원본은 was, 지금 글은 now)에 이미 넣은 것을 또 쓴 묶음을 뺀 글. 넣으면 같은 줄이 두 번 들어간다.
+   * 묶음이 말한 곳이나, 말하지 않았으면 sources 가운데 하나에라도 아직 고치지 않은 SEARCH 자리가 있으면 거기 넣을 것일 수 있어 둔다.
+   */
+  static String unrepeated(String answer, String was, Source now, List<Source> sources) {
+    List<int[]> blocks = AiEdits.blocks(answer);
+    for (int k = blocks.size() - 1; k >= 0; k--) {
+      int[] at = blocks.get(k);
+      String block = answer.substring(at[0], at[1]);
+      String told = FENCED.matcher(answer.substring(k == 0 ? 0 : blocks.get(k - 1)[1], at[0])).replaceAll("");
+      // 확장자 없이 적은 이름이 다른 파일의 것이면 거기 넣을 것이다.
+      if (!mentioned(told, now.name()) && sources.stream().anyMatch(s -> s.path() != null && mentioned(told, s.name()))) continue;
+      if (!put(block, told, was, now) || open(block, told, now, sources)) continue;
+      AiCuts.note("이미 넣은 묶음", now.name() + " 에 이미 넣은 것을 또 써서 넘김: " + block);
+      answer = answer.substring(0, at[0]) + answer.substring(at[1]);
+    }
+    return answer;
+  }
+
+  /** 답에서 block 바로 위에 적은 말. 없으면 빈 글. */
+  static String told(String answer, String block) {
+    int from = 0;
+    for (int[] at : AiEdits.blocks(answer)) {
+      if (answer.substring(at[0], at[1]).strip().equals(block.strip())) return FENCED.matcher(answer.substring(from, at[0])).replaceAll("");
+      from = at[1];
+    }
+    return "";
+  }
+
+  /** 묶음이 바꿀 것이 now 에, told 가 쿼리 · 메서드를 말했으면 거기에, 이미 들어갔는가. told 가 다른 파일을 말했으면 아니다. */
+  static boolean put(String block, String told, String was, Source now) {
+    Matcher m = PARTS.matcher(block.strip());
+    if (!m.matches()) return false;
+    List<String> files = AiLinks.files(told);
+    if (!files.isEmpty() && files.stream().noneMatch(f -> at(now, f))) return false;
+    Unit u = aimed(now, told);
+    String text = u == null ? now.text() : now.text().substring(u.from, u.to);
+    String old = u == null ? was : units(was).stream().filter(w -> w.key.equals(u.key)).findFirst().map(w -> was.substring(w.from, w.to)).orElse("");
+    if (m.group(2).isBlank()) return spots(text, m.group(1)).size() < spots(old, m.group(1)).size();
+    // 원본에도 있던 줄이면, 줄을 더하는 묶음일 때만 늘었는지 본다.
+    int before = spots(old, m.group(2)).size();
+    return spots(text, m.group(2)).size() > before && (before == 0 || !spots(m.group(2), m.group(1)).isEmpty());
+  }
+
+  /** told 가 말한 쿼리나 메서드 하나. 말하지 않았거나 알 수 없으면 null. */
+  private static @Nullable Unit aimed(Source s, String told) {
+    List<Unit> near = backend(s) ? near(units(s.text()), told) : List.of();
+    return near.size() == 1 ? near.get(0) : null;
+  }
+
+  private static boolean at(Source s, String file) { return ("/" + (s.path() == null ? s.name() : s.path())).endsWith("/" + file.replaceFirst("^@/", "")); }
+
+  /** 묶음을 넣을 자리가 아직 남았는가. now 는 이미 넣은 파일이다. */
+  private static boolean open(String block, String told, Source now, List<Source> sources) {
+    Matcher m = PARTS.matcher(block.strip());
+    if (!m.matches()) return false;
+    Unit u = aimed(now, told);
+    if (open(u == null ? now.text() : now.text().substring(u.from, u.to), m.group(1), m.group(2))) return true;
+    if (!AiLinks.files(told).isEmpty()) return false;
+    for (Source s : sources) {
+      if (s.path() != null && s.path().equals(now.path())) continue;
+      Unit same = aimed(s, told);
+      // 쿼리나 메서드를 말했으면 그것이 있는 파일만 본다.
+      if (u != null && same == null) continue;
+      if (open(same == null ? s.text() : s.text().substring(same.from, same.to), m.group(1), m.group(2))) return true;
+    }
+    return false;
+  }
+
+  /** to 로 고친 자리가 아닌 곳에 from 이 있는가. 낱말 사이 빈칸의 수는 보지 않는다. */
+  private static boolean open(String text, String from, String to) {
+    int size = (int)from.strip().lines().count();
+    int most = (int)to.strip().lines().count();
+    List<Integer> done = spots(text, to);
+    for (int at : spots(SPACES.matcher(text).replaceAll(" "), SPACES.matcher(from).replaceAll(" "))) if (done.stream().noneMatch(d -> d <= at && at + size <= d + most)) return true;
+    return false;
+  }
+
+  private static final Pattern SPACES = Pattern.compile("[ \\t]+");
 
   /** part 의 줄들(앞뒤 빈칸은 보지 않음)이 text 에 그대로 이어져 있는 자리의 줄 번호들. part 가 비었으면 없다. */
   static List<Integer> spots(String text, String part) {
