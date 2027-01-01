@@ -15,17 +15,15 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.LightVirtualFile;
-import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SimpleListCellRenderer;
-import com.intellij.ui.SimpleTextAttributes;
-import com.intellij.ui.TreeSpeedSearch;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTabbedPane;
+import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.table.JBTable;
-import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.FormBuilder;
+import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.WrapLayout;
 import ei.db.DbConfig;
@@ -48,11 +46,7 @@ import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
-import javax.swing.JTree;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeModel;
-import javax.swing.tree.TreePath;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -92,7 +86,7 @@ public final class MyBatisBenchDialog extends DialogWrapper {
   private final List<BenchExamples.Example> examples = BenchExamples.load();
   private final ComboBox<Db> db = new ComboBox<>(DBS.toArray(new Db[0]));
   private final ComboBox<DbConfig> connection = new ComboBox<>();
-  private final Tree tree = new Tree();
+  private final ExampleTree<BenchExamples.Example> tree = new ExampleTree<>("찾기 (예: foreach, 날짜 검색, 페이징)", "이 DB 에서 보일 예제가 없습니다", this::pick);
   private final Document xmlDoc = EditorFactory.getInstance().createDocument("");
   private final Editor xmlEditor;
   private final JPanel cases = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
@@ -106,7 +100,6 @@ public final class MyBatisBenchDialog extends DialogWrapper {
     public boolean isCellEditable(int row, int column) { return false; }
   };
   private final JBLabel summary = new JBLabel();
-  private final JBLabel treeTitle = new JBLabel();
   private JBTable paramTable;
   private final JBLabel status = new JBLabel();
   private Preview sql;
@@ -152,10 +145,13 @@ public final class MyBatisBenchDialog extends DialogWrapper {
       setXml(imported.xml());
       exampleDesc.setText("매퍼에서 가져온 문장입니다. 파라미터 값을 넣으면 나갈 SQL 이 바로 바뀝니다.");
     } else {
-      selectFirstExample();
+      tree.selectFirst();
     }
     refresh();
   }
+
+  @Override
+  public @Nullable JComponent getPreferredFocusedComponent() { return tree.searchField(); }
 
   @Override
   protected @Nullable String getDimensionServiceKey() { return DIMENSION_KEY; }
@@ -205,30 +201,6 @@ public final class MyBatisBenchDialog extends DialogWrapper {
         .getPanel();
     top.setBorder(JBUI.Borders.emptyBottom(6));
 
-    // 왼쪽: 예제 트리
-    tree.setRootVisible(false);
-    tree.setShowsRootHandles(true);
-    tree.getEmptyText().setText("이 DB 에서 보일 예제가 없습니다");
-    tree.setCellRenderer(new ColoredTreeCellRenderer() {
-      @Override
-      public void customizeCellRenderer(@NotNull JTree t, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean focus) {
-        Object o = value instanceof DefaultMutableTreeNode n ? n.getUserObject() : value;
-        if (o instanceof BenchExamples.Example e) {
-          append(e.title());
-        } else if (o != null) {
-          append(String.valueOf(o), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES);
-        }
-      }
-    });
-    tree.addTreeSelectionListener(e -> {
-      BenchExamples.Example ex = selectedExample();
-      if (ex != null && !filling) pick(ex);
-    });
-    TreeSpeedSearch.installOn(tree, true, path -> {
-      Object o = ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject();
-      return o instanceof BenchExamples.Example e ? e.group() + " " + e.title() + " " + e.desc() : String.valueOf(o);
-    });
-
     // 가운데: XML · 케이스 · 파라미터
     xmlDoc.addDocumentListener(new DocumentListener() {
       @Override
@@ -253,9 +225,13 @@ public final class MyBatisBenchDialog extends DialogWrapper {
       refresh();
     });
     exampleDesc.setAllowAutoWrapping(true);
-    JBLabel hint = new JBLabel("값: 빈칸 = null · '' = 빈 문자열 · A,B,C 또는 [1, 2] = 리스트 · [] = 빈 리스트 · [{itemCd: A, qty: 1}] = 객체 리스트 · 2026-01-31 = 날짜");
+    JBTextArea hint = new JBTextArea("값: 빈칸 = null · '' = 빈 문자열 · A,B,C 또는 [1, 2] = 리스트 · [] = 빈 리스트 · [{itemCd: A, qty: 1}] = 객체 리스트 · 2026-01-31 = 날짜");
+    hint.setEditable(false);
+    hint.setOpaque(false);
+    hint.setFont(JBFont.label());
+    hint.setLineWrap(true);
+    hint.setWrapStyleWord(true);
     hint.setForeground(Ui.muted());
-    hint.setAllowAutoWrapping(true);
     JPanel caseHead = new JPanel(new BorderLayout());
     caseHead.add(exampleDesc, BorderLayout.NORTH);
     caseHead.add(cases, BorderLayout.CENTER);
@@ -287,13 +263,9 @@ public final class MyBatisBenchDialog extends DialogWrapper {
     JComponent right = vertical("mybench.sql", SQL_SPLIT, sqlPanel, tabs);
 
     JComponent work = Ui.split("mybench.center", CENTER_SPLIT, padded(center, JBUI.Borders.emptyRight(8)), padded(right, JBUI.Borders.emptyLeft(8)));
-    JPanel left = new JPanel(new BorderLayout());
-    treeTitle.setBorder(JBUI.Borders.empty(0, 2, 4, 2));
-    left.add(treeTitle, BorderLayout.NORTH);
-    left.add(ScrollPaneFactory.createScrollPane(tree), BorderLayout.CENTER);
     JPanel root = new JPanel(new BorderLayout());
     root.add(top, BorderLayout.NORTH);
-    root.add(Ui.split("mybench.tree", TREE_SPLIT, padded(left, JBUI.Borders.emptyRight(8)), padded(work, JBUI.Borders.emptyLeft(8))), BorderLayout.CENTER);
+    root.add(Ui.split("mybench.tree", TREE_SPLIT, tree, padded(work, JBUI.Borders.emptyLeft(8))), BorderLayout.CENTER);
     status.setAllowAutoWrapping(true);
     status.setBorder(JBUI.Borders.emptyTop(6));
     root.add(status, BorderLayout.SOUTH);
@@ -305,49 +277,13 @@ public final class MyBatisBenchDialog extends DialogWrapper {
     return d == null ? DBS.get(0) : d;
   }
 
-  /** 지금 DB 에서 보일 예제로 트리를 다시 만든다. 고른 예제가 남아 있으면 다시 고른다. */
+  /** 지금 DB 에서 보일 예제로 트리를 다시 만든다. */
   private void fillTree() {
-    BenchExamples.Example keep = selectedExample();
-    DefaultMutableTreeNode root = new DefaultMutableTreeNode();
-    DefaultMutableTreeNode group = null;
-    DefaultMutableTreeNode keepNode = null;
-    int count = 0;
+    List<ExampleTree.Row<BenchExamples.Example>> rows = new ArrayList<>();
     for (BenchExamples.Example e : examples) {
-      if (!e.shows(selectedDb().id())) continue;
-      if (group == null || !group.getUserObject().equals(e.group())) {
-        group = new DefaultMutableTreeNode(e.group());
-        root.add(group);
-      }
-      DefaultMutableTreeNode leaf = new DefaultMutableTreeNode(e);
-      group.add(leaf);
-      if (e == keep) keepNode = leaf;
-      count++;
+      if (e.shows(selectedDb().id())) rows.add(new ExampleTree.Row<>(e, e.group(), e.title(), "", e.desc(), e.xml(), false));
     }
-    filling = true;
-    try {
-      tree.setModel(new DefaultTreeModel(root));
-      if (keepNode != null) {
-        TreePath p = new TreePath(keepNode.getPath());
-        tree.setSelectionPath(p);
-        tree.scrollPathToVisible(p);
-      }
-    } finally {
-      filling = false;
-    }
-    treeTitle.setText("예제 " + count + "개 · " + selectedDb().label() + " (찾기: 트리에서 바로 입력)");
-  }
-
-  private void selectFirstExample() {
-    DefaultMutableTreeNode root = (DefaultMutableTreeNode) tree.getModel().getRoot();
-    if (root.getChildCount() > 0 && root.getChildAt(0).getChildCount() > 0) {
-      tree.setSelectionPath(new TreePath(((DefaultMutableTreeNode) root.getChildAt(0).getChildAt(0)).getPath()));
-    }
-  }
-
-  private @Nullable BenchExamples.Example selectedExample() {
-    TreePath p = tree.getSelectionPath();
-    Object o = p == null ? null : ((DefaultMutableTreeNode) p.getLastPathComponent()).getUserObject();
-    return o instanceof BenchExamples.Example e ? e : null;
+    tree.setRows(rows);
   }
 
   /** 예제를 고르면 XML 을 넣고 첫 케이스 값을 넣는다. 매퍼에서 가져온 문장 정보는 버린다. */
@@ -355,7 +291,7 @@ public final class MyBatisBenchDialog extends DialogWrapper {
     mappers = Map.of();
     textParams = Set.of();
     setXml(e.xml());
-    exampleDesc.setText(e.desc());
+    exampleDesc.setText("");
     cases.removeAll();
     for (BenchExamples.Case c : e.cases()) {
       JButton b = new JButton(c.name());

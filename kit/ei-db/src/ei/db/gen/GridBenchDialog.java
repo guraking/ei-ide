@@ -1,5 +1,6 @@
 package ei.db.gen;
 
+import com.intellij.ide.ui.laf.darcula.ui.DarculaButtonUI;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -19,12 +20,12 @@ import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
-import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextArea;
-import com.intellij.ui.components.panels.HorizontalLayout;
+import com.intellij.ui.components.JBTextField;
+import com.intellij.ui.components.TextComponentEmptyText;
 import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBFont;
@@ -39,14 +40,15 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
+import javax.swing.AbstractAction;
 import javax.swing.Action;
+import javax.swing.JButton;
 import javax.swing.ButtonGroup;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.ScrollPaneConstants;
-import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -60,6 +62,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -68,6 +71,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * 「AG Grid 작업대」. 모달이 아니라 에디터를 오가며 쓴다. 「예제」 탭은 왼쪽에서 찾고 오른쪽 코드를 복사한다.
@@ -83,6 +87,7 @@ public final class GridBenchDialog extends DialogWrapper {
   private static final float CODE_SPLIT = 0.76f;
   private static final int PADDING = 6;
   private static final int DTO_TAB = 1;
+  private static final String COPY = "복사";
 
   private final Project project;
   private final List<Example> examples;
@@ -98,6 +103,8 @@ public final class GridBenchDialog extends DialogWrapper {
     public boolean isCellEditable(int row, int column) { return false; }
   };
   private final JBLabel status = new JBLabel();
+  private final JBTabbedPane tabs = new JBTabbedPane();
+  private GridDtoPanel dtoPanel;
   private Preview code;
   private Target target;
   private String codeText = "";
@@ -152,14 +159,42 @@ public final class GridBenchDialog extends DialogWrapper {
   public @Nullable JComponent getPreferredFocusedComponent() { return search.getTextEditor(); }
 
   @Override
+  protected Action @NotNull [] createLeftSideActions() {
+    return new Action[]{action(COPY, this::copy), action("에디터에 넣기", () -> insert(shownCode()))};
+  }
+
+  @Override
+  protected JButton createJButtonForAction(Action action) {
+    JButton b = super.createJButtonForAction(action);
+    if (COPY.equals(action.getValue(Action.NAME))) b.putClientProperty(DarculaButtonUI.DEFAULT_STYLE_KEY, true);
+    return b;
+  }
+
+  private static Action action(String name, Runnable r) {
+    return new AbstractAction(name) {
+      @Override
+      public void actionPerformed(ActionEvent e) { r.run(); }
+    };
+  }
+
+  /** 지금 탭의 코드. */
+  private String shownCode() { return tabs.getSelectedIndex() == DTO_TAB ? dtoPanel.code() : codeText; }
+
+  private void copy() {
+    String text = shownCode();
+    if (!text.isEmpty()) CopyPasteManager.getInstance().setContents(new StringSelection(text));
+    setStatus(text.isEmpty() ? "복사할 코드가 없습니다." : "코드를 복사했습니다.", text.isEmpty());
+  }
+
+  @Override
   protected Action @NotNull [] createActions() { return new Action[]{getCancelAction()}; }
 
   @Override
   protected @NotNull JComponent createCenterPanel() {
-    JBTabbedPane tabs = new JBTabbedPane();
+    dtoPanel = new GridDtoPanel(project, dto, getDisposable(), this::setStatus);
     tabs.setTabComponentInsets(JBUI.emptyInsets());
     tabs.addTab("예제 (" + examples.size() + ")", examplesTab());
-    tabs.addTab("DTO 로 컬럼 만들기", new GridDtoPanel(project, dto, getDisposable(), this::setStatus, this::insert).component());
+    tabs.addTab("DTO 로 컬럼 만들기", dtoPanel.component());
     if (dto != null) tabs.setSelectedIndex(DTO_TAB);
     tabs.addChangeListener(e -> setStatus("", false));
 
@@ -191,19 +226,11 @@ public final class GridBenchDialog extends DialogWrapper {
       group.add(b);
       targets.add(b);
     }
-    JPanel links = new JPanel(new HorizontalLayout(JBUI.scale(PADDING), SwingConstants.CENTER));
-    links.setBorder(JBUI.Borders.emptyRight(PADDING));
-    links.add(new ActionLink("복사", e -> {
-      CopyPasteManager.getInstance().setContents(new StringSelection(codeText));
-      setStatus("코드를 복사했습니다.", false);
-    }));
-    links.add(new ActionLink("에디터에 넣기", e -> { insert(codeText); }));
-
     JBTable table = new JBTable(values);
     table.setShowGrid(false);
     Ui.rememberColumns(table, "gridvalues");
 
-    OnePixelSplitter right = splitter(true, CODE_SPLIT, "code", column(targets, links, code.component()),
+    OnePixelSplitter right = splitter(true, CODE_SPLIT, "code", column(targets, null, code.component()),
                                       column(label("바꿀 값"), null, ScrollPaneFactory.createScrollPane(table, true)));
     OnePixelSplitter left = splitter(true, TREE_SPLIT, "tree", examplePanel(), picturePanel());
     return splitter(false, LEFT_SPLIT, "left", left, right);
@@ -247,6 +274,7 @@ public final class GridBenchDialog extends DialogWrapper {
       if (node != null && node.getUserObject() instanceof Example example) show(example);
     });
     search.getTextEditor().getEmptyText().setText("예제 찾기  예: 합계, 체크박스, 병합, valueFormatter");
+    search.getTextEditor().putClientProperty(TextComponentEmptyText.STATUS_VISIBLE_FUNCTION, (Predicate<JBTextField>) f -> f.getText().isEmpty());
     search.addDocumentListener(new DocumentAdapter() {
       @Override
       protected void textChanged(@NotNull DocumentEvent e) { showTree(); }

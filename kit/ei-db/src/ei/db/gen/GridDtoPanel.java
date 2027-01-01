@@ -16,7 +16,6 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
-import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
@@ -62,13 +61,11 @@ import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
-import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 
 /**
  * AG Grid 작업대의 「DTO 로 컬럼 만들기」 탭. 왼쪽 위에서 DTO(프로젝트 클래스 · 붙여 넣은 자바 글)를 고르고 왼쪽 아래에서 컬럼을 고치면
@@ -93,7 +90,6 @@ final class GridDtoPanel {
   private final Project project;
   private final Disposable parent;
   private final BiConsumer<String, Boolean> status;
-  private final Consumer<String> insert;
 
   private final JBTabbedPane source = new JBTabbedPane();
   private final TextFieldWithBrowseButton className = new TextFieldWithBrowseButton();
@@ -119,12 +115,11 @@ final class GridDtoPanel {
   /** 목록 상자를 채우는 중이면 고르기 신호를 무시한다. */
   private boolean filling;
 
-  /** dto 는 처음에 읽을 클래스 전체 이름(없으면 견본을 붙여 넣은 채로 연다). status 는 아래 안내 줄(글, 오류인지), insert 는 에디터에 넣기. */
-  GridDtoPanel(Project project, @Nullable String dto, Disposable parent, BiConsumer<String, Boolean> status, Consumer<String> insert) {
+  /** dto 는 처음에 읽을 클래스 전체 이름(없으면 견본을 붙여 넣은 채로 연다). status 는 아래 안내 줄(글, 오류인지). */
+  GridDtoPanel(Project project, @Nullable String dto, Disposable parent, BiConsumer<String, Boolean> status) {
     this.project = project;
     this.parent = parent;
     this.status = status;
-    this.insert = insert;
     this.code = new Preview(project, CODE_EXTENSION, parent);
     LightVirtualFile javaFile = new LightVirtualFile(PASTE_FILE_NAME, JavaFileType.INSTANCE, dto == null ? GridSample.DTO : "");
     this.paste = new EditorTextField(FileDocumentManager.getInstance().getDocument(javaFile), project, JavaFileType.INSTANCE, false, false);
@@ -230,10 +225,6 @@ final class GridDtoPanel {
     }
     JPanel top = FormBuilder.createFormBuilder()
         .addLabeledComponent("응답에서 목록이 있는 곳", path)
-        .addComponent(links(new ActionLink("복사", e -> {
-          CopyPasteManager.getInstance().setContents(new StringSelection(codeText));
-          status.accept(codeText.isEmpty() ? "복사할 코드가 없습니다." : "코드를 복사했습니다.", codeText.isEmpty());
-        }), new ActionLink("에디터에 넣기", e -> { insert.accept(codeText); })))
         .getPanel();
     top.setBorder(JBUI.Borders.empty(PADDING));
     JPanel panel = new JPanel(new BorderLayout());
@@ -276,6 +267,9 @@ final class GridDtoPanel {
     panel.add(ScrollPaneFactory.createScrollPane(table, true), BorderLayout.CENTER);
     return panel;
   }
+
+  /** 지금 만든 columnDefs 코드(아직 없으면 빈 문자열). */
+  String code() { return codeText; }
 
   private static JPanel links(ActionLink... links) {
     JPanel p = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(PADDING * 2), 0));

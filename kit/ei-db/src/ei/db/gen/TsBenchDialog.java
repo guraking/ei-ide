@@ -36,11 +36,8 @@ import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiPackage;
 import com.intellij.psi.search.GlobalSearchScope;
-import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.EditorTextField;
-import com.intellij.ui.ListSpeedSearch;
 import com.intellij.ui.ScrollPaneFactory;
-import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
@@ -71,7 +68,6 @@ import javax.swing.ButtonGroup;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
@@ -98,6 +94,7 @@ public final class TsBenchDialog extends DialogWrapper {
   private static final float SPLIT = 0.42f;
   private static final String DIMENSION_KEY = "ei.db.TsBench";
   private static final String KEY = "ei.db.ts.";
+  private static final String DETAILS_KEY = KEY + "details";
   private static final String COMPARE_KEY = KEY + "compareFile";
   private static final String PASTE_FILE_NAME = "TS 작업대.java";
   private static final String TS_EXTENSION = "ts";
@@ -116,7 +113,8 @@ public final class TsBenchDialog extends DialogWrapper {
   private final DefaultListModel<String> classNames = new DefaultListModel<>();
   private final JBList<String> classList = new JBList<>(classNames);
   private final EditorTextField paste;
-  private final JBList<TsExamples.Example> examples = new JBList<>(TsExamples.load());
+  private final ExampleTree<TsExamples.Example> examples = new ExampleTree<>("찾기 (예: 날짜, 상속, 페이징, enum)", "찾는 예제가 없습니다", e -> useExample(e));
+  private final JBCheckBox details = new JBCheckBox("만드는 방식 바꾸기");
   private final JBTabbedPane left = new JBTabbedPane();
   private final JBTabbedPane right = new JBTabbedPane();
   private Preview preview;
@@ -190,9 +188,12 @@ public final class TsBenchDialog extends DialogWrapper {
     init();
     restoreOptions();
     left.setSelectedIndex(classes.isEmpty() ? EXAMPLES_TAB : CLASSES_TAB);
-    if (classes.isEmpty()) examples.setSelectedIndex(0);
+    if (classes.isEmpty()) examples.selectFirst();
     refresh();
   }
+
+  @Override
+  public @Nullable JComponent getPreferredFocusedComponent() { return left.getSelectedIndex() == EXAMPLES_TAB ? examples.searchField() : null; }
 
   @Override
   protected @Nullable String getDimensionServiceKey() { return DIMENSION_KEY; }
@@ -248,26 +249,14 @@ public final class TsBenchDialog extends DialogWrapper {
       }
     });
 
-    examples.setCellRenderer(new ColoredListCellRenderer<>() {
-      @Override
-      protected void customizeCellRenderer(@NotNull JList<? extends TsExamples.Example> list, TsExamples.Example e, int index,
-                                           boolean selected, boolean focus) {
-        append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-        append(e.title());
-        append("   " + e.desc(), SimpleTextAttributes.GRAYED_ATTRIBUTES);
-      }
-    });
-    examples.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-    examples.addListSelectionListener(e -> {
-      if (e.getValueIsAdjusting() || examples.getSelectedValue() == null) return;
-      paste.setText(examples.getSelectedValue().code());
-    });
-    ListSpeedSearch.installOn(examples, e -> e.group() + " " + e.title() + " " + e.desc());
+    List<ExampleTree.Row<TsExamples.Example>> exampleRows = new ArrayList<>();
+    for (TsExamples.Example e : TsExamples.load()) exampleRows.add(new ExampleTree.Row<>(e, e.group(), e.title(), "", e.desc(), e.code(), false));
+    examples.setRows(exampleRows);
 
     left.setTabComponentInsets(JBUI.emptyInsets());
     left.addTab("고른 클래스", classPanel);
     left.addTab("자바 붙여 넣기", paste);
-    left.addTab("예제 (" + examples.getModel().getSize() + ")", ScrollPaneFactory.createScrollPane(examples, true));
+    left.addTab("예제 (" + exampleRows.size() + ")", examples);
     left.addChangeListener(e -> refresh());
 
     // 오른쪽: 만든 TS · 기존 TS 와 견주기
@@ -306,9 +295,21 @@ public final class TsBenchDialog extends DialogWrapper {
         .addLabeledComponent("설명", flow(commentTrailing, commentAbove, commentNone, export))
         .addLabeledComponent("이름 끝 떼기", strip)
         .getPanel();
-    p.setBorder(JBUI.Borders.emptyBottom(4));
-    return p;
+    details.setSelected(PropertiesComponent.getInstance().getBoolean(DETAILS_KEY, false));
+    details.setToolTipText("? · | null · 날짜 · BigDecimal · enum · 부모 클래스 · 설명 · 이름 끝");
+    details.addActionListener(e -> {
+      PropertiesComponent.getInstance().setValue(DETAILS_KEY, details.isSelected(), false);
+      p.setVisible(details.isSelected());
+    });
+    p.setVisible(details.isSelected());
+    p.setBorder(JBUI.Borders.emptyTop(4));
+    JPanel panel = new JPanel(new BorderLayout());
+    panel.add(details, BorderLayout.NORTH);
+    panel.add(p, BorderLayout.CENTER);
+    return panel;
   }
+
+  private void useExample(TsExamples.Example e) { paste.setText(e.code()); }
 
   private JComponent comparePanel() {
     compareFile.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFileDescriptor(TS_EXTENSION)

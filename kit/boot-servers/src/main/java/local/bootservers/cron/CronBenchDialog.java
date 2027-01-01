@@ -3,7 +3,7 @@ package local.bootservers.cron;
 import local.bootservers.BootServersBundle;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
-import local.bootservers.ui.ListTitle;
+import local.bootservers.ui.ExampleTree;
 
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -32,18 +32,13 @@ import com.intellij.ui.JBColor;
 import com.intellij.ui.JBIntSpinner;
 import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.ScrollPaneFactory;
-import com.intellij.ui.SearchTextField;
-import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBRadioButton;
-import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.FormBuilder;
-import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import org.jetbrains.annotations.NotNull;
@@ -57,7 +52,6 @@ import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
-import javax.swing.ScrollPaneConstants;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.table.DefaultTableModel;
@@ -83,7 +77,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 
@@ -129,14 +122,7 @@ public final class CronBenchDialog extends DialogWrapper {
     private final JBLabel fieldsLabel = new JBLabel();
     private final JBLabel describeLabel = new JBLabel();
     private final JBLabel messageLabel = new JBLabel();
-    private final SearchTextField search = new SearchTextField(false);
-    private final JBList<CronExamples.Example> list = new JBList<>() {
-        @Override
-        public boolean getScrollableTracksViewportWidth() {
-            return true;
-        }
-    };
-    private final JBTextArea exampleNote = new JBTextArea();
+    private ExampleTree<CronExamples.Example> tree;
     private final DefaultTableModel runsModel = readOnlyModel("cron.col.no", "cron.col.time", "cron.col.day", "cron.col.gap", "cron.col.utc");
     private final DefaultTableModel otherModel = readOnlyModel("cron.col.dialect", "cron.col.cron", "cron.col.note");
     private final JBTable runsTable = new JBTable(runsModel);
@@ -190,7 +176,7 @@ public final class CronBenchDialog extends DialogWrapper {
             fill(found.cron(), Cron.guess(found.cron(), Cron.Dialect.SPRING));
         } else if (!examples.isEmpty()) {
             // 고른 글 없이 열면 맨 앞 예제를 넣어 두어 바로 결과가 보이게 한다
-            list.setSelectedIndex(0);
+            tree.selectFirst();
         }
         recalc();
     }
@@ -348,84 +334,16 @@ public final class CronBenchDialog extends DialogWrapper {
     }
 
     private JComponent examplePanel() {
-        List<String> haystacks = new ArrayList<>(examples.size());
+        List<ExampleTree.Row<CronExamples.Example>> rows = new ArrayList<>();
         for (CronExamples.Example e : examples) {
-            haystacks.add((e.group() + " " + e.title() + " " + e.description() + " " + e.cron()).toLowerCase(Locale.ROOT));
+            rows.add(new ExampleTree.Row<>(e, e.group(), e.title(), e.cron(), e.description(), "", e.wrong()));
         }
-        list.setListData(examples.toArray(new CronExamples.Example[0]));
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setCellRenderer(new ColoredListCellRenderer<>() {
-            @Override
-            protected void customizeCellRenderer(@NotNull JList<? extends CronExamples.Example> l, CronExamples.Example e, int index,
-                                                 boolean selected, boolean focus) {
-                append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                String cron = "  " + e.cron();
-                append(ListTitle.fit(l, this, e.title(), cron), e.wrong() ? SimpleTextAttributes.ERROR_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
-                append(cron, SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                setToolTipText(e.title() + "  " + e.cron());
-            }
-        });
-        list.getEmptyText().setText(BootServersBundle.message(examples.isEmpty() ? "cron.examples.failed" : "cron.examples.none"));
-        list.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
-                useExample(list.getSelectedValue());
-            }
-        });
-        search.getTextEditor().getEmptyText().setText(BootServersBundle.message("cron.examples.search"));
-        search.addDocumentListener(new DocumentAdapter() {
-            @Override
-            protected void textChanged(@NotNull DocumentEvent e) {
-                filter(haystacks);
-            }
-        });
-        exampleNote.setEditable(false);
-        exampleNote.setFont(JBFont.label());
-        exampleNote.setLineWrap(true);
-        exampleNote.setWrapStyleWord(true);
-        exampleNote.setOpaque(false);
-        exampleNote.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineTop(JBColor.border()), JBUI.Borders.empty(PADDING)));
-        exampleNote.setText(BootServersBundle.message("cron.examples.intro", examples.size()));
-        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(4)));
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(search, BorderLayout.CENTER);
-        top.setBorder(JBUI.Borders.empty(PADDING, PADDING, 0, PADDING));
-        panel.add(top, BorderLayout.NORTH);
-        javax.swing.JScrollPane scroll = ScrollPaneFactory.createScrollPane(list, true);
-        scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        panel.add(scroll, BorderLayout.CENTER);
-        panel.add(exampleNote, BorderLayout.SOUTH);
-        return panel;
+        tree = new ExampleTree<>(rows, BootServersBundle.message("cron.examples.search"), BootServersBundle.message("cron.examples.intro", examples.size()),
+                BootServersBundle.message(examples.isEmpty() ? "cron.examples.failed" : "cron.examples.none"), null, this::useExample);
+        return tree;
     }
 
-    /** 찾기: 그룹 · 제목 · 설명 · cron 식에 띄어 쓴 단어를 모두 담은 예제만 남긴다(대소문자 무시). */
-    private void filter(List<String> haystacks) {
-        String[] words = search.getText().strip().toLowerCase(Locale.ROOT).split("\\s+");
-        CronExamples.Example keep = list.getSelectedValue();
-        List<CronExamples.Example> shown = new ArrayList<>();
-        for (int i = 0; i < examples.size(); i++) {
-            boolean all = true;
-            for (String w : words) {
-                if (!w.isEmpty() && !haystacks.get(i).contains(w)) {
-                    all = false;
-                    break;
-                }
-            }
-            if (all) {
-                shown.add(examples.get(i));
-            }
-        }
-        list.setListData(shown.toArray(new CronExamples.Example[0]));
-        if (keep != null && shown.contains(keep)) {
-            list.setSelectedValue(keep, true);
-        }
-    }
-
-    private void useExample(@Nullable CronExamples.Example e) {
-        if (e == null) {
-            return;
-        }
-        String note = e.title() + "\n" + (e.description().isEmpty() ? "" : e.description());
-        exampleNote.setText(note.strip());
+    private void useExample(CronExamples.Example e) {
         fill(e.cron(), e.dialect());
         recalc();
     }
@@ -467,7 +385,7 @@ public final class CronBenchDialog extends DialogWrapper {
         ActionLink use = new ActionLink(BootServersBundle.message("cron.other.use"), e -> {
             Cron.Converted c = pickedOther();
             if (c != null) {
-                list.clearSelection();
+                tree.clearSelection();
                 fill(c.text(), c.dialect());
                 recalc();
             }

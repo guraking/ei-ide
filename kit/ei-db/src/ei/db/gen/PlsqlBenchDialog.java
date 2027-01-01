@@ -27,6 +27,8 @@ import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.render.RenderingHelper;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.ui.components.JBTextField;
+import com.intellij.ui.components.TextComponentEmptyText;
 import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBFont;
@@ -76,6 +78,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 /**
  * 「PL/SQL 작업대」(Oracle 전용). 모달이 아니라 에디터를 오가며 쓴다.
@@ -309,6 +312,7 @@ public final class PlsqlBenchDialog extends DialogWrapper {
       if (node != null && node.getUserObject() instanceof Example example && example != shown) fill(example);
     });
     search.getTextEditor().getEmptyText().setText("예제 " + examples.size() + "개에서 찾기  예: 커서, 이력, ORA-01403");
+    search.getTextEditor().putClientProperty(TextComponentEmptyText.STATUS_VISIBLE_FUNCTION, (Predicate<JBTextField>) f -> f.getText().isEmpty());
     search.addDocumentListener(new DocumentAdapter() {
       @Override
       protected void textChanged(@NotNull DocumentEvent e) { showTree(); }
