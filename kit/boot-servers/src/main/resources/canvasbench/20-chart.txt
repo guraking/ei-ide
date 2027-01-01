@@ -1,0 +1,1175 @@
+## 새 chart
+
+### 매출 실적 막대 (연 → 월 → 일로 들어가기)
+목표와 실적을 막대로 견주고, 막대를 누르면 그 달의 날짜별로 들어갑니다. 날짜 막대를 누르면 거래 내역 창이 뜹니다. 위쪽 이름을 누르면 다시 올라갑니다.
+---
+const option = {};
+
+const YEAR = 2026;
+const SHOPS = ['강남점', '판교점', '부산점', '대전점'];
+let deals = [];                            // { month, day, shop, amount(만원) }
+let goals = [];                            // 달마다 목표(만원)
+let month = 0;                             // 0 이면 한 해
+let shop = '';
+let grow = 0;                              // 막대가 올라오는 정도
+function make() {
+  deals = [];
+  for (let m = 1; m <= 12; m++) {
+    for (let d = 1; d <= new Date(YEAR, m, 0).getDate(); d++) {
+      const week = new Date(YEAR, m - 1, d).getDay();
+      for (let k = 0; k < 3 + random(0, week === 0 ? 2 : 6); k++) {
+        deals.push({ month: m, day: d, shop: SHOPS[Math.floor(random(0, 4))], amount: Math.round(random(30, 400) * (1 + Math.sin(m / 2) * 0.25)) });
+      }
+    }
+  }
+  goals = Array.from({ length: 12 }, (_, i) => Math.round((31000 + i * 700) / 100) * 100);
+}
+make();
+addButton('한 해 보기', () => go(0));
+addButton('전체 지점', () => { shop = ''; grow = 0; });
+for (const s of SHOPS) {
+  addButton(s, () => { shop = s; grow = 0; });
+}
+tableButtons(['월', '일', '지점', '금액(만원)'], () => deals.map((d) => [d.month, d.day, d.shop, d.amount]), (rows) => {
+  deals = rows.filter((r) => r[0] >= 1 && r[0] <= 12).map(([m, day, s, amount]) => ({ month: m, day, shop: s, amount }));
+  grow = 0;
+});
+function go(m) {
+  month = m;
+  grow = 0;
+  modal.close();
+}
+const sum = (list) => list.reduce((s, d) => s + d.amount, 0);
+const mine = () => deals.filter((d) => !shop || d.shop === shop);
+function bars() {
+  const list = mine();
+  const share = shop ? 0.25 : 1;
+  return month === 0
+    ? goals.map((g, i) => ({ text: i + 1 + '월', month: i + 1, goal: g * share, value: sum(list.filter((d) => d.month === i + 1)) }))
+    : Array.from({ length: new Date(YEAR, month, 0).getDate() }, (_, i) => ({ text: i + 1, day: i + 1, goal: goals[month - 1] * share / 30, value: sum(list.filter((d) => d.month === month && d.day === i + 1)) }));
+}
+let made = [];
+const pick = (x, y) => (y < 40 && x < 140 && month ? { back: true } : y > 50 ? made[Math.floor((x - 60) / ((width - 76) / made.length))] : null);
+onClick(pick, (b) => {
+  if (b.back) {
+    go(0);
+  } else if (b.month) {
+    go(b.month);
+  } else {
+    const list = mine().filter((d) => d.month === month && d.day === b.day).sort((p, q) => q.amount - p.amount);
+    modal.open({ title: month + '월 ' + b.day + '일 거래', w: 400, h: 360, draw(x, y, w, h) {
+      modal.rows(x, y, w, [['합계', b.value.toLocaleString() + '만원'], ['목표 대비', Math.round(b.value / b.goal * 100) + '%', b.value < b.goal ? '#e03131' : '#2b8a3e']]);
+      write('거래 ' + list.length + '건, 큰 순서', x, y + 70, '#7b8794', 12);
+      modal.rows(x, y + 80, w, list.slice(0, 7).map((d) => [d.shop, d.amount.toLocaleString() + '만원']));
+      modal.button('이 날 복사', x, y + h - 30, 90, () => copyText(list.map((d) => d.shop + '\t' + d.amount).join('\n')));
+      modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+    } });
+  }
+});
+function draw(dt) {
+  grow = Math.min(1, grow + dt * 2.5);
+  made = bars();
+  clear('#fff');
+  const high = Math.max(...made.map((b) => Math.max(b.goal, b.value)), 1) * 1.1;
+  const [y0, h, bw] = [height - 34, height - 96, (width - 76) / made.length];
+  const Y = (v) => y0 - h * v / high;
+  for (let i = 0; i <= 4; i++) {
+    line(60, Y(high * i / 4), width - 16, Y(high * i / 4), '#eceff2');
+    write(Math.round(high * i / 4).toLocaleString(), 54, Y(high * i / 4), '#868e96', 11, 'right');
+  }
+  const hot = pointed(pick);
+  const ease = 1 - (1 - grow) ** 3;
+  made.forEach((b, i) => {
+    const x = 60 + i * bw;
+    if (b === hot) {
+      box(x, 50, bw, y0 - 50, '#f1f5f9');
+    }
+    const color = b.value >= b.goal ? '#4dabf7' : '#ffa94d';
+    box(x + bw * 0.18, Y(b.value * ease), bw * 0.64, y0 - Y(b.value * ease), color, 3);
+    line(x + bw * 0.08, Y(b.goal), x + bw * 0.92, Y(b.goal), '#495057', 2);
+    if (bw > 16 || i % 2 === 0) {
+      write(b.text, x + bw / 2, y0 + 14, '#5b6776', 11, 'center');
+    }
+    if (bw > 48) {
+      write(Math.round(b.value / b.goal * 100) + '%', x + bw / 2, Y(b.value * ease) - 10, '#495057', 11, 'center');
+    }
+  });
+  const title = (month ? '‹ ' + YEAR + '년 ' + month + '월' : YEAR + '년') + (shop ? ' · ' + shop : '');
+  write(title, 14, 22, hot && hot.back ? '#1971c2' : '#26303d', 16);
+  write('합계 ' + sum(made.map((b) => ({ amount: b.value }))).toLocaleString() + '만원 · 검은 선은 목표', width - 14, 22, '#5b6776', 13, 'right');
+  if (hot && !hot.back) {
+    balloon([(hot.day ? month + '월 ' + hot.day + '일' : hot.text), hot.value.toLocaleString() + '만원', ['목표의 ' + Math.round(hot.value / hot.goal * 100) + '%', hot.value < hot.goal ? '#e03131' : '#2b8a3e'], [hot.day ? '누르면 거래 내역' : '누르면 날짜별', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 원그래프 (조각을 누르면 내역 · 이름이 겹치지 않음)
+조각이 작아도 이름이 겹치지 않게 양옆으로 줄을 빼고, 너무 작은 것은 「그 밖」으로 묶습니다. 조각을 누르면 튀어나오면서 내역 창이 뜨고, 이름을 누르면 그 항목을 빼고 다시 계산합니다.
+@range small 0 10 0.5 이보다 작으면 묶기 (%)
+@range hole 0 80 5 가운데 구멍 (%)
+---
+const option = { small: 2, hole: 55 };
+
+const COLORS = ['#4c6ef5', '#12b886', '#fab005', '#fa5252', '#7950f2', '#15aabf', '#fd7e14', '#82c91e', '#e64980', '#868e96'];
+let items = [['서버 · 클라우드', 4200], ['인건비', 9800], ['임대료', 2600], ['광고', 1900], ['출장', 620], ['교육', 340], ['소모품', 210], ['통신', 180], ['보험', 150], ['도서', 60], ['행사', 90]].map(([name, value]) => ({ name, value, off: false, pop: 0 }));
+let slices = [];
+let chosen = null;
+addButton('모두 켜기', () => items.forEach((i) => { i.off = false; }));
+addButton('+ 항목', () => items.push({ name: '항목 ' + (items.length + 1), value: Math.round(random(100, 2000)), off: false, pop: 0 }));
+addButton('- 항목', () => {
+  if (items.length > 2) {
+    items.pop();
+    modal.close();
+  }
+});
+tableButtons(['항목', '금액'], () => items.map((i) => [i.name, i.value]), (rows) => {
+  items = rows.filter((r) => r[1] > 0).map(([name, value]) => ({ name, value, off: false, pop: 0 }));
+});
+const etc = { name: '그 밖', value: 0, pop: 0, parts: [] };
+function build() {
+  const on = items.filter((i) => !i.off).sort((a, b) => b.value - a.value);
+  const all = on.reduce((s, i) => s + i.value, 0) || 1;
+  const big = on.filter((i) => i.value / all * 100 >= option.small);
+  etc.parts = on.filter((i) => !big.includes(i));
+  etc.value = etc.parts.reduce((s, i) => s + i.value, 0);
+  let a = -Math.PI / 2;
+  slices = [...big, ...(etc.parts.length ? [etc] : [])].map((item, i) => {
+    const size = item.value / all * Math.PI * 2;
+    a += size;
+    return { item, from: a - size, to: a, mid: a - size / 2, share: item.value / all, color: item === etc ? '#adb5bd' : COLORS[i % COLORS.length] };
+  });
+}
+const radius = () => Math.max(20, Math.min(width * 0.25, height * 0.38));
+const center = () => ({ x: width / 2, y: height / 2 });
+// 이름을 왼쪽 · 오른쪽으로 나누고, 겹치면 아래로 밀었다가 넘치면 위로 당긴다
+function labels() {
+  const c = center();
+  for (const side of [1, -1]) {
+    const list = slices.filter((s) => (Math.cos(s.mid) >= 0 ? 1 : -1) === side).sort((a, b) => Math.sin(a.mid) - Math.sin(b.mid));
+    let low = 14;
+    for (const s of list) {
+      s.ly = Math.max(low, c.y + Math.sin(s.mid) * radius() * 1.18);
+      s.side = side;
+      low = s.ly + 20;
+    }
+    let high = height - 14;
+    for (const s of [...list].reverse()) {
+      s.ly = Math.min(high, s.ly);
+      high = s.ly - 20;
+    }
+  }
+}
+function pick(x, y) {
+  const c = center();
+  const [dx, dy] = [x - c.x, y - c.y];
+  const far = Math.hypot(dx, dy);
+  const a = Math.atan2(dy, dx);
+  const turn = a < -Math.PI / 2 ? a + Math.PI * 2 : a;
+  if (far < radius() * 1.1 && far > radius() * option.hole / 100) {
+    return slices.find((s) => turn >= s.from && turn < s.to);
+  }
+  return slices.find((s) => Math.abs(s.ly - y) < 10 && (s.side > 0 ? x > c.x + radius() * 1.25 : x < c.x - radius() * 1.25));
+}
+onClick(pick, (s, x) => {
+  if (Math.abs(x - center().x) > radius() * 1.25 && s.item !== etc) {
+    s.item.off = slices.length > 1;
+    return;
+  }
+  chosen = s.item;
+  const parts = s.item === etc ? etc.parts.map((p) => [p.name, p.value]) : ['1분기', '2분기', '3분기', '4분기'].map((q, i) => [q, Math.round(s.item.value * [0.22, 0.26, 0.24, 0.28][i])]);
+  modal.open({ title: s.item.name, w: 400, h: 130 + Math.min(7, parts.length) * 25 + 70, draw(mx, my, w, h) {
+    modal.badge(mx, my, [(s.share * 100).toFixed(1) + '%', s.color]);
+    write(s.item.value.toLocaleString() + '만원', mx + w, my + 12, '#26303d', 18, 'right');
+    write(s.item === etc ? '묶인 항목' : '분기별', mx, my + 46, '#7b8794', 12);
+    modal.rows(mx, my + 56, w, parts.slice(0, 7).map(([t, v]) => [t, v.toLocaleString() + '만원']));
+    modal.button('닫기', mx + w - 72, my + h - 30, 72, modal.close);
+  } });
+});
+function draw(dt) {
+  build();
+  labels();
+  clear('#fff');
+  const c = center();
+  const r = radius();
+  const hot = pointed(pick);
+  for (const s of slices) {
+    const on = s === hot || s.item === hot?.item || modal.now && s.item === chosen;
+    s.item.pop += ((on ? 1 : 0) - s.item.pop) * Math.min(1, dt * 14);
+    const [x, y] = [c.x + Math.cos(s.mid) * s.item.pop * 10, c.y + Math.sin(s.mid) * s.item.pop * 10];
+    ctx.fillStyle = s.color;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r, s.from, s.to);
+    ctx.arc(x, y, r * option.hole / 100, s.to, s.from, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (s.share > 0.05) {
+      const k = r * (1 + option.hole / 100) / 2;
+      write(Math.round(s.share * 100) + '%', x + Math.cos(s.mid) * k, y + Math.sin(s.mid) * k, '#fff', 14, 'center');
+    }
+    const edge = c.x + s.side * r * 1.28;                              // 이름까지 꺾은 선
+    ctx.strokeStyle = on ? s.color : '#ced4da';
+    ctx.lineWidth = on ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(c.x + Math.cos(s.mid) * r * 1.04, c.y + Math.sin(s.mid) * r * 1.04);
+    ctx.lineTo(c.x + s.side * r * 1.16, s.ly);
+    ctx.lineTo(edge, s.ly);
+    ctx.stroke();
+    write(s.item.name + ' ' + (s.share * 100).toFixed(1) + '%', edge + s.side * 6, s.ly, on ? s.color : '#26303d', 13, s.side > 0 ? 'left' : 'right');
+  }
+  const all = slices.reduce((s, v) => s + v.item.value, 0);
+  if (option.hole > 35) {
+    write('모두', c.x, c.y - 14, '#868e96', 13, 'center');
+    write(all.toLocaleString(), c.x, c.y + 8, '#26303d', Math.min(24, r * 0.2), 'center');
+  }
+  const off = items.filter((i) => i.off).length;
+  write(off ? '뺀 항목 ' + off + '개' : '이름을 누르면 그 항목을 뺍니다', 12, height - 14, '#98a2ad', 12);
+  if (hot) {
+    balloon([hot.item.name, hot.item.value.toLocaleString() + '만원', (hot.share * 100).toFixed(1) + '%']);
+  }
+  modal.draw();
+}
+
+### 비용 · 용량을 넓이로 (눌러서 안으로 들어가기)
+큰 항목일수록 넓게 그려 어디에 많이 쓰는지 봅니다. 네모를 누르면 그 안의 항목으로 들어가고, 맨 안쪽은 상세 창이 뜹니다. 지난달보다 늘었으면 빨갛고 줄었으면 파랗습니다. 디스크 · 메뉴별 매출 · 부서 예산에 씁니다.
+---
+const option = {};
+
+const DATA = {
+  제조: { 재료비: { 강판: 820, 알루미늄: 540, 플라스틱: 330, 고무: 120 }, 전기료: { '1공장': 410, '2공장': 260 }, 수선비: { 설비: 190, 건물: 90, 금형: 240 } },
+  영업: { 광고: { 온라인: 380, 전시회: 210, 인쇄물: 70 }, 출장: { 국내: 130, 해외: 290 }, 수수료: { 대리점: 450, 카드: 110 } },
+  개발: { 장비: { 시험기: 310, 서버: 260 }, 외주: { 설계: 220, 디자인: 140 }, 교육: { 세미나: 45, 도서: 20 } },
+  관리: { 임대료: { 본사: 480, 창고: 170 }, 보험: { 화재: 60, 배상: 85 }, 통신: { 전화: 30, 회선: 75 } }
+};
+function build(name, v) {
+  const kids = typeof v === 'number' ? [] : Object.entries(v).map(([k, c]) => build(k, c));
+  const value = kids.length ? kids.reduce((s, c) => s + c.value, 0) : v;
+  return { name, kids, value, before: kids.length ? kids.reduce((s, c) => s + c.before, 0) : Math.round(v * random(0.78, 1.25)) };
+}
+let root = build('전체 비용', DATA);
+let path = [root];
+let rects = [];
+tableButtons(['부서', '계정', '항목', '이번 달', '지난달'], () => root.kids.flatMap((a) => a.kids.flatMap((b) => b.kids.map((c) => [a.name, b.name, c.name, c.value, c.before]))), (rows) => {
+  root = { name: '전체 비용', kids: [], value: 0, before: 0 };
+  for (const [a, b, c, value, before] of rows.filter((r) => r[3] > 0)) {
+    let at = root;
+    at.value += value;
+    at.before += before;
+    for (const name of [a, b, c]) {
+      let kid = at.kids.find((k) => k.name === name);
+      if (!kid) {
+        kid = { name, kids: [], value: 0, before: 0 };
+        at.kids.push(kid);
+      }
+      kid.value += value;
+      kid.before += before;
+      at = kid;
+    }
+  }
+  path = [root];
+});
+addButton('한 칸 위로', () => path.length > 1 && path.pop());
+addButton('맨 위로', () => { path = [root]; });
+
+// 네모를 되도록 정사각형에 가깝게 나눈다
+function split(list, x, y, w, h, out) {
+  const all = list.reduce((s, v) => s + v.value, 0);
+  let rest = [...list].sort((a, b) => b.value - a.value);
+  const unit = w * h / all;
+  while (rest.length) {
+    const side = Math.min(w, h);
+    const worst = (row) => { const s = row.reduce((a, v) => a + v.value * unit, 0); const t = s / side; return Math.max(...row.map((v) => Math.max(v.value * unit / t / t, t * t / (v.value * unit)))); };
+    let n = 1;
+    while (n < rest.length && worst(rest.slice(0, n + 1)) <= worst(rest.slice(0, n))) {
+      n++;
+    }
+    const row = rest.slice(0, n);
+    const thick = row.reduce((a, v) => a + v.value * unit, 0) / side;
+    let at = 0;
+    for (const v of row) {
+      const long = v.value * unit / thick;
+      out.push(w >= h ? { item: v, x, y: y + at, w: thick, h: long } : { item: v, x: x + at, y, w: long, h: thick });
+      at += long;
+    }
+    if (w >= h) {
+      x += thick;
+      w -= thick;
+    } else {
+      y += thick;
+      h -= thick;
+    }
+    rest = rest.slice(n);
+  }
+  return out;
+}
+const pick = (x, y) => (y < 36 ? path.find((p) => x >= p.left && x <= p.right) : rects.find((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h));
+onClick(pick, (r) => {
+  const node = r.item || r;
+  if (path.includes(node)) {
+    path = path.slice(0, path.indexOf(node) + 1);
+  } else if (node.kids.length) {
+    path.push(node);
+  } else {
+    const where = path[path.length - 1];
+    modal.open({ title: [...path.slice(1), node].map((p) => p.name).join(' › '), w: 400, h: 260, draw(x, y, w, h) {
+      modal.rows(x, y, w, [['이번 달', node.value.toLocaleString() + '만원'], ['지난달', node.before.toLocaleString() + '만원'], ['늘고 줆', change(node), node.value > node.before ? '#e03131' : '#1971c2'],
+        [where.name + ' 안에서', (node.value / where.value * 100).toFixed(1) + '%'], ['전체에서', (node.value / root.value * 100).toFixed(1) + '%']]);
+      modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+    } });
+  }
+});
+const change = (n) => (n.value >= n.before ? '+' : '') + ((n.value / n.before - 1) * 100).toFixed(1) + '%';
+function color(n) {
+  const k = Math.max(-1, Math.min(1, (n.value / n.before - 1) * 4));
+  return k > 0 ? 'hsl(4 ' + (20 + k * 55) + '% ' + (72 - k * 14) + '%)' : 'hsl(210 ' + (20 - k * 50) + '% ' + (72 + k * 14) + '%)';
+}
+function draw() {
+  clear('#fff');
+  const now = path[path.length - 1];
+  rects = split(now.kids, 8, 38, width - 16, height - 46, []);
+  const hot = pointed(pick);
+  let x = 12;
+  path.forEach((p, i) => {
+    const text = (i ? '› ' : '') + p.name;
+    write(text, x, 20, hot === p ? '#1971c2' : i === path.length - 1 ? '#26303d' : '#7b8794', 15);
+    p.left = x;
+    p.right = x + ctx.measureText(text).width;
+    x = p.right + 8;
+  });
+  write(now.value.toLocaleString() + '만원 (' + change(now) + ')', width - 12, 20, now.value > now.before ? '#e03131' : '#1971c2', 14, 'right');
+  for (const r of rects) {
+    box(r.x + 1, r.y + 1, Math.max(0, r.w - 2), Math.max(0, r.h - 2), color(r.item), 4);
+    if (r === hot) {
+      ctx.strokeStyle = '#212529';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+    if (r.item.kids.length && r.w > 90 && r.h > 84) {                  // 안에 든 것을 옅게 비쳐 보인다
+      for (const k of split(r.item.kids, r.x + 6, r.y + 46, r.w - 12, r.h - 52, [])) {
+        box(k.x + 1, k.y + 1, Math.max(0, k.w - 2), Math.max(0, k.h - 2), 'rgba(255,255,255,.28)', 3);
+        if (k.w > 50 && k.h > 18) {
+          write(k.item.name, k.x + k.w / 2, k.y + k.h / 2, '#26303d', 12, 'center');
+        }
+      }
+    }
+    if (r.w > 46 && r.h > 20) {
+      const size = Math.min(16, r.w / Math.max(4, r.item.name.length) * 1.1);
+      write(r.item.name, r.x + 9, r.y + 15, '#212529', size);
+      if (r.h > 38) {
+        write(r.item.value.toLocaleString() + ' (' + change(r.item) + ')', r.x + 9, r.y + 33, '#343a40', Math.min(12, r.w / 9));
+      }
+    }
+  }
+  if (hot && hot.item) {
+    balloon([hot.item.name, hot.item.value.toLocaleString() + '만원 ' + change(hot.item), [hot.item.kids.length ? '누르면 안으로' : '누르면 자세히', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 어디서 어디로 얼마나 (흐름의 굵기)
+들어온 것이 단계를 거쳐 어디로 얼마나 갔는지를 띠의 굵기로 보입니다. 띠나 상자에 마우스를 올리면 이어진 흐름만 진하게 남고, 누르면 들어온 것과 나간 것의 내역이 뜹니다. 예산 · 방문 경로 · 에너지 · 물류에 씁니다.
+---
+const option = {};
+
+let links = [['검색', '상품 목록', 420], ['광고', '상품 목록', 260], ['메일', '상품 상세', 90], ['바로 방문', '첫 화면', 310], ['첫 화면', '상품 목록', 170], ['첫 화면', '나감', 140],
+  ['상품 목록', '상품 상세', 540], ['상품 목록', '나감', 310], ['상품 상세', '장바구니', 230], ['상품 상세', '나감', 400], ['장바구니', '주문', 130], ['장바구니', '나감', 100], ['주문', '결제 완료', 112], ['주문', '나감', 18]].map(([a, b, value]) => ({ a, b, value }));
+let nodes = new Map();
+tableButtons(['어디서', '어디로', '양'], () => links.map((l) => [l.a, l.b, l.value]), (rows) => {
+  const list = rows.filter((r) => r[2] > 0 && r[0] !== r[1]).map(([a, b, value]) => ({ a, b, value }));
+  if (list.length && !loops(list)) {
+    links = list;
+    build();
+  }
+});
+addButton('띠 하나 늘리기', () => { links[Math.floor(random(0, links.length))].value += 60; });
+const loops = (list) => { const seen = (n, used) => list.some((l) => l.a === n && (used.includes(l.b) || seen(l.b, [...used, l.b]))); return list.some((l) => seen(l.a, [l.a])); };
+function build() {
+  nodes = new Map();
+  for (const l of links) {
+    for (const name of [l.a, l.b]) {
+      nodes.set(name, nodes.get(name) || { name, into: [], out: [], col: 0 });
+    }
+    nodes.get(l.a).out.push(l);
+    nodes.get(l.b).into.push(l);
+  }
+  for (let i = 0; i < nodes.size; i++) {                              // 앞 단계보다 한 칸 뒤로
+    links.forEach((l) => { nodes.get(l.b).col = Math.max(nodes.get(l.b).col, nodes.get(l.a).col + 1); });
+  }
+  const last = Math.max(...[...nodes.values()].map((n) => n.col));
+  nodes.forEach((n) => {
+    n.value = Math.max(n.into.reduce((s, l) => s + l.value, 0), n.out.reduce((s, l) => s + l.value, 0));
+    if (!n.out.length) {
+      n.col = last;
+    }
+  });
+  const cols = Array.from({ length: last + 1 }, (_, c) => [...nodes.values()].filter((n) => n.col === c));
+  const unit = Math.min(...cols.filter((c) => c.length).map((c) => (height - 50 - (c.length - 1) * 18) / c.reduce((s, n) => s + n.value, 0)));
+  cols.forEach((list, c) => {
+    // 앞 상자의 높이를 따라 줄 세워 띠가 덜 엇갈리게
+    list.forEach((n) => { n.want = n.into.length ? n.into.reduce((s, l) => s + nodes.get(l.a).y * l.value, 0) / n.into.reduce((s, l) => s + l.value, 0) : 0; });
+    list.sort((a, b) => a.want - b.want);
+    let y = (height - list.reduce((s, n) => s + n.value * unit, 0) - (list.length - 1) * 18) / 2;
+    for (const n of list) {
+      Object.assign(n, { x: 16 + c * (width - 32 - 16) / Math.max(1, last), y, h: n.value * unit });
+      y += n.h + 18;
+    }
+  });
+  nodes.forEach((n) => {
+    let y = n.y;
+    for (const l of [...n.out].sort((p, q) => nodes.get(p.b).y - nodes.get(q.b).y)) {
+      l.y1 = y;
+      l.h = l.value * unit;
+      y += l.h;
+    }
+    y = n.y;
+    for (const l of [...n.into].sort((p, q) => nodes.get(p.a).y - nodes.get(q.a).y)) {
+      l.y2 = y;
+      y += l.value * unit;
+    }
+  });
+}
+function layout() {
+  build();
+}
+// 띠의 가운데 선. t 는 0 ~ 1
+const mid = (l, t) => { const k = t * t * (3 - 2 * t); return l.y1 + (l.y2 - l.y1) * k + l.h / 2; };
+function pick(x, y) {
+  const n = [...nodes.values()].find((v) => x >= v.x - 2 && x <= v.x + 18 && y >= v.y && y <= v.y + v.h);
+  return n || links.findLast((l) => { const [a, b] = [nodes.get(l.a).x + 16, nodes.get(l.b).x]; return x > a && x < b && Math.abs(mid(l, (x - a) / (b - a)) - y) < l.h / 2; });
+}
+onClick(pick, (v) => {
+  const list = v.name ? [...v.into.map((l) => ['← ' + l.a, l.value]), ...v.out.map((l) => ['→ ' + l.b, l.value])] : [];
+  modal.open({ title: v.name || v.a + ' → ' + v.b, w: 380, h: v.name ? 130 + Math.min(9, list.length) * 25 : 200, draw(x, y, w, h) {
+    if (v.name) {
+      write('지나간 양 ' + v.value.toLocaleString(), x, y + 12, '#26303d', 15);
+      modal.rows(x, y + 30, w, list.slice(0, 9).map(([t, n]) => [t, n.toLocaleString() + ' (' + Math.round(n / v.value * 100) + '%)']));
+    } else {
+      modal.rows(x, y, w, [['양', v.value.toLocaleString()], [v.a + '에서', Math.round(v.value / nodes.get(v.a).value * 100) + '%'], [v.b + '에서', Math.round(v.value / nodes.get(v.b).value * 100) + '%']]);
+    }
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  build();
+  clear('#fff');
+  const hot = pointed(pick);
+  const names = [...nodes.keys()];
+  const color = (name, alpha) => 'hsl(' + names.indexOf(name) * 360 / names.length + ' 60% 55% / ' + alpha + ')';
+  for (const l of links) {
+    const on = !hot || hot === l || hot.name === l.a || hot.name === l.b;
+    const [a, b] = [nodes.get(l.a).x + 16, nodes.get(l.b).x];
+    const pts = Array.from({ length: 25 }, (_, i) => ({ x: a + (b - a) * i / 24, y: mid(l, i / 24) }));
+    poly([...pts.map((p) => ({ x: p.x, y: p.y - l.h / 2 })), ...[...pts].reverse().map((p) => ({ x: p.x, y: p.y + l.h / 2 }))], color(l.a, on ? 0.45 : 0.08));
+  }
+  for (const n of nodes.values()) {
+    box(n.x, n.y, 16, Math.max(2, n.h), color(n.name, 1), 3);
+    const text = n.name + ' ' + n.value.toLocaleString();
+    if (n.x < 20) {
+      write(text, n.x + 24, n.y + n.h / 2, '#212529', 13);
+    } else if (n.x > width - 40) {
+      write(text, n.x - 8, n.y + n.h / 2, '#212529', 13, 'right');
+    } else {
+      write(text, n.x + 8, n.y - 10, '#212529', 13, 'center');
+    }
+  }
+  if (hot) {
+    balloon(hot.name ? [hot.name, hot.value.toLocaleString()] : [hot.a + ' → ' + hot.b, hot.value.toLocaleString()]);
+  }
+  modal.draw();
+}
+
+### 한 해를 달력 색으로 (날짜를 누르면 그날 내역)
+하루하루의 건수를 한 해 달력에 색으로 칠해 바쁜 때와 빈 날을 한눈에 봅니다. 날짜를 누르면 그날 시간대별 건수가 뜨고, 끌면 고른 기간의 합계가 나옵니다. 접수 · 방문 · 배포 · 근태에 씁니다.
+@range year 2020 2030 1 연도
+---
+const option = { year: 2026 };
+
+const MONTH_GAP = 6;
+let days = [];
+let made = 0;
+let from = null;
+let to = null;
+let dragging = false;
+function make() {
+  made = option.year;
+  days = [];
+  [from, to] = [null, null];
+  for (let d = new Date(option.year, 0, 1); d.getFullYear() === option.year; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const week = d.getDay();
+    const count = Math.round((week % 6 ? 24 : 4) * random(0.3, 1.5) * (d.getDate() > 25 ? 1.6 : 1));
+    const first = new Date(option.year, 0, 1).getDay();
+    days.push({ date: d, count, col: Math.floor((days.length + first) / 7), row: week });
+  }
+}
+make();
+addButton('고르기 지우기', () => { [from, to] = [null, null]; });
+addButton('가장 바쁜 날', () => show(days.reduce((a, b) => (b.count > a.count ? b : a))));
+tableButtons(['날짜', '건수'], () => days.map((d) => [text(d.date), d.count]), (rows) => {
+  for (const [date, count] of rows) {
+    const day = days.find((d) => text(d.date) === date);
+    if (day && count >= 0) {
+      day.count = count;
+    }
+  }
+});
+const text = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const WEEK = [...'일월화수목금토'];
+// 넓으면 한 줄, 좁으면 석 달씩 네 줄
+const lines = () => (width > 760 ? 1 : 2);
+const size = () => Math.min((width - 50 - 12 * MONTH_GAP / lines()) / (54 / lines()), (height - 110 - lines() * 24) / lines() / 7);
+function place(d) {
+  const half = lines() === 2 && d.date.getMonth() > 5;
+  const col = d.col - (half ? days.find((v) => v.date.getMonth() === 6).col : 0);
+  return { x: 38 + col * size() + (d.date.getMonth() % (lines() === 2 ? 6 : 12)) * MONTH_GAP, y: 50 + d.row * size() + (half ? 7 * size() + 34 : 0) };
+}
+const pick = (x, y) => days.find((d) => { const p = place(d); return x >= p.x && x < p.x + size() && y >= p.y && y < p.y + size(); });
+canvas.addEventListener('pointerdown', (e) => {
+  const d = pick(e.offsetX, e.offsetY);
+  dragging = Boolean(d);
+  [from, to] = d ? [d, d] : [null, null];
+});
+canvas.addEventListener('pointermove', (e) => { to = dragging && pick(e.offsetX, e.offsetY) || to; });
+canvas.addEventListener('pointerup', () => { dragging = false; });
+onClick(pick, show);
+function show(d) {
+  const hours = Array.from({ length: 24 }, (_, h) => Math.max(0, Math.round(d.count / 10 * Math.exp(-(((h - 14) / 4.5) ** 2)) * 1.3)));
+  modal.open({ title: text(d.date) + ' (' + WEEK[d.date.getDay()] + ')', w: 420, h: 300, draw(x, y, w, h) {
+    const week = days.filter((v) => v.row === d.row);
+    const mean = week.reduce((s, v) => s + v.count, 0) / week.length;
+    modal.rows(x, y, w, [['건수', d.count + '건'], [WEEK[d.row] + '요일 평균', mean.toFixed(1) + '건'], ['많은 순서', [...days].sort((a, b) => b.count - a.count).indexOf(d) + 1 + ' / ' + days.length]]);
+    graph(x, y + 86, w, 100, '시간대별 건수', [{ color: '#2f9e44', values: hours }]);
+    modal.button('앞날', x, y + h - 30, 60, () => show(days[Math.max(0, days.indexOf(d) - 1)]));
+    modal.button('다음 날', x + 68, y + h - 30, 70, () => show(days[Math.min(days.length - 1, days.indexOf(d) + 1)]));
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+}
+function draw() {
+  if (made !== option.year) {
+    modal.close();
+    make();
+  }
+  clear('#fff');
+  const s = size();
+  const high = [...days].map((d) => d.count).sort((a, b) => a - b)[Math.floor(days.length * 0.97)] || 1;
+  const hot = pointed(pick);
+  const [a, b] = from && to ? [Math.min(days.indexOf(from), days.indexOf(to)), Math.max(days.indexOf(from), days.indexOf(to))] : [-1, -1];
+  days.forEach((d, i) => {
+    const p = place(d);
+    const k = Math.min(1, d.count / high);
+    box(p.x, p.y, s - 2, s - 2, d.count ? 'hsl(140 ' + (35 + k * 25) + '% ' + (90 - k * 55) + '%)' : '#f1f3f5', 2);
+    if (d === hot || b > a && i >= a && i <= b) {
+      ctx.strokeStyle = d === hot ? '#212529' : '#1971c2';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    if (d.date.getDate() === 1) {
+      write(d.date.getMonth() + 1 + '월', p.x, 36 + (p.y > 50 + 7 * s ? 7 * s + 34 : 0), '#5b6776', 12);
+    }
+  });
+  for (let l = 0; l < lines(); l++) {
+    [1, 3, 5].forEach((r) => write(WEEK[r], 28, 50 + (r + 0.5) * s + l * (7 * s + 34), '#868e96', 11, 'right'));
+  }
+  const all = days.reduce((t, d) => t + d.count, 0);
+  write(option.year + '년 모두 ' + all.toLocaleString() + '건', 12, 14, '#26303d', 14);
+  const y = 50 + lines() * (7 * s + 34);
+  if (b > a) {
+    const list = days.slice(a, b + 1);
+    write(text(list[0].date) + ' ~ ' + text(list[list.length - 1].date) + ', ' + list.length + '일 동안 ' + list.reduce((t, d) => t + d.count, 0).toLocaleString() + '건', 38, y, '#1971c2', 14);
+  } else {
+    write('날짜를 끌면 그 기간의 합계가 나옵니다', 38, y, '#98a2ad', 12);
+  }
+  // 아래 남는 자리에 달마다의 합
+  const months = Array.from({ length: 12 }, (_, m) => days.filter((d) => d.date.getMonth() === m).reduce((t, d) => t + d.count, 0));
+  if (height - y > 110) {
+    const [mw, mh] = [(width - 60) / 12, height - y - 70];
+    months.forEach((v, m) => {
+      const bh = mh * v / Math.max(...months);
+      box(38 + m * mw + 4, y + 40 + mh - bh, mw - 8, bh, '#8ce99a', 3);
+      write(v.toLocaleString(), 38 + (m + 0.5) * mw, y + 32 + mh - bh, '#495057', 11, 'center');
+      write(m + 1 + '월', 38 + (m + 0.5) * mw, height - 14, '#5b6776', 11, 'center');
+    });
+  }
+  if (hot) {
+    balloon([text(hot.date) + ' (' + WEEK[hot.row] + ')', hot.count + '건']);
+  }
+  modal.draw();
+}
+
+### 두 값의 관계 보기 (묶어 고르기 · 추세선 · 튀는 점)
+점마다 두 값을 찍어 관계가 있는지 봅니다. 추세선에서 많이 벗어난 점은 빨갛게 표시됩니다. 점을 누르면 상세 창이, 네모로 끌면 고른 점들의 평균이 나옵니다.
+@range limit 1 4 0.1 튀는 점으로 볼 거리 (흔들림의 배수)
+---
+const option = { limit: 2.5 };
+
+const AXES = ['광고비(만원)', '매출(만원)'];
+let points = [];
+let chosen = [];
+let area = null;
+for (let i = 0; i < 140; i++) {
+  const x = Math.round(random(50, 900));
+  const odd = Math.random() < 0.04;
+  points.push({ name: '매장 ' + (i + 1), x, y: Math.max(0, Math.round(420 + x * 2.4 + (random(-1, 1) + random(-1, 1)) * 260 + (odd ? (Math.random() < 0.5 ? 1100 : -900) : 0))) });
+}
+addButton('고르기 지우기', () => { chosen = []; });
+addButton('고른 점 복사', () => copyText(['이름\t' + AXES.join('\t'), ...(chosen.length ? chosen : points).map((p) => [p.name, p.x, p.y].join('\t'))].join('\n')));
+addButton('고른 점 빼기', () => {
+  if (points.length - chosen.length > 2) {
+    points = points.filter((p) => !chosen.includes(p));
+    chosen = [];
+  }
+});
+tableButtons(['이름', ...AXES], () => points.map((p) => [p.name, p.x, p.y]), (rows) => {
+  if (rows.length > 2) {
+    points = rows.map(([name, x, y]) => ({ name, x, y }));
+    chosen = [];
+  }
+});
+function fit() {                           // 가장 가까이 지나는 직선과 흔들림, 상관 정도
+  const n = points.length;
+  const [mx, my] = ['x', 'y'].map((k) => points.reduce((s, p) => s + p[k], 0) / n);
+  const [xx, yy, xy] = [['x', 'x', mx, mx], ['y', 'y', my, my], ['x', 'y', mx, my]].map(([a, b, ma, mb]) => points.reduce((s, p) => s + (p[a] - ma) * (p[b] - mb), 0));
+  const slope = xy / (xx || 1);
+  const at = (x) => my + slope * (x - mx);
+  return { slope, at, sigma: Math.sqrt(points.reduce((s, p) => s + (p.y - at(p.x)) ** 2, 0) / n) || 1, r: xy / Math.sqrt(xx * yy || 1) };
+}
+const top2 = (v) => { const unit = 10 ** Math.floor(Math.log10(v)); return Math.ceil(v / unit * 2) / 2 * unit; };
+const range = () => [top2(Math.max(1, ...points.map((p) => p.x))), top2(Math.max(1, ...points.map((p) => p.y)))];
+const X = (v) => 64 + v / range()[0] * (width - 84);
+const Y = (v) => height - 44 - v / range()[1] * (height - 84);
+const pick = (x, y) => points.findLast((p) => Math.hypot(X(p.x) - x, Y(p.y) - y) < 8);
+canvas.addEventListener('pointerdown', (e) => { area = { x: e.offsetX, y: e.offsetY, x2: e.offsetX, y2: e.offsetY }; });
+canvas.addEventListener('pointermove', (e) => {
+  if (area) {
+    Object.assign(area, { x2: e.offsetX, y2: e.offsetY });
+    const inside = (v, a, b) => v >= Math.min(a, b) && v <= Math.max(a, b);
+    chosen = points.filter((p) => inside(X(p.x), area.x, area.x2) && inside(Y(p.y), area.y, area.y2));
+  }
+});
+canvas.addEventListener('pointerup', () => { area = null; });
+onClick(pick, (p) => {
+  const f = fit();
+  modal.open({ title: p.name, w: 380, h: 250, draw(x, y, w, h) {
+    const gap = p.y - f.at(p.x);
+    modal.rows(x, y, w, [[AXES[0], p.x.toLocaleString()], [AXES[1], p.y.toLocaleString()], ['추세로 본 예상', Math.round(f.at(p.x)).toLocaleString()], ['예상과 차이', (gap > 0 ? '+' : '') + Math.round(gap).toLocaleString(), Math.abs(gap) > f.sigma * option.limit ? '#e03131' : null]]);
+    write(Math.abs(gap) > f.sigma * option.limit ? '다른 점들과 많이 다릅니다. 값을 확인해 보세요' : '', x, y + 122, '#e03131', 12);
+    modal.button('빼기', x, y + h - 30, 64, () => { points = points.filter((v) => v !== p); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const f = fit();
+  const [mx, my] = range();
+  for (let i = 0; i <= 5; i++) {
+    line(64, Y(my * i / 5), width - 20, Y(my * i / 5), '#eceff2');
+    line(X(mx * i / 5), 40, X(mx * i / 5), height - 44, '#f5f7f9');
+    write((my * i / 5).toLocaleString(), 58, Y(my * i / 5), '#868e96', 11, 'right');
+    write((mx * i / 5).toLocaleString(), X(mx * i / 5), height - 30, '#868e96', 11, 'center');
+  }
+  write(AXES[0], width - 20, height - 12, '#5b6776', 12, 'right');
+  write(AXES[1], 12, 24, '#5b6776', 12);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(64, 40, width - 84, height - 84);
+  ctx.clip();
+  const edge = f.sigma * option.limit;
+  poly([{ x: X(0), y: Y(f.at(0) + edge) }, { x: X(mx), y: Y(f.at(mx) + edge) }, { x: X(mx), y: Y(f.at(mx) - edge) }, { x: X(0), y: Y(f.at(0) - edge) }], '#f1f8ff');
+  line(X(0), Y(f.at(0)), X(mx), Y(f.at(mx)), '#1971c2', 2);
+  ctx.restore();
+  const hot = pointed(pick);
+  let odd = 0;
+  for (const p of points) {
+    const bad = Math.abs(p.y - f.at(p.x)) > edge;
+    odd += bad;
+    ctx.globalAlpha = chosen.length && !chosen.includes(p) ? 0.25 : 0.85;
+    dot(X(p.x), Y(p.y), p === hot ? 8 : 5, bad ? '#e03131' : chosen.includes(p) ? '#e8590c' : '#4dabf7');
+  }
+  ctx.globalAlpha = 1;
+  if (area && area.x2 !== area.x) {
+    ctx.fillStyle = 'rgba(25,113,194,.1)';
+    ctx.strokeStyle = '#1971c2';
+    ctx.lineWidth = 1;
+    ctx.fillRect(area.x, area.y, area.x2 - area.x, area.y2 - area.y);
+    ctx.strokeRect(area.x, area.y, area.x2 - area.x, area.y2 - area.y);
+  }
+  const mean = (k) => Math.round(chosen.reduce((s, p) => s + p[k], 0) / chosen.length).toLocaleString();
+  const strong = Math.abs(f.r) > 0.7 ? '관계가 뚜렷함' : Math.abs(f.r) > 0.4 ? '관계가 조금 있음' : '관계가 거의 없음';
+  write(chosen.length ? '고른 ' + chosen.length + '개 평균 ' + mean('x') + ' / ' + mean('y') : strong + ' (상관 ' + f.r.toFixed(2) + ') · 튀는 점 ' + odd + '개', width - 20, 24, chosen.length ? '#e8590c' : '#26303d', 13, 'right');
+  if (hot) {
+    balloon([hot.name, AXES[0] + ' ' + hot.x.toLocaleString(), AXES[1] + ' ' + hot.y.toLocaleString()]);
+  }
+  modal.draw();
+}
+
+### 손익이 어떻게 달라졌나 (폭포 차트)
+작년 이익에서 올해 이익까지 무엇이 얼마나 올리고 내렸는지를 이어서 보입니다. 막대를 끌면 값을 바꿔 결과를 바로 보고, 누르면 세부 항목과 메모가 뜹니다.
+---
+const option = {};
+
+let start = { name: '작년 이익', value: 820 };
+let steps = [['판매 늘어남', 340, '신규 거래처 3곳'], ['단가 올림', 120, '4월부터 적용'], ['재료비 오름', -210, '강판 가격'], ['인건비', -130, '신규 채용'], ['전기료', -60, ''], ['불량 줄임', 75, '검사 자동화'], ['환율', -45, '']].map(([name, value, memo]) => ({ name, value, memo }));
+let drag = null;
+addButton('+ 항목', () => steps.push({ name: '새 항목', value: 50, memo: '' }));
+addButton('큰 순서로', () => steps.sort((a, b) => b.value - a.value));
+tableButtons(['항목', '늘고 줆', '메모'], () => [[start.name, start.value, ''], ...steps.map((s) => [s.name, s.value, s.memo])], (rows) => {
+  const [[name, value], ...rest] = rows;
+  start = { name, value };
+  steps = rest.map((r) => ({ name: r[0], value: r[1], memo: r[2] }));
+});
+function blocks() {
+  let sum = start.value;
+  return [{ item: start, name: start.name, from: 0, to: sum, total: true },
+    ...steps.map((s) => { const from = sum; sum += s.value; return { item: s, name: s.name, from, to: sum }; }),
+    { name: '올해 이익', from: 0, to: sum, total: true }];
+}
+let scale = null;                          // 끄는 동안에는 눈금을 그대로 둔다
+const bw = () => (width - 70) / (steps.length + 2);
+function fitScale() {
+  const all = blocks().flatMap((b) => [b.from, b.to]);
+  return { low: Math.min(0, ...all) * 1.1, high: Math.max(1, ...all) * 1.12 };
+}
+function layout() {
+  scale = fitScale();
+}
+const Y = (v) => height - 56 - (v - scale.low) / (scale.high - scale.low) * (height - 110);
+const pick = (x, y) => (y > 40 && x > 56 ? blocks()[Math.floor((x - 56) / bw())] : null);
+canvas.addEventListener('pointerdown', (e) => {
+  const b = pick(e.offsetX, e.offsetY);
+  drag = b && b.item ? { item: b.item, y: e.offsetY, value: b.item.value, moved: false } : null;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (drag && e.buttons && (drag.moved || Math.abs(e.offsetY - drag.y) > 4)) {
+    drag.moved = true;
+    drag.item.value = Math.round((drag.value - (e.offsetY - drag.y) / (height - 110) * (scale.high - scale.low)) / 5) * 5;
+  }
+});
+canvas.addEventListener('pointerup', () => { drag = null; });
+onClick(pick, (b) => {
+  modal.open({ title: b.name, w: 400, h: b.total ? 190 : 290, draw(x, y, w, h) {
+    const end = blocks()[steps.length + 1].to;
+    if (b.total) {
+      modal.rows(x, y, w, [['금액', (b.item ? b.item.value : end).toLocaleString() + '억'], ['작년과 차이', (end - start.value > 0 ? '+' : '') + (end - start.value) + '억 (' + ((end / start.value - 1) * 100).toFixed(1) + '%)']]);
+    } else {
+      field('이름', x, y, w, b.item.name, (v) => { b.item.name = v; });
+      field('금액(억)', x, y + 36, w, b.item.value, (v) => { b.item.value = v; });
+      field('메모', x, y + 72, w, b.item.memo, (v) => { b.item.memo = v; });
+      modal.rows(x, y + 112, w, [['이 항목이 없으면', (end - b.item.value).toLocaleString() + '억'], ['작년 이익의', (b.item.value / start.value * 100).toFixed(1) + '%']]);
+      modal.button('지우기', x, y + h - 30, 68, () => { steps = steps.filter((s) => s !== b.item); modal.close(); });
+    }
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  scale = drag && drag.moved ? scale : fitScale();
+  clear('#fff');
+  const hot = pointed(pick);
+  const list = blocks();
+  line(56, Y(0), width - 14, Y(0), '#adb5bd');
+  list.forEach((b, i) => {
+    const x = 56 + i * bw();
+    if (hot && hot.name === b.name) {
+      box(x, 40, bw(), height - 76, '#f1f5f9');
+    }
+    const color = b.total ? '#495057' : b.to >= b.from ? '#2f9e44' : '#e03131';
+    const y = Math.min(Y(b.from), Y(b.to));
+    box(x + bw() * 0.14, y, bw() * 0.72, Math.max(2, Math.abs(Y(b.from) - Y(b.to))), color, 3);
+    if (i < list.length - 1) {
+      line(x + bw() * 0.86, Y(b.to), x + bw() * 1.14, Y(b.to), '#868e96');
+    }
+    const text = b.total ? b.to.toLocaleString() : (b.to >= b.from ? '+' : '') + (b.to - b.from).toLocaleString();
+    write(text, x + bw() / 2, y - 11, color, 13, 'center');
+    const size = Math.min(13, bw() / Math.max(4, b.name.length) * 1.15);
+    write(b.name, x + bw() / 2, height - 28, '#26303d', size, 'center');
+  });
+  const end = list[list.length - 1].to;
+  write('작년 ' + start.value.toLocaleString() + '억 → 올해 ' + end.toLocaleString() + '억', 14, 20, '#26303d', 15);
+  write((end >= start.value ? '+' : '') + ((end / start.value - 1) * 100).toFixed(1) + '%', width - 14, 20, end >= start.value ? '#2f9e44' : '#e03131', 15, 'right');
+  if (hot) {
+    balloon([hot.name, (hot.to - hot.from).toLocaleString() + '억', ...(hot.item && hot.item.memo ? [hot.item.memo] : []), ...(hot.item ? [['위아래로 끌면 값 바꾸기', '#7b8794']] : [])]);
+  }
+  modal.draw();
+}
+
+### 단계마다 얼마나 빠져나가나 (깔때기)
+접수에서 완료까지 단계마다 몇 건이 남았는지 깔때기로 보입니다. 가장 많이 빠진 단계를 빨갛게 표시하고, 누르면 빠진 사유와 지난달 비교가 뜹니다. 채용 · 견적 · 가입 · 주문 단계에 씁니다.
+---
+const option = {};
+
+const SETS = {
+  견적: [['문의', 1240, 1180], ['현장 방문', 760, 770], ['견적서 보냄', 610, 560], ['협의', 330, 350], ['계약', 185, 160]],
+  채용: [['지원', 920, 840], ['서류 통과', 260, 250], ['1차 면접', 180, 176], ['2차 면접', 74, 80], ['입사', 31, 29]],
+  가입: [['첫 화면', 8200, 7900], ['가입 누름', 3100, 3300], ['본인 확인', 1900, 2400], ['정보 입력', 1500, 1750], ['가입 완료', 1320, 1610]]
+};
+const WHY = ['연락이 안 됨', '가격이 맞지 않음', '다른 곳으로 결정', '조건이 맞지 않음', '그 밖'];
+let steps = [];
+let ease = 0;
+const load = (name) => {
+  steps = SETS[name].map(([text, now, before]) => ({ text, now, before, why: WHY.map(() => random(0.3, 1)) }));
+  ease = 0;
+  modal.close();
+};
+load('견적');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+addButton('+ 단계', () => {
+  const last = steps[steps.length - 1];
+  steps.push({ text: '새 단계', now: Math.round(last.now * 0.7), before: Math.round(last.before * 0.7), why: WHY.map(() => random(0.3, 1)) });
+});
+addButton('- 단계', () => {
+  if (steps.length > 2) {
+    steps.pop();
+    modal.close();
+  }
+});
+tableButtons(['단계', '이번 달', '지난달'], () => steps.map((s) => [s.text, s.now, s.before]), (rows) => {
+  steps = rows.filter((r) => r[1] > 0).map(([text, now, before]) => ({ text, now, before, why: WHY.map(() => random(0.3, 1)) }));
+});
+const tall = () => (height - 60) / steps.length;
+const rate = (i, key = 'now') => (i ? steps[i][key] / steps[i - 1][key] : 1);
+const pick = (x, y) => (y > 46 ? steps[Math.floor((y - 46) / tall())] : null);
+onClick(pick, (s) => {
+  const i = steps.indexOf(s);
+  modal.open({ title: s.text, w: 420, h: i ? 350 : 190, draw(x, y, w, h) {
+    modal.rows(x, y, w, [['이번 달', s.now.toLocaleString() + '건'], ['지난달', s.before.toLocaleString() + '건 (' + (s.now >= s.before ? '+' : '') + ((s.now / s.before - 1) * 100).toFixed(1) + '%)'], ...(i ? [['앞 단계에서 넘어온 비율', (rate(i) * 100).toFixed(1) + '% (지난달 ' + (rate(i, 'before') * 100).toFixed(1) + '%)', rate(i) < rate(i, 'before') ? '#e03131' : '#2b8a3e']] : [])]);
+    if (i) {
+      const lost = steps[i - 1].now - s.now;
+      const all = s.why.reduce((a, b) => a + b, 0);
+      write('앞 단계에서 빠진 ' + lost.toLocaleString() + '건의 사유', x, y + 96, '#7b8794', 12);
+      s.why.map((v, k) => [WHY[k], lost * v / all]).sort((a, b) => b[1] - a[1]).forEach(([t, n], k) => {
+        write(t, x, y + 120 + k * 25, '#26303d', 13);
+        box(x + 130, y + 111 + k * 25, (w - 190) * n / lost * 2.2, 18, '#ffa8a8', 3);
+        write(Math.round(n).toLocaleString(), x + w, y + 120 + k * 25, '#26303d', 13, 'right');
+      });
+    }
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw(dt) {
+  ease = Math.min(1, ease + dt * 2);
+  clear('#fff');
+  const c = width * 0.48;
+  const most = steps[0].now;
+  const wide = (v) => Math.max(8, width * 0.56 * v / most) * (1 - (1 - ease) ** 3);
+  const worst = steps.slice(1).reduce((a, _, i) => (rate(i + 1) < rate(a) ? i + 1 : a), 1);
+  const hot = pointed(pick);
+  const h = tall();
+  steps.forEach((s, i) => {
+    const y = 46 + i * h;
+    const next = steps[i + 1] || s;
+    if (s === hot) {
+      box(4, y, width - 8, h, '#f1f5f9', 5);
+    }
+    const [a, b] = [wide(s.now), wide(next.now)];
+    poly([{ x: c - a / 2, y: y + 3 }, { x: c + a / 2, y: y + 3 }, { x: c + b / 2, y: y + h - 1 }, { x: c - b / 2, y: y + h - 1 }], 'hsl(212 70% ' + (42 + i * 30 / steps.length) + '%)');
+    write(s.text, 14, y + h / 2, '#26303d', 14);
+    write(s.now.toLocaleString(), c, y + h / 2, '#fff', 16, 'center');
+    if (i) {
+      write((rate(i) * 100).toFixed(0) + '% 넘어옴', width - 14, y + h / 2, i === worst ? '#e03131' : '#5b6776', 14, 'right');
+    }
+  });
+  write('처음부터 끝까지 ' + (steps[steps.length - 1].now / most * 100).toFixed(1) + '%', 14, 22, '#26303d', 15);
+  write('가장 많이 빠지는 곳: ' + steps[worst - 1].text + ' → ' + steps[worst].text, width - 14, 22, '#e03131', 13, 'right');
+  if (hot) {
+    balloon([hot.text, hot.now.toLocaleString() + '건', '처음의 ' + (hot.now / most * 100).toFixed(1) + '%']);
+  }
+  modal.draw();
+}
+
+### 거래처 · 제품 평가 비교 (레이더)
+여러 항목의 점수를 거미줄 모양으로 겹쳐 견줍니다. 꼭짓점을 끌어 점수를 고치고, 이름을 눌러 켜고 끕니다. 항목 이름을 누르면 그 항목의 순위와 비중을 고치는 창이 뜹니다.
+---
+const option = {};
+
+const COLORS = ['#1971c2', '#e8590c', '#2f9e44', '#9c36b5', '#c2255c', '#0c8599'];
+let axes = ['품질', '가격', '납기', '기술 지원', '안정성', '실적'].map((name) => ({ name, weight: 1 }));
+let teams = [['가온테크', 88, 62, 91, 75, 84, 70], ['누리산업', 72, 90, 68, 64, 73, 82], ['다솜전자', 81, 74, 77, 92, 69, 58]].map(([name, ...score]) => ({ name, score, on: true }));
+let held = null;
+addButton('+ 업체', () => teams.length < 6 && teams.push({ name: '업체 ' + (teams.length + 1), score: axes.map(() => Math.round(random(45, 95))), on: true }));
+addButton('- 업체', () => teams.length > 1 && teams.pop());
+addButton('+ 항목', () => {
+  if (axes.length < 10) {
+    axes.push({ name: '항목 ' + (axes.length + 1), weight: 1 });
+    teams.forEach((t) => t.score.push(Math.round(random(45, 95))));
+  }
+});
+addButton('- 항목', () => {
+  if (axes.length > 3) {
+    axes.pop();
+    teams.forEach((t) => t.score.pop());
+    modal.close();
+  }
+});
+tableButtons(['업체', ...Array.from({ length: 6 }, (_, i) => '점수' + (i + 1))], () => teams.map((t) => [t.name, ...t.score.slice(0, 6)]), (rows) => {
+  axes = axes.slice(0, 6);
+  while (axes.length < 6) {
+    axes.push({ name: '항목 ' + (axes.length + 1), weight: 1 });
+  }
+  teams = rows.slice(0, 6).map(([name, ...score]) => ({ name, score: score.map((v) => Math.max(0, Math.min(100, v))), on: true }));
+});
+const total = (t) => t.score.reduce((s, v, i) => s + v * axes[i].weight, 0) / axes.reduce((s, a) => s + a.weight, 0);
+const side = () => (width > 560 ? 190 : 0);
+const center = () => ({ x: (width - side()) / 2, y: height / 2 });
+const radius = () => Math.max(20, Math.min((width - side() - 130) / 2, (height - 50) / 2.4));
+const spot = (i, v) => { const a = i / axes.length * Math.PI * 2 - Math.PI / 2; return { x: center().x + Math.cos(a) * radius() * v / 100, y: center().y + Math.sin(a) * radius() * v / 100 }; };
+const near = (p, x, y, r) => Math.hypot(p.x - x, p.y - y) < r;
+function pick(x, y) {
+  for (const t of teams.filter((v) => v.on)) {
+    const i = t.score.findIndex((v, k) => near(spot(k, v), x, y, 9));
+    if (i >= 0) {
+      return { team: t, i };
+    }
+  }
+  const axis = axes.findIndex((_, i) => near(spot(i, 117), x, y, 26));
+  if (axis >= 0) {
+    return { axis };
+  }
+  const row = Math.floor((y - 20) / 46);
+  return side() && x > width - side() && row >= 0 && teams[row] ? { toggle: teams[row] } : null;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  const p = pick(e.offsetX, e.offsetY);
+  held = p && p.team ? p : null;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (held && e.buttons) {
+    const a = held.i / axes.length * Math.PI * 2 - Math.PI / 2;
+    const c = center();
+    held.team.score[held.i] = Math.round(Math.max(0, Math.min(100, ((e.offsetX - c.x) * Math.cos(a) + (e.offsetY - c.y) * Math.sin(a)) / radius() * 100)));
+  }
+});
+canvas.addEventListener('pointerup', () => { held = null; });
+onClick(pick, (p) => {
+  if (p.toggle) {
+    p.toggle.on = !p.toggle.on;
+  } else if (p.axis >= 0) {
+    const axis = axes[p.axis];
+    modal.open({ title: axis.name, w: 380, h: 160 + teams.length * 25, draw(x, y, w, h) {
+      field('이름', x, y, w, axis.name, (v) => { axis.name = v || axis.name; });
+      field('비중', x, y + 36, w, axis.weight, (v) => { axis.weight = Math.max(0.1, v); });
+      modal.rows(x, y + 74, w, [...teams].sort((a, b) => b.score[p.axis] - a.score[p.axis]).map((t, i) => [i + 1 + '위 ' + t.name, t.score[p.axis] + '점']));
+      modal.button('닫기', x + w - 72, y + h - 26, 72, modal.close);
+    } });
+  }
+});
+function draw() {
+  clear('#fff');
+  const c = center();
+  for (const v of [20, 40, 60, 80, 100]) {
+    poly(axes.map((_, i) => spot(i, v)), null, v === 100 ? '#adb5bd' : '#e4e8ed');
+    write(v, c.x + 4, spot(0, v).y, '#adb5bd', 10);
+  }
+  const hot = pointed(pick);
+  axes.forEach((a, i) => {
+    const [p, t] = [spot(i, 100), spot(i, 117)];
+    line(c.x, c.y, p.x, p.y, '#e4e8ed');
+    write(a.name + (a.weight === 1 ? '' : ' ×' + a.weight), t.x, t.y, hot && hot.axis === i ? '#1971c2' : '#26303d', 14, 'center');
+  });
+  teams.forEach((t, k) => {
+    if (t.on) {
+      const pts = t.score.map((v, i) => spot(i, v));
+      ctx.globalAlpha = 0.14;
+      poly(pts, COLORS[k]);
+      ctx.globalAlpha = 1;
+      poly(pts, null, COLORS[k], hot && (hot.toggle === t || hot.team === t) ? 4 : 2);
+      pts.forEach((p, i) => dot(p.x, p.y, hot && hot.team === t && hot.i === i ? 7 : 4, COLORS[k]));
+    }
+  });
+  const best = Math.max(...teams.map(total));
+  if (side()) {
+    teams.forEach((t, k) => {
+      const [x, y] = [width - side() + 6, 20 + k * 46];
+      box(x, y, side() - 18, 40, hot && hot.toggle === t ? '#e7f0fa' : '#f6f8fa', 6);
+      dot(x + 14, y + 20, 7, t.on ? COLORS[k] : '#ced4da');
+      write(t.name, x + 30, y + 20, t.on ? '#26303d' : '#adb5bd', 13);
+      write(total(t).toFixed(1), x + side() - 28, y + 20, total(t) === best ? '#e03131' : '#26303d', 15, 'right');
+    });
+  }
+  if (hot && hot.team) {
+    balloon([hot.team.name, axes[hot.i].name + ' ' + hot.team.score[hot.i] + '점', ['끌어서 고치기', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 여러 지점 추이 비교 (선 켜고 끄기 · 기간 고르기)
+여러 지점의 월별 값을 선으로 겹쳐 견줍니다. 마우스를 올리면 그 달의 순위가 뜨고, 이름을 누르면 선을 켜고 끕니다. 첫 달을 100 으로 놓고 늘어난 비율로도 봅니다. 점을 누르면 그 달 상세 창이 뜹니다.
+---
+const option = {};
+
+const COLORS = ['#1971c2', '#e8590c', '#2f9e44', '#9c36b5', '#c2255c', '#0c8599', '#f59f00', '#495057'];
+const MONTHS = Array.from({ length: 24 }, (_, i) => String(2025 + Math.floor(i / 12)).slice(2) + '.' + String(i % 12 + 1).padStart(2, '0'));
+let lines = [];
+let mode = 'value';
+let shown = 24;
+function add(name) {
+  let v = random(200, 900);
+  const grow = random(-0.005, 0.03);
+  lines.push({ name, on: true, values: MONTHS.map((_, i) => { v *= 1 + grow + random(-0.07, 0.07); return Math.round(v * (1 + Math.sin(i / 12 * Math.PI * 2) * 0.1)); }) });
+}
+['서울', '인천', '대전', '대구', '부산'].forEach(add);
+addButton('값 · 늘어난 비율', () => { mode = mode === 'value' ? 'rate' : 'value'; });
+addButton('최근 12달 · 24달', () => { shown = shown === 24 ? 12 : 24; });
+addButton('+ 지점', () => lines.length < 8 && add('지점 ' + (lines.length + 1)));
+addButton('- 지점', () => lines.length > 1 && lines.pop());
+tableButtons(['지점', ...MONTHS], () => lines.map((l) => [l.name, ...l.values]), (rows) => {
+  lines = rows.slice(0, 8).map(([name, ...values]) => ({ name, on: true, values }));
+});
+const part = (l) => { const v = l.values.slice(-shown); return mode === 'value' ? v : v.map((n) => n / (v[0] || 1) * 100); };
+const months = () => MONTHS.slice(-shown);
+const right = () => width - (width > 480 ? 110 : 16);
+const X = (i) => 56 + (right() - 56) * i / (shown - 1);
+function pick(x, y) {
+  const row = Math.floor((y - 24) / 26);
+  if (x > right() + 10) {
+    return lines[row] && row >= 0 ? { line: lines[row] } : null;
+  }
+  const i = Math.round((x - 56) / (right() - 56) * (shown - 1));
+  return i >= 0 && i < shown && y > 20 && y < height - 24 ? { i } : null;
+}
+onClick(pick, (p) => {
+  if (p.line) {
+    p.line.on = !p.line.on || lines.filter((l) => l.on).length === 1;
+    return;
+  }
+  const at = MONTHS.length - shown + p.i;
+  modal.open({ title: MONTHS[at] + ' 지점별', w: 400, h: 130 + lines.length * 25, draw(x, y, w, h) {
+    write('지난달보다', x + w, y + 8, '#7b8794', 12, 'right');
+    modal.rows(x, y + 18, w, [...lines].sort((a, b) => b.values[at] - a.values[at]).map((l, i) => {
+      const gap = at ? (l.values[at] / l.values[at - 1] - 1) * 100 : 0;
+      return [i + 1 + '위 ' + l.name, l.values[at].toLocaleString() + '   ' + (gap >= 0 ? '+' : '') + gap.toFixed(1) + '%', gap < 0 ? '#e03131' : '#26303d'];
+    }));
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const on = lines.filter((l) => l.on);
+  const all = on.flatMap(part);
+  const [min, max] = [mode === 'value' ? 0 : Math.min(...all) * 0.95, Math.max(...all) * 1.05];
+  const Y = (v) => height - 34 - (v - min) / (max - min) * (height - 60);
+  for (let i = 0; i <= 5; i++) {
+    const v = min + (max - min) * i / 5;
+    line(56, Y(v), right(), Y(v), '#eceff2');
+    write(Math.round(v).toLocaleString(), 50, Y(v), '#868e96', 11, 'right');
+  }
+  months().forEach((m, i) => i % Math.ceil(shown * 48 / (right() - 56)) === 0 && write(m, X(i), height - 16, '#868e96', 11, 'center'));
+  const hot = pointed(pick);
+  if (hot && hot.i >= 0) {
+    line(X(hot.i), 20, X(hot.i), height - 30, '#adb5bd');
+  }
+  lines.forEach((l, k) => {
+    const thick = hot && hot.line === l ? 4 : 2;
+    if (l.on) {
+      ctx.globalAlpha = hot && hot.line && hot.line !== l ? 0.2 : 1;
+      ctx.strokeStyle = COLORS[k];
+      ctx.lineWidth = thick;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      part(l).forEach((v, i) => ctx.lineTo(X(i), Y(v)));
+      ctx.stroke();
+      if (hot && hot.i >= 0) {
+        dot(X(hot.i), Y(part(l)[hot.i]), 5, COLORS[k]);
+      }
+      ctx.globalAlpha = 1;
+    }
+    if (right() < width - 50) {
+      dot(right() + 22, 37 + k * 26, 6, l.on ? COLORS[k] : '#ced4da');
+      write(l.name, right() + 34, 37 + k * 26, l.on ? '#26303d' : '#adb5bd', 13);
+    }
+  });
+  if (hot && hot.i >= 0) {
+    balloon([months()[hot.i], ...[...on].sort((a, b) => part(b)[hot.i] - part(a)[hot.i]).map((l) => [l.name + ' ' + Math.round(part(l)[hot.i]).toLocaleString() + (mode === 'rate' ? '%' : ''), COLORS[lines.indexOf(l)]])]);
+  }
+  modal.draw();
+}
+
+### 시도별 실적 지도 (칸 지도 · 누르면 상세)
+시도를 같은 크기 칸으로 놓은 지도에 실적을 색으로 칠합니다. 지도 그림 파일이 없어도 됩니다. 칸을 누르면 그 지역의 추이와 순위가 뜨고, 목표를 못 채운 곳은 빨간 점이 붙습니다.
+---
+const option = {};
+
+// 이름, 가로 칸, 세로 칸
+const PLACES = [['인천', 0, 1], ['서울', 1, 1], ['강원', 3, 1], ['경기', 2, 1], ['충남', 0, 2], ['세종', 1, 2], ['충북', 2, 2], ['경북', 3, 2], ['대전', 1, 3], ['대구', 3, 3], ['전북', 0, 3], ['울산', 4, 3], ['광주', 0, 4], ['전남', 1, 4], ['경남', 2, 4], ['부산', 3, 4], ['제주', 0, 5]];
+let areas = [];
+let key = 'value';
+function make() {
+  areas = PLACES.map(([name, x, y]) => {
+    const size = random(150, 900) * ('서울경기'.includes(name) ? 2.2 : 1);
+    const trend = Array.from({ length: 12 }, () => Math.round(size * random(0.8, 1.2)));
+    return { name, x, y, trend, value: trend[11], goal: Math.round(size) };
+  });
+}
+make();
+const KEYS = { value: ['실적', (a) => a.value], rate: ['달성률', (a) => a.value / a.goal * 100], grow: ['지난달 대비', (a) => (a.value / a.trend[10] - 1) * 100] };
+for (const k of Object.keys(KEYS)) {
+  addButton(KEYS[k][0], () => { key = k; });
+}
+addButton('새 자료', () => { modal.close(); make(); });
+tableButtons(['지역', '실적', '목표', '지난달'], () => areas.map((a) => [a.name, a.value, a.goal, a.trend[10]]), (rows) => {
+  for (const [name, value, goal, before] of rows) {
+    const a = areas.find((v) => v.name === name);
+    if (a && goal > 0) {
+      Object.assign(a, { value, goal });
+      a.trend[11] = value;
+      a.trend[10] = before || 1;
+    }
+  }
+});
+const show = (a, k = key) => (k === 'value' ? a.value.toLocaleString() : (k === 'grow' && KEYS[k][1](a) > 0 ? '+' : '') + KEYS[k][1](a).toFixed(0) + '%');
+const list = () => [...areas].sort((a, b) => KEYS[key][1](b) - KEYS[key][1](a));
+const side = () => (width > 600 ? 210 : 0);
+const cell = () => Math.min((width - side() - 20) / 5, (height - 20) / 5);
+const at = (a) => ({ x: (width - side() - cell() * 5) / 2 + a.x * cell(), y: (height - cell() * 5) / 2 + (a.y - 1) * cell() });
+function pick(x, y) {
+  const row = Math.floor((y - 40) / ((height - 50) / areas.length));
+  return side() && x > width - side() ? list()[row] : areas.find((a) => x >= at(a).x && x < at(a).x + cell() && y >= at(a).y && y < at(a).y + cell());
+}
+onClick(pick, (a) => {
+  modal.open({ title: a.name, w: 420, h: 330, draw(x, y, w, h) {
+    modal.rows(x, y, w, [['실적 / 목표', a.value.toLocaleString() + ' / ' + a.goal.toLocaleString() + ' (' + show(a, 'rate') + ')', a.value < a.goal ? '#e03131' : '#2b8a3e'], ['지난달 대비', show(a, 'grow')], ['실적 순위', [...areas].sort((p, q) => q.value - p.value).indexOf(a) + 1 + ' / ' + areas.length]]);
+    graph(x, y + 88, w, 126, '최근 12달', [{ color: '#1971c2', values: a.trend }, { color: '#e03131', values: [a.goal, a.goal] }]);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const values = areas.map(KEYS[key][1]);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const k = (a) => (KEYS[key][1](a) - low) / (high - low || 1);
+  const hot = pointed(pick);
+  const s = cell();
+  for (const a of areas) {
+    const p = at(a);
+    box(p.x + 2, p.y + 2, s - 4, s - 4, 'hsl(212 ' + (45 + k(a) * 30) + '% ' + (93 - k(a) * 48) + '%)', 8);
+    if (a === hot) {
+      ctx.strokeStyle = '#212529';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    const color = k(a) > 0.55 ? '#fff' : '#26303d';
+    write(a.name, p.x + s / 2, p.y + s * 0.38, color, s * 0.19, 'center');
+    write(show(a), p.x + s / 2, p.y + s * 0.66, color, s * 0.16, 'center');
+    if (a.value < a.goal) {
+      dot(p.x + s - 13, p.y + 13, 5, '#e03131');
+    }
+  }
+  if (side()) {
+    const h = (height - 50) / areas.length;
+    write(KEYS[key][0] + ' 순위', width - side() + 8, 22, '#26303d', 14);
+    list().forEach((a, i) => {
+      const y = 40 + i * h;
+      if (a === hot) {
+        box(width - side() + 2, y, side() - 8, h, '#e7f0fa', 4);
+      }
+      write(i + 1, width - side() + 24, y + h / 2, '#868e96', 12, 'right');
+      write(a.name, width - side() + 34, y + h / 2, '#26303d', 13);
+      write(show(a), width - 16, y + h / 2, a.value < a.goal ? '#e03131' : '#26303d', 13, 'right');
+    });
+  }
+  if (hot) {
+    balloon([hot.name, '실적 ' + hot.value.toLocaleString(), ['목표의 ' + show(hot, 'rate'), hot.value < hot.goal ? '#e03131' : '#2b8a3e']]);
+  }
+  modal.draw();
+}

@@ -1,0 +1,832 @@
+## 새 schedule
+
+### 일정 간트 (끌어서 바꾸기 · 선행 작업 · 늦어지면 빨강)
+작업 막대를 끌면 날짜가, 오른쪽 끝을 끌면 기간이 바뀌고 뒤에 이어진 작업도 밀립니다. 전체 마감을 정하는 작업은 빨간 테두리로 보입니다. 막대를 누르면 담당 · 진척 · 선행 작업을 고치는 창이 뜹니다.
+@range day 12 60 2 하루 너비
+---
+const option = { day: 30 };
+
+const COLORS = { 기획: '#4c6ef5', 구매: '#f59f00', 개발: '#12b886', 시험: '#7950f2', 설치: '#e8590c' };
+const BEGIN = new Date(2026, 8, 7);
+const ROW = 34;
+// start 는 BEGIN 부터 며칠째, after 는 먼저 끝나야 하는 작업 이름
+let tasks = [['요구 사항 정리', '기획', 0, 4, 100, '김하늘', ''], ['화면 설계', '기획', 4, 5, 80, '이도윤', '요구 사항 정리'], ['장비 견적', '구매', 4, 3, 100, '박서준', '요구 사항 정리'], ['장비 발주 · 입고', '구매', 7, 10, 40, '박서준', '장비 견적'],
+  ['서버 개발', '개발', 9, 9, 30, '최지우', '화면 설계'], ['화면 개발', '개발', 9, 8, 45, '정예린', '화면 설계'], ['장비 연결', '개발', 18, 4, 0, '최지우', '서버 개발, 장비 발주 · 입고'], ['통합 시험', '시험', 22, 5, 0, '강민재', '장비 연결, 화면 개발'], ['현장 설치', '설치', 27, 3, 0, '박서준', '통합 시험'], ['사용자 교육', '설치', 30, 2, 0, '이도윤', '현장 설치']]
+  .map(([name, kind, start, days, done, who, after]) => ({ name, kind, start, days, done, who, after }));
+let scroll = { x: 0, y: 0 };
+let today = 13;
+let held = null;
+addButton('+ 작업', () => tasks.push({ name: '새 작업 ' + (tasks.length + 1), kind: '개발', start: today, days: 3, done: 0, who: '', after: '' }));
+addButton('오늘로', () => { scroll.x = Math.max(0, today * option.day - 120); });
+tableButtons(['작업', '종류', '시작(일째)', '기간', '진척', '담당', '선행'], () => tasks.map((t) => [t.name, t.kind, t.start, t.days, t.done, t.who, t.after]), (rows) => {
+  tasks = rows.filter((r) => r[3] > 0).map(([name, kind, start, days, done, who, after]) => ({ name, kind, start, days, done, who, after }));
+});
+const before = (t) => t.after.split(',').map((n) => tasks.find((v) => v.name === n.trim() && v !== t)).filter(Boolean);
+const left = () => Math.min(170, width * 0.3);
+const X = (d) => left() + d * option.day - scroll.x;
+const text = (d) => { const v = new Date(BEGIN); v.setDate(v.getDate() + d); return v.getMonth() + 1 + '/' + v.getDate(); };
+function push() {                          // 먼저 끝나야 하는 작업보다 앞서 시작하면 뒤로 민다
+  for (let i = 0; i < tasks.length; i++) {
+    for (const t of tasks) {
+      t.start = Math.max(t.start, ...before(t).map((b) => Math.min(b.start + b.days, 999)));
+    }
+  }
+}
+function slack() {                         // 작업마다 전체 마감에 걸리지 않고 늦출 수 있는 날
+  const end = Math.max(...tasks.map((t) => t.start + t.days));
+  const limit = new Map(tasks.map((t) => [t, end]));
+  for (let i = 0; i < tasks.length; i++) {
+    for (const t of tasks) {
+      for (const b of before(t)) {
+        limit.set(b, Math.min(limit.get(b), limit.get(t) - t.days));
+      }
+    }
+  }
+  return { end, of: (t) => limit.get(t) - t.start - t.days };
+}
+const late = (t) => t.start + t.days <= today && t.done < 100;
+function pick(x, y) {
+  const t = tasks[Math.floor((y - 44 + scroll.y) / ROW)];
+  if (!t || y < 44) {
+    return null;
+  }
+  return x < left() || x >= X(t.start) - 3 && x <= X(t.start + t.days) + 6 ? t : null;
+}
+canvas.addEventListener('pointerdown', (e) => {
+  const t = pick(e.offsetX, e.offsetY);
+  canvas.setPointerCapture(e.pointerId);
+  held = t && e.offsetX > left() ? { t, end: e.offsetX > X(t.start + t.days) - 8, x: e.offsetX, start: t.start, days: t.days } : { x: e.offsetX, y: e.offsetY, sx: scroll.x, sy: scroll.y };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!held || !e.buttons) {
+    return;
+  }
+  const moved = Math.round((e.offsetX - held.x) / option.day);
+  if (!held.t) {
+    scroll = { x: Math.max(0, held.sx - e.offsetX + held.x), y: Math.max(0, Math.min(tasks.length * ROW - height + 80, held.sy - e.offsetY + held.y)) };
+  } else if (held.end) {
+    held.t.days = Math.max(1, held.days + moved);
+  } else {
+    held.t.start = Math.max(0, held.start + moved);
+  }
+  if (held.t) {
+    push();
+  }
+});
+canvas.addEventListener('pointerup', () => { held = null; });
+onClick(pick, (t) => {
+  modal.open({ title: t.name, w: 440, h: 400, draw(x, y, w, h) {
+    field('작업', x, y, w, t.name, (v) => {
+      for (const o of tasks) {
+        o.after = o.after.split(',').map((n) => (n.trim() === t.name ? v : n.trim())).join(', ');
+      }
+      t.name = v || t.name;
+    });
+    field('담당', x, y + 36, w, t.who, (v) => { t.who = v; });
+    field('기간(일)', x, y + 72, w, t.days, (v) => { t.days = Math.max(1, Math.round(v)); push(); });
+    field('진척(%)', x, y + 108, w, t.done, (v) => { t.done = Math.max(0, Math.min(100, v)); });
+    field('선행 작업', x, y + 144, w, t.after, (v) => { t.after = v; push(); });
+    const free = slack().of(t);
+    modal.rows(x, y + 184, w, [['날짜', text(t.start) + ' ~ ' + text(t.start + t.days - 1)], ['늦출 수 있는 날', free > 0 ? free + '일' : '없음 (하루 늦으면 전체가 늦음)', free > 0 ? null : '#e03131'], ['상태', late(t) ? '늦음' : t.done === 100 ? '끝남' : t.start <= today ? '진행 중' : '시작 전', late(t) ? '#e03131' : null]]);
+    Object.keys(COLORS).forEach((k, i) => modal.button(k, x + i * 50, y + h - 62, 46, () => { t.kind = k; }, t.kind === k));
+    modal.button('지우기', x, y + h - 28, 66, () => { tasks = tasks.filter((v) => v !== t); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const free = slack();
+  const hot = pointed(pick);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left(), 0, width - left(), height);
+  ctx.clip();
+  const first = Math.floor(scroll.x / option.day);
+  for (let d = first; X(d) < width; d++) {
+    const week = new Date(BEGIN.getFullYear(), BEGIN.getMonth(), BEGIN.getDate() + d).getDay();
+    if (week % 6 === 0) {
+      box(X(d), 22, option.day, height, '#f4f6f8');
+    }
+    if (d % Math.ceil(34 / option.day) === 0) {
+      write(text(d), X(d) + option.day / 2, 32, week % 6 ? '#5b6776' : '#adb5bd', 11, 'center');
+    }
+    line(X(d), 44, X(d), height, '#f1f3f5');
+  }
+  const Y = (t) => 44 + tasks.indexOf(t) * ROW - scroll.y;
+  for (const t of tasks) {
+    for (const b of before(t)) {
+      const [x1, y1, x2, y2] = [X(b.start + b.days), Y(b) + ROW / 2, X(t.start), Y(t) + ROW / 2];
+      const on = hot && (hot === t || hot === b);
+      line(x1, y1, x1 + 8, y1, on ? '#1971c2' : '#ced4da', on ? 2 : 1);
+      line(x1 + 8, y1, x1 + 8, y2 + (y2 > y1 ? -12 : 12), on ? '#1971c2' : '#ced4da', on ? 2 : 1);
+      arrow(x1 + 8, y2 + (y2 > y1 ? -12 : 12), x2 + 6, y2 + (y2 > y1 ? -12 : 12), on ? '#1971c2' : '#ced4da', 1);
+    }
+  }
+  for (const t of tasks) {
+    const [x, y, w] = [X(t.start), Y(t) + 7, t.days * option.day];
+    const color = COLORS[t.kind] || '#868e96';
+    ctx.globalAlpha = 0.35;
+    box(x, y, w, ROW - 14, color, 5);
+    ctx.globalAlpha = 1;
+    box(x, y, w * t.done / 100, ROW - 14, color, 5);
+    if (free.of(t) <= 0 || t === hot) {
+      ctx.strokeStyle = t === hot ? '#212529' : '#e03131';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, ROW - 14, 5);
+      ctx.stroke();
+    }
+    write((late(t) ? '늦음 · ' : '') + t.who, x + w + 8, y + 10, late(t) ? '#e03131' : '#5b6776', 12);
+  }
+  line(X(today) + option.day / 2, 44, X(today) + option.day / 2, height, '#e03131', 1.5);
+  write('오늘', X(today) + option.day / 2, 12, '#e03131', 12, 'center');
+  ctx.restore();
+  box(0, 0, left(), height, '#fff');
+  line(left(), 0, left(), height, '#d5dae1');
+  line(0, 44, width, 44, '#d5dae1');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 44, left() - 4, height);
+  ctx.clip();
+  for (const t of tasks) {
+    if (t === hot) {
+      box(0, Y(t), left(), ROW, '#eef4fb');
+    }
+    dot(14, Y(t) + ROW / 2, 5, COLORS[t.kind] || '#868e96');
+    write(t.name, 26, Y(t) + ROW / 2, '#26303d', 13);
+  }
+  ctx.restore();
+  write('마감 ' + text(free.end - 1), 12, 22, '#26303d', 14);
+  if (hot) {
+    balloon([hot.name, text(hot.start) + ' ~ ' + text(hot.start + hot.days - 1) + ' (' + hot.days + '일)', '진척 ' + hot.done + '%', [free.of(hot) > 0 ? free.of(hot) + '일 늦어도 됨' : '하루 늦으면 전체가 늦음', free.of(hot) > 0 ? '#5b6776' : '#e03131']]);
+  }
+  modal.draw();
+}
+
+### 회의실 · 장비 예약 (끌어서 잡기)
+빈 시간을 끌면 예약이 잡히고, 이미 있는 예약과 겹치면 잡히지 않습니다. 예약을 끌면 시간과 방이 바뀌고, 누르면 제목 · 예약한 사람을 고치거나 취소하는 창이 뜹니다. 회의실 · 공용 차 · 시험 장비에 씁니다.
+---
+const option = {};
+
+const COLORS = ['#4c6ef5', '#12b886', '#f59f00', '#e64980', '#7950f2', '#15aabf'];
+const [OPEN, CLOSE] = [8, 20];
+const STEP = 0.5;                          // 30분 단위
+let rooms = ['대회의실 (20명)', '소회의실 1 (6명)', '소회의실 2 (6명)', '화상실 (4명)', '교육장 (30명)'];
+let books = [[0, 9, 10.5, '주간 보고', '김하늘'], [0, 14, 16, '거래처 발표', '박서준'], [1, 10, 11, '면접', '인사팀'], [1, 13, 14, '설계 검토', '최지우'], [2, 9, 12, '문제 분석', '강민재'], [3, 15, 16, '해외 법인 통화', '정예린'], [4, 13, 17, '신입 교육', '인사팀']].map(([room, from, to, title, who]) => ({ room, from, to, title, who }));
+let held = null;
+let warn = 0;
+addButton('+ 방', () => rooms.push('새 방 ' + (rooms.length + 1)));
+addButton('- 방', () => {
+  if (rooms.length > 1) {
+    rooms.pop();
+    books = books.filter((b) => b.room < rooms.length);
+  }
+});
+addButton('지금 빈 방', () => {
+  const at = new Date().getHours();
+  const free = rooms.filter((_, i) => !books.some((b) => b.room === i && b.from <= at && b.to > at));
+  modal.open({ title: at + '시에 빈 방', w: 340, h: 120 + Math.max(1, free.length) * 25, draw(x, y, w, h) {
+    modal.rows(x, y, w, free.length ? free.map((r) => [r, '비어 있음', '#2b8a3e']) : [['빈 방이 없습니다', '']]);
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+tableButtons(['방 번호', '시작', '끝', '제목', '예약한 사람'], () => books.map((b) => [b.room + 1, b.from, b.to, b.title, b.who]), (rows) => {
+  const list = [];
+  for (const [room, from, to, title, who] of rows) {
+    const b = { room: room - 1, from, to, title, who };
+    if (rooms[b.room] && from >= OPEN && to <= CLOSE && to > from && !hit(b, list)) {
+      list.push(b);
+    }
+  }
+  books = list.length ? list : books;
+});
+const hit = (b, list = books) => list.find((o) => o !== b && o.room === b.room && o.from < b.to && o.to > b.from);
+const left = () => Math.min(130, width * 0.24);
+const rowH = () => Math.min(90, (height - 44) / rooms.length);
+const X = (t) => left() + (t - OPEN) / (CLOSE - OPEN) * (width - left() - 10);
+const timeAt = (x) => OPEN + (x - left()) / (width - left() - 10) * (CLOSE - OPEN);
+const clock = (t) => String(Math.floor(t)).padStart(2, '0') + ':' + (t % 1 ? '30' : '00');
+const round = (t) => Math.round(t / STEP) * STEP;
+const pick = (x, y) => books.find((b) => b.room === Math.floor((y - 44) / rowH()) && x >= X(b.from) && x <= X(b.to));
+canvas.addEventListener('pointerdown', (e) => {
+  const [x, y] = [e.offsetX, e.offsetY];
+  const room = Math.floor((y - 44) / rowH());
+  const b = pick(x, y);
+  canvas.setPointerCapture(e.pointerId);
+  if (b) {
+    held = { b, old: { ...b }, x, end: x > X(b.to) - 8 };
+  } else if (x > left() && y > 44 && rooms[room]) {
+    const from = Math.min(CLOSE - STEP, Math.floor(timeAt(x) / STEP) * STEP);
+    held = { b: { room, from, to: from + STEP, title: '새 예약', who: '나' }, begin: from, fresh: true };
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!held || !e.buttons) {
+    return;
+  }
+  const { b, old } = held;
+  const t = timeAt(e.offsetX);
+  if (held.fresh) {
+    b.from = Math.max(OPEN, Math.min(held.begin, Math.floor(t / STEP) * STEP));
+    b.to = Math.min(CLOSE, Math.max(held.begin + STEP, Math.ceil(t / STEP) * STEP));
+  } else if (held.end) {
+    b.to = Math.min(CLOSE, Math.max(b.from + STEP, round(t)));
+  } else {
+    const long = old.to - old.from;
+    b.from = Math.max(OPEN, Math.min(CLOSE - long, round(old.from + t - timeAt(held.x))));
+    b.to = b.from + long;
+    b.room = Math.max(0, Math.min(rooms.length - 1, Math.floor((e.offsetY - 44) / rowH())));
+  }
+});
+canvas.addEventListener('pointerup', () => {
+  if (!held) {
+    return;
+  }
+  if (hit(held.b)) {                       // 겹치면 되돌린다
+    warn = 1;
+    Object.assign(held.b, held.old);
+  } else if (held.fresh) {
+    books.push(held.b);
+    show(held.b);
+  }
+  held = null;
+});
+onClick(pick, show);
+function show(b) {
+  modal.open({ title: rooms[b.room] + ' ' + clock(b.from) + ' ~ ' + clock(b.to), w: 380, h: 250, draw(x, y, w, h) {
+    field('제목', x, y, w, b.title, (v) => { b.title = v || b.title; });
+    field('예약한 사람', x, y + 36, w, b.who, (v) => { b.who = v; });
+    modal.rows(x, y + 76, w, [['시간', clock(b.from) + ' ~ ' + clock(b.to) + ' (' + (b.to - b.from) + '시간)'], ['바로 뒤 예약', (books.filter((o) => o.room === b.room && o.from >= b.to).sort((p, q) => p.from - q.from)[0] || { title: '없음' }).title]]);
+    modal.button('예약 취소', x, y + h - 28, 84, () => { books = books.filter((o) => o !== b); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function draw(dt) {
+  clear('#fff');
+  warn = Math.max(0, warn - dt / 1.6);
+  const hot = pointed(pick);
+  rooms.forEach((r, i) => {
+    const y = 44 + i * rowH();
+    box(0, y, width, rowH(), i % 2 ? '#fff' : '#f8fafb');
+    write(r, 10, y + rowH() / 2, '#26303d', Math.min(13, left() / r.length * 1.5));
+    const used = books.filter((b) => b.room === i).reduce((s, b) => s + b.to - b.from, 0);
+    box(10, y + rowH() / 2 + 14, left() - 24, 4, '#e9ecef', 2);
+    box(10, y + rowH() / 2 + 14, (left() - 24) * used / (CLOSE - OPEN), 4, '#74c0fc', 2);
+  });
+  for (let t = OPEN; t <= CLOSE; t++) {
+    line(X(t), 34, X(t), 44 + rooms.length * rowH(), '#e4e8ed');
+    if (t < CLOSE && (X(1 + OPEN) - X(OPEN) > 34 || t % 2 === 0)) {
+      write(t + '시', X(t) + 3, 24, '#5b6776', 12);
+    }
+  }
+  const all = held && held.fresh ? [...books, held.b] : books;
+  for (const b of all) {
+    const bad = held && held.b === b && hit(b);
+    const [x, y] = [X(b.from) + 2, 44 + b.room * rowH() + 6];
+    const color = bad ? '#e03131' : COLORS[(b.who.charCodeAt(0) || 0) % COLORS.length];
+    ctx.globalAlpha = held && held.b === b ? 0.7 : 1;
+    box(x, y, X(b.to) - X(b.from) - 4, rowH() - 12, color, 6);
+    ctx.save();
+    ctx.clip();
+    write(bad ? '겹침' : b.title, x + 8, y + rowH() / 2 - 14, '#fff', 13);
+    write(b.who, x + 8, y + rowH() / 2 + 3, 'rgba(255,255,255,.85)', 11);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    if (b === hot) {
+      ctx.strokeStyle = '#212529';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, X(b.to) - X(b.from) - 4, rowH() - 12);
+    }
+  }
+  if (warn > 0) {
+    ctx.globalAlpha = Math.min(1, warn * 2);
+    box(width / 2 - 130, height - 46, 260, 32, '#e03131', 16);
+    write('다른 예약과 겹쳐 잡지 못했습니다', width / 2, height - 30, '#fff', 13, 'center');
+    ctx.globalAlpha = 1;
+  }
+  if (hot) {
+    balloon([hot.title, clock(hot.from) + ' ~ ' + clock(hot.to), hot.who]);
+  }
+  modal.draw();
+}
+
+### 근무표 (눌러서 바꾸기 · 규칙 어긴 곳 빨강)
+사람마다 날짜별 근무를 칸을 눌러 바꿉니다. 야간 다음 날 주간, 엿새 넘게 이어 일하기, 모자란 인원을 바로 빨갛게 알려 줍니다. 이름을 누르면 그 사람의 한 달 합계가 뜹니다. 교대 근무 · 당직 · 매장에 씁니다.
+@range need 1 4 1 근무마다 있어야 할 사람
+---
+const option = { need: 2 };
+
+const KINDS = { 주: ['주간', '#ffe066', 8], 오: ['오후', '#a5d8ff', 8], 야: ['야간', '#5c7cfa', 8], 쉼: ['쉬는 날', '#f1f3f5', 0], 휴: ['휴가', '#b2f2bb', 0] };
+const LONG = 6;                            // 이어서 일할 수 있는 날
+const [YEAR, MONTH] = [2026, 9];
+const DAYS = new Date(YEAR, MONTH, 0).getDate();
+const WEEK = [...'일월화수목금토'];
+const LOOP = ['주', '주', '쉼', '오', '오', '쉼', '야', '야', '쉼', '쉼'];
+let people = ['김하늘', '이도윤', '박서준', '최지우', '정예린', '강민재', '윤서아', '임건우', '한지민', '오시우'].map((name, i) => ({ name, days: Array.from({ length: DAYS }, (_, d) => LOOP[(d + i) % LOOP.length]) }));
+people[2].days[11] = '주';
+people[5].days[8] = '휴';
+addButton('+ 사람', () => people.push({ name: '새 사람 ' + (people.length + 1), days: Array.from({ length: DAYS }, (_, d) => LOOP[(d + people.length) % LOOP.length]) }));
+addButton('- 사람', () => {
+  if (people.length > 1) {
+    people.pop();
+    modal.close();
+  }
+});
+addButton('다시 짜기', () => people.forEach((p, i) => { p.days = p.days.map((k, d) => (k === '휴' ? k : LOOP[(d + i) % LOOP.length])); }));
+tableButtons(['이름', ...Array.from({ length: DAYS }, (_, d) => d + 1 + '일')], () => people.map((p) => [p.name, ...p.days]), (rows) => {
+  people = rows.map(([name, ...days]) => ({ name, days: days.map((k) => (KINDS[k] ? k : '쉼')) }));
+});
+const left = () => Math.min(76, width * 0.16);
+const cw = () => (width - left() - 6) / DAYS;
+const ch = () => Math.min(38, (height - 50 - 4 * 20) / people.length);
+// 그 칸이 어긴 규칙
+function wrong(p, d) {
+  const now = KINDS[p.days[d]][2];
+  if (now && p.days[d] !== '야' && p.days[d - 1] === '야') {
+    return '야간 다음 날 바로 ' + KINDS[p.days[d]][0];
+  }
+  let run = 0;
+  while (d - run >= 0 && KINDS[p.days[d - run]][2]) {
+    run++;
+  }
+  return run > LONG ? run + '일째 이어서 근무' : '';
+}
+const count = (k, d) => people.filter((p) => p.days[d] === k).length;
+function pick(x, y) {
+  const p = people[Math.floor((y - 44) / ch())];
+  const d = Math.floor((x - left()) / cw());
+  return p && y > 44 && d < DAYS ? { p, d: x < left() ? -1 : d } : null;
+}
+onClick(pick, ({ p, d }) => {
+  if (d >= 0) {
+    const keys = Object.keys(KINDS);
+    p.days[d] = keys[(keys.indexOf(p.days[d]) + 1) % keys.length];
+    return;
+  }
+  modal.open({ title: p.name + ' ' + MONTH + '월 근무', w: 380, h: 330, draw(x, y, w, h) {
+    field('이름', x, y, w, p.name, (v) => { p.name = v || p.name; });
+    const hours = p.days.reduce((s, k) => s + KINDS[k][2], 0);
+    const weekend = p.days.filter((k, i) => KINDS[k][2] && new Date(YEAR, MONTH - 1, i + 1).getDay() % 6 === 0).length;
+    modal.rows(x, y + 38, w, [...Object.entries(KINDS).map(([k, v]) => [v[0], p.days.filter((o) => o === k).length + '일']), ['일한 시간', hours + '시간'], ['주말 근무', weekend + '일'], ['규칙을 어긴 날', p.days.filter((_, i) => wrong(p, i)).length + '일', p.days.some((_, i) => wrong(p, i)) ? '#e03131' : null]].slice(0, 8));
+    modal.button('닫기', x + w - 72, y + h - 26, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const hot = pointed(pick);
+  let bad = 0;
+  write(YEAR + '.' + MONTH, 8, 22, '#26303d', 13);
+  for (let d = 0; d < DAYS; d++) {
+    const week = new Date(YEAR, MONTH - 1, d + 1).getDay();
+    const color = week === 0 ? '#e03131' : week === 6 ? '#1971c2' : '#5b6776';
+    const x = left() + (d + 0.5) * cw();
+    if (hot && hot.d === d) {
+      box(x - cw() / 2, 4, cw(), height, '#eef4fb');
+    }
+    write(d + 1, x, 15, color, Math.min(12, cw() * 0.6), 'center');
+    write(WEEK[week], x, 31, color, Math.min(11, cw() * 0.55), 'center');
+  }
+  people.forEach((p, i) => {
+    const y = 44 + i * ch();
+    write(p.name, 8, y + ch() / 2, hot && hot.p === p ? '#1971c2' : '#26303d', Math.min(13, left() / 5));
+    p.days.forEach((k, d) => {
+      const x = left() + d * cw();
+      box(x + 1, y + 1, Math.max(0, cw() - 2), Math.max(0, ch() - 2), KINDS[k][1], 3);
+      write(k, x + cw() / 2, y + ch() / 2, k === '야' ? '#fff' : k === '쉼' ? '#adb5bd' : '#26303d', Math.min(13, cw() * 0.6), 'center');
+      if (wrong(p, d)) {
+        bad++;
+        ctx.strokeStyle = '#e03131';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(x + 2, y + 2, Math.max(0, cw() - 4), Math.max(0, ch() - 4));
+      }
+    });
+  });
+  ['주', '오', '야'].forEach((k, i) => {
+    const y = 44 + people.length * ch() + 16 + i * 20;
+    write(KINDS[k][0], 8, y, '#5b6776', 12);
+    for (let d = 0; d < DAYS; d++) {
+      const n = count(k, d);
+      bad += n < option.need;
+      if (n < option.need) {
+        box(left() + d * cw() + 1, y - 9, Math.max(0, cw() - 2), 18, '#ffe3e3', 3);
+      }
+      write(n, left() + (d + 0.5) * cw(), y, n < option.need ? '#e03131' : '#5b6776', 12, 'center');
+    }
+  });
+  write(bad ? '고칠 곳 ' + bad + '군데 (빨간 테두리 · 빨간 인원)' : '고칠 곳이 없습니다', 8, height - 10, bad ? '#e03131' : '#2b8a3e', 13);
+  if (hot && hot.d >= 0) {
+    balloon([hot.p.name + ' ' + (hot.d + 1) + '일', KINDS[hot.p.days[hot.d]][0], ...(wrong(hot.p, hot.d) ? [[wrong(hot.p, hot.d), '#e03131']] : []), ['누르면 바뀜', '#7b8794']]);
+  } else if (hot) {
+    balloon([hot.p.name, ['누르면 한 달 합계', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 10만 줄 표 (정렬 · 거르기 · 칸 너비 끌기)
+줄이 아주 많아도 보이는 줄만 그려 바로 움직입니다. 머리글을 누르면 정렬, 머리글 경계를 끌면 너비가 바뀌고, 줄을 누르면 상세 창이 뜹니다. 휠 · 오른쪽 막대 · 방향키로 움직입니다.
+---
+const option = {};
+
+const ROWS = 100000;
+const LINE = 26;
+const STATE = { 정상: '#2b8a3e', 지연: '#e67700', 오류: '#e03131', 대기: '#868e96' };
+const cols = [{ name: '번호', key: 'id', w: 0.09 }, { name: '시각', key: 'time', w: 0.2 }, { name: '거래처', key: 'shop', w: 0.18 }, { name: '품목', key: 'item', w: 0.2 }, { name: '수량', key: 'count', w: 0.1, right: true }, { name: '금액', key: 'price', w: 0.13, right: true }, { name: '상태', key: 'state', w: 0.1 }];
+const data = Array.from({ length: ROWS }, (_, i) => {
+  const count = 1 + Math.floor(random(0, 90));
+  const r = Math.random();
+  return { id: i + 1, at: Date.UTC(2026, 0, 1) + i * 290000, shop: ['가온상사', '누리유통', '다솜물산', '라온무역', '마루상회'][i * 7 % 5], item: ['베어링 ', '센서 ', '케이블 ', '밸브 '][i * 3 % 4] + (100 + i % 37), count, price: count * (1200 + (i % 37) * 150), state: r < 0.9 ? '정상' : r < 0.95 ? '지연' : r < 0.97 ? '오류' : '대기' };
+});
+let shown = data;
+let word = '';
+let only = '';
+let sort = { key: 'id', down: false };
+let scroll = 0;
+let selected = null;
+let held = null;
+const show = (r, key) => (key === 'time' ? new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') : key === 'id' ? r.id : typeof r[key] === 'number' ? r[key].toLocaleString() : r[key]);
+addButton('찾기', () => typeOver(16, 40, 260, 34, word, (v) => { word = v.trim(); filter(); }));
+for (const k of Object.keys(STATE)) {
+  addButton(k + '만', () => { only = only === k ? '' : k; filter(); });
+}
+addButton('다시 전부', () => { [word, only] = ['', '']; filter(); });
+addButton('거른 줄 복사', () => copyText([cols.map((c) => c.name).join('\t'), ...shown.slice(0, 5000).map((r) => cols.map((c) => show(r, c.key)).join('\t'))].join('\n')));
+function filter() {
+  shown = data.filter((r) => (!only || r.state === only) && (!word || (r.shop + ' ' + r.item + ' ' + r.id).includes(word)));
+  const key = sort.key === 'time' ? 'at' : sort.key;
+  if (sort.key !== 'id' || sort.down) {
+    shown.sort((a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : a.id - b.id) * (sort.down ? -1 : 1));
+  }
+  scroll = 0;
+}
+const fit = () => (width - 16) / cols.reduce((s, c) => s + c.w, 0);
+const spots = () => { let x = 0; return cols.map((c) => { const w = c.w * fit(); x += w; return { c, x: x - w, w }; }); };
+const visible = () => Math.max(1, Math.floor((height - 62) / LINE));
+const most = () => Math.max(0, shown.length - visible());
+const move = (v) => { scroll = Math.max(0, Math.min(most(), v)); };
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); move(scroll + e.deltaY / LINE); }, { passive: false });
+onKey((key) => {
+  const by = { ArrowDown: 1, ArrowUp: -1, PageDown: visible(), PageUp: -visible(), Home: -ROWS, End: ROWS }[key];
+  if (by && !modal.now) {
+    move(scroll + by);
+  }
+  return Boolean(by);
+});
+const edge = (x) => spots().slice(0, -1).find((s) => Math.abs(s.x + s.w - x) < 5);
+canvas.addEventListener('pointerdown', (e) => {
+  const s = e.offsetY < 32 && edge(e.offsetX);
+  canvas.setPointerCapture(e.pointerId);
+  held = s ? { c: s.c, next: cols[cols.indexOf(s.c) + 1], x: e.offsetX, w: s.c.w, nw: cols[cols.indexOf(s.c) + 1].w } : e.offsetX > width - 16 ? { bar: true } : null;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (held && held.bar) {
+    move((e.offsetY - 32) / (height - 62) * shown.length - visible() / 2);
+  } else if (held) {
+    const d = Math.max(0.04 - held.w, Math.min(held.nw - 0.04, (e.offsetX - held.x) / fit()));
+    held.c.w = held.w + d;
+    held.next.w = held.nw - d;
+  }
+});
+canvas.addEventListener('pointerup', () => { held = null; });
+function pick(x, y) {
+  if (x > width - 16 || y < 32 && edge(x)) {
+    return null;
+  }
+  return y < 32 ? { head: spots().find((s) => x < s.x + s.w).c } : y < 32 + visible() * LINE ? shown[Math.floor(scroll) + Math.floor((y - 32) / LINE)] : null;
+}
+onClick(pick, (r) => {
+  if (r.head) {
+    sort = { key: r.head.key, down: sort.key === r.head.key && !sort.down };
+    filter();
+    return;
+  }
+  selected = r;
+  modal.open({ title: r.id + '번 거래', w: 380, h: 290, draw(x, y, w, h) {
+    const s = selected;
+    modal.now.title = s.id + '번 거래';
+    modal.badge(x, y, [s.state, STATE[s.state]]);
+    modal.rows(x, y + 32, w, cols.slice(1, 6).map((c) => [c.name, show(s, c.key)]));
+    const go = (by) => { const i = shown.indexOf(s) + by; if (shown[i]) { selected = shown[i]; move(i - visible() / 2); } };
+    modal.button('앞 줄', x, y + h - 28, 64, () => go(-1));
+    modal.button('다음 줄', x + 70, y + h - 28, 64, () => go(1));
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const hot = pointed(pick);
+  const at = spots();
+  const first = Math.floor(scroll);
+  for (let i = 0; i < visible(); i++) {                                // 보이는 줄만 그린다
+    const r = shown[first + i];
+    if (!r) {
+      break;
+    }
+    const y = 32 + i * LINE;
+    box(0, y, width - 16, LINE, r === selected ? '#d0ebff' : r === hot ? '#eef4fb' : (first + i) % 2 ? '#fafbfc' : '#fff');
+    for (const { c, x, w } of at) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, y, w - 4, LINE);
+      ctx.clip();
+      write(show(r, c.key), c.right ? x + w - 10 : x + 10, y + LINE / 2, c.key === 'state' ? STATE[r.state] : '#26303d', 13, c.right ? 'right' : 'left');
+      ctx.restore();
+    }
+  }
+  box(0, 0, width, 32, '#f1f4f8');
+  for (const { c, x, w } of at) {
+    write(c.name + (sort.key === c.key ? (sort.down ? ' ▼' : ' ▲') : ''), x + 10, 16, hot && hot.head === c ? '#1971c2' : '#26303d', 13);
+    line(x + w, 6, x + w, 26, '#ced4da');
+  }
+  const tall = height - 62;
+  const thumb = Math.max(24, tall * visible() / Math.max(visible(), shown.length));
+  box(width - 14, 32, 12, tall, '#f1f3f5', 6);
+  box(width - 14, 32 + (tall - thumb) * (most() ? scroll / most() : 0), 12, thumb, held && held.bar ? '#868e96' : '#ced4da', 6);
+  box(0, height - 30, width, 30, '#f8fafb');
+  const sum = shown.length ? first + 1 : 0;
+  write(shown.length.toLocaleString() + '줄 가운데 ' + sum.toLocaleString() + ' ~ ' + Math.min(shown.length, first + visible()).toLocaleString() + (word ? ' · 「' + word + '」' : '') + (only ? ' · ' + only : ''), 10, height - 15, '#5b6776', 12);
+  if (!shown.length) {
+    write('맞는 줄이 없습니다', width / 2, height / 2, '#868e96', 15, 'center');
+  }
+  modal.draw();
+}
+
+### 호출 시간 나눠 보기 (로그 워터폴)
+요청 하나가 어느 단계에서 얼마나 걸렸는지 시간 막대로 봅니다. 막대를 누르면 쿼리 · 상태 · 혼자 쓴 시간이 뜨고, 접기 표시를 누르면 안쪽 호출이 접힙니다. 로그의 시작 · 걸린 시간을 표로 넣을 수 있습니다.
+@range slow 50 1000 50 느리다고 볼 시간 (ms)
+---
+const option = { slow: 300 };
+
+const KINDS = { 화면: '#4c6ef5', 서버: '#12b886', 쿼리: '#f59f00', 외부: '#e64980' };
+// 이름, 종류, 깊이, 시작(ms), 걸린 시간(ms), 결과
+let calls = [['주문 저장 단추', '화면', 0, 0, 1480, '정상'], ['POST /orders', '서버', 1, 24, 1390, '정상'], ['로그인 확인', '서버', 2, 30, 18, '정상'], ['SELECT 거래처', '쿼리', 2, 52, 34, '1건'], ['SELECT 재고 (품목마다 되풀이)', '쿼리', 2, 90, 612, '48건, 48번 부름'], ['단가 계산', '서버', 2, 706, 45, '정상'], ['INSERT 주문', '쿼리', 2, 755, 28, '1건'], ['INSERT 주문 품목', '쿼리', 2, 786, 66, '48건'], ['결제 승인 호출', '외부', 2, 856, 430, '200'], ['응답 기다림', '외부', 3, 872, 398, ''], ['알림 보내기', '외부', 2, 1290, 96, '시간 초과 뒤 다시 보냄'], ['화면 다시 그리기', '화면', 1, 1418, 58, '정상']]
+  .map(([name, kind, depth, start, time, result]) => ({ name, kind, depth, start, time, result, folded: false }));
+let range = { from: 0, to: 1 };
+let scroll = 0;
+let held = null;
+const ROW = 30;
+addButton('전체 보기', all);
+addButton('가장 느린 것', () => show([...calls].sort((a, b) => own(b) - own(a))[0]));
+addButton('모두 접기 · 펴기', () => { const fold = !calls.some((c) => c.folded); calls.forEach((c, i) => { c.folded = fold && kids(i).length > 0 && c.depth > 0; }); });
+tableButtons(['이름', '종류', '깊이', '시작(ms)', '걸린 시간(ms)', '결과'], () => calls.map((c) => [c.name, c.kind, c.depth, c.start, c.time, c.result]), (rows) => {
+  calls = rows.map(([name, kind, depth, start, time, result]) => ({ name, kind, depth, start, time, result, folded: false }));
+  all();
+});
+function kids(i) {
+  const list = [];
+  for (let k = i + 1; k < calls.length && calls[k].depth > calls[i].depth; k++) {
+    list.push(calls[k]);
+  }
+  return list;
+}
+// 안쪽 호출을 뺀, 혼자 쓴 시간
+const own = (c) => Math.max(0, c.time - kids(calls.indexOf(c)).filter((k) => k.depth === c.depth + 1).reduce((s, k) => s + k.time, 0));
+const end = () => Math.max(1, ...calls.map((c) => c.start + c.time));
+function all() {
+  const begin = Math.min(...calls.map((c) => c.start));
+  range = { from: begin, to: begin + (end() - begin) * 1.04 };
+  scroll = 0;
+}
+all();
+function rows() {
+  const list = [];
+  let hide = Infinity;
+  for (const c of calls) {
+    if (c.depth <= hide) {
+      hide = c.folded ? c.depth : Infinity;
+      list.push(c);
+    }
+  }
+  return list;
+}
+const left = () => width * 0.34;
+const X = (t) => left() + (t - range.from) / (range.to - range.from) * (width - left() - 12);
+const pick = (x, y) => (y > 30 ? rows()[Math.floor((y - 30 + scroll) / ROW)] : null);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (e.offsetX < left()) {
+    scroll = Math.max(0, Math.min(rows().length * ROW - height + 60, scroll + e.deltaY));
+    return;
+  }
+  const at = range.from + (e.offsetX - left()) / (width - left() - 12) * (range.to - range.from);
+  const k = Math.exp(e.deltaY * 0.0012);
+  if ((range.to - range.from) * k > 2 && (range.to - range.from) * k < end() * 4) {
+    range = { from: at - (at - range.from) * k, to: at + (range.to - at) * k };
+  }
+}, { passive: false });
+onDrag((x) => (x > left() ? { x: 0, y: 0, from: range.from, to: range.to, at: x } : null), (g, x) => {
+  const by = (x) / (width - left() - 12) * (g.to - g.from);
+  range = { from: g.from - by, to: g.to - by };
+});
+onClick(pick, (c, x) => {
+  if (x < 24 + c.depth * 16 && kids(calls.indexOf(c)).length) {
+    c.folded = !c.folded;
+  } else {
+    show(c);
+  }
+});
+function show(c) {
+  const inner = kids(calls.indexOf(c));
+  modal.open({ title: c.name, w: 420, h: 290, draw(x, y, w, h) {
+    modal.badge(x, y, [c.kind, KINDS[c.kind] || '#868e96']);
+    write(c.time.toLocaleString() + ' ms', x + w, y + 12, c.time >= option.slow ? '#e03131' : '#26303d', 18, 'right');
+    modal.rows(x, y + 34, w, [['시작', c.start + ' ms'], ['혼자 쓴 시간', own(c) + ' ms (' + Math.round(own(c) / end() * 100) + '%)', own(c) >= option.slow ? '#e03131' : null], ['안쪽 호출', inner.length + '개'], ['결과', c.result || '-'], ['전체 가운데', Math.round(c.time / end() * 100) + '%']]);
+    modal.button('여기만 크게', x, y + h - 28, 96, () => { range = { from: c.start - c.time * 0.05, to: c.start + Math.max(1, c.time) * 1.05 }; modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#fff');
+  const hot = pointed(pick);
+  const unit = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].find((u) => (range.to - range.from) / u < 8) || end();
+  for (let t = Math.ceil(range.from / unit) * unit; t < range.to; t += unit) {
+    line(X(t), 30, X(t), height, '#eceff2');
+    write(t + ' ms', X(t) + 3, 16, '#868e96', 11);
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 30, width, height);
+  ctx.clip();
+  rows().forEach((c, i) => {
+    const y = 30 + i * ROW - scroll;
+    if (c === hot) {
+      box(0, y, width, ROW, '#eef4fb');
+    }
+    const color = KINDS[c.kind] || '#868e96';
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, y, left() - 60, ROW);
+    ctx.clip();
+    if (kids(calls.indexOf(c)).length) {
+      write(c.folded ? '▸' : '▾', 8 + c.depth * 16, y + ROW / 2, '#5b6776', 14);
+    }
+    write(c.name, 24 + c.depth * 16, y + ROW / 2, '#26303d', 13);
+    ctx.restore();
+    write(c.time.toLocaleString(), left() - 10, y + ROW / 2, c.time >= option.slow ? '#e03131' : '#5b6776', 12, 'right');
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left(), y, width - left(), ROW);
+    ctx.clip();
+    box(X(c.start), y + 7, Math.max(2, X(c.start + c.time) - X(c.start)), ROW - 14, color, 3);
+    if (own(c) >= option.slow) {
+      write('느림', X(c.start) + 6, y + ROW / 2, '#fff', 11);
+    }
+    ctx.restore();
+    line(0, y + ROW, width, y + ROW, '#f1f3f5');
+  });
+  ctx.restore();
+  line(left(), 0, left(), height, '#d5dae1');
+  write('모두 ' + end().toLocaleString() + ' ms', 10, 16, '#26303d', 14);
+  Object.entries(KINDS).forEach(([k, c], i) => {
+    dot(16 + i * 62, height - 14, 5, c);
+    write(k, 26 + i * 62, height - 14, '#5b6776', 12);
+  });
+  if (hot) {
+    balloon([hot.name, hot.time.toLocaleString() + ' ms (혼자 ' + own(hot) + ' ms)', hot.result || '-']);
+  }
+  modal.draw();
+}
+
+### 월 달력에 일정 넣기 (여러 날 · 끌어 옮기기)
+날짜를 끌면 여러 날 일정이 생기고, 일정을 끌면 다른 날로 옮겨집니다. 같은 날 일정이 많으면 줄을 나눠 겹치지 않게 놓고 넘치면 몇 개 더 있는지 보입니다. 날짜를 누르면 그날 일정이 모두 뜹니다.
+---
+const option = {};
+
+const COLORS = ['#4c6ef5', '#12b886', '#f59f00', '#e64980', '#7950f2', '#e03131'];
+const WEEK = [...'일월화수목금토'];
+const DAY = 86400000;
+let month = new Date(2026, 8, 1);
+let plans = [['월간 마감', 29, 2, 5], ['거래처 방문', 3, 1, 0], ['설비 점검', 8, 3, 2], ['개발 워크숍', 15, 2, 4], ['휴가 (이도윤)', 9, 4, 1], ['배포', 17, 1, 3], ['품질 회의', 9, 1, 0], ['교육', 22, 3, 1], ['재고 조사', 10, 1, 2], ['계약 검토', 10, 1, 4]].map(([name, day, days, color]) => ({ name, start: key(new Date(2026, 8, day)), days, color, memo: '' }));
+let held = null;
+addButton('앞달', () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); });
+addButton('다음 달', () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); });
+addButton('+ 일정', () => { const p = { name: '새 일정', start: key(month), days: 1, color: 0, memo: '' }; plans.push(p); show(p); });
+tableButtons(['일정', '시작', '날수', '색(1~6)', '메모'], () => plans.map((p) => [p.name, new Date(p.start * DAY).toISOString().slice(0, 10), p.days, p.color + 1, p.memo]), (rows) => {
+  plans = rows.filter((r) => Number.isFinite(Date.parse(r[1])) && r[2] > 0).map(([name, date, days, color, memo]) => ({ name, start: Date.parse(date) / DAY, days, color: (color - 1 + 6) % 6, memo }));
+});
+// 1970년부터 며칠째인지. 시간대와 상관없이 날짜만 센다
+function key(d) {
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY;
+}
+const first = () => key(month) - month.getDay();
+const text = (k) => { const d = new Date(k * DAY); return d.getUTCMonth() + 1 + '월 ' + d.getUTCDate() + '일 (' + WEEK[d.getUTCDay()] + ')'; };
+const rowsOf = () => Math.ceil((month.getDay() + new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()) / 7);
+const cw = () => width / 7;
+const ch = () => (height - 62) / rowsOf();
+const dayAt = (x, y) => (y < 62 ? null : first() + Math.floor((y - 62) / ch()) * 7 + Math.max(0, Math.min(6, Math.floor(x / cw()))));
+const slots = () => Math.max(1, Math.floor((ch() - 26) / 20));
+// 주마다 일정에 줄 번호를 준다
+function placed() {
+  const list = [];
+  for (let w = 0; w < rowsOf(); w++) {
+    const from = first() + w * 7;
+    const used = Array.from({ length: 7 }, () => []);
+    for (const p of [...plans].sort((a, b) => a.start - b.start || b.days - a.days)) {
+      const [a, b] = [Math.max(0, p.start - from), Math.min(6, p.start + p.days - 1 - from)];
+      if (a <= b) {
+        let slot = 0;
+        while (used.slice(a, b + 1).some((u) => u[slot])) {
+          slot++;
+        }
+        used.slice(a, b + 1).forEach((u) => { u[slot] = true; });
+        list.push({ p, slot, x: a * cw() + 3, y: 62 + w * ch() + 24 + slot * 20, w: (b - a + 1) * cw() - 6, h: 18, head: p.start >= from });
+      }
+    }
+  }
+  return list;
+}
+const planAt = (x, y) => placed().find((b) => b.slot < slots() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+const pick = (x, y) => { const b = planAt(x, y); return b ? { plan: b.p } : dayAt(x, y) ? { day: dayAt(x, y) } : null; };
+canvas.addEventListener('pointerdown', (e) => {
+  const b = planAt(e.offsetX, e.offsetY);
+  const day = dayAt(e.offsetX, e.offsetY);
+  held = day === null ? null : b ? { p: b.p, by: day - b.p.start, moved: false } : { from: day, to: day };
+});
+canvas.addEventListener('pointermove', (e) => {
+  const day = held && e.buttons ? dayAt(e.offsetX, e.offsetY) : null;
+  if (day === null) {
+    return;
+  }
+  if (held.p) {
+    held.p.start = day - held.by;
+  } else {
+    held.to = day;
+  }
+});
+canvas.addEventListener('pointerup', () => {
+  if (held && !held.p && held.to !== held.from) {
+    const p = { name: '새 일정', start: Math.min(held.from, held.to), days: Math.abs(held.to - held.from) + 1, color: 0, memo: '' };
+    plans.push(p);
+    show(p);
+  }
+  held = null;
+});
+onClick(pick, (v) => {
+  if (v.plan) {
+    show(v.plan);
+    return;
+  }
+  const on = () => plans.filter((p) => p.start <= v.day && p.start + p.days > v.day);
+  modal.open({ title: text(v.day), w: 340, h: 320, draw(x, y, w, h) {
+    on().slice(0, 7).forEach((p, i) => modal.button(p.name + (p.days > 1 ? ' (' + p.days + '일)' : ''), x, y + i * 32, w, () => show(p)));
+    if (!on().length) {
+      write('일정이 없습니다', x + w / 2, y + 40, '#868e96', 14, 'center');
+    }
+    modal.button('+ 일정', x, y + h - 28, 76, () => { const p = { name: '새 일정', start: v.day, days: 1, color: 0, memo: '' }; plans.push(p); show(p); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function show(p) {
+  modal.open({ title: '일정', w: 380, h: 290, draw(x, y, w, h) {
+    field('제목', x, y, w, p.name, (v) => { p.name = v || p.name; });
+    field('날수', x, y + 36, w, p.days, (v) => { p.days = Math.max(1, Math.round(v)); });
+    field('메모', x, y + 72, w, p.memo, (v) => { p.memo = v; });
+    modal.rows(x, y + 110, w, [['시작', text(p.start)], ['끝', text(p.start + p.days - 1)]]);
+    COLORS.forEach((c, i) => {
+      box(x + i * 34, y + 172, 26, 20, c, 4);
+      modal.areas.push({ x: x + i * 34, y: y + 172, w: 26, h: 20, action: () => { p.color = i; } });
+      if (p.color === i) {
+        box(x + i * 34 + 4, y + 194, 18, 3, c);
+      }
+    });
+    modal.button('지우기', x, y + h - 26, 66, () => { plans = plans.filter((o) => o !== p); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 26, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#fff');
+  write(month.getFullYear() + '년 ' + (month.getMonth() + 1) + '월', 14, 20, '#26303d', 17);
+  const hot = pointed(pick);
+  const today = key(new Date());
+  WEEK.forEach((t, i) => write(t, (i + 0.5) * cw(), 48, i === 0 ? '#e03131' : i === 6 ? '#1971c2' : '#5b6776', 12, 'center'));
+  const list = placed();
+  for (let i = 0; i < rowsOf() * 7; i++) {
+    const day = first() + i;
+    const [x, y] = [i % 7 * cw(), 62 + Math.floor(i / 7) * ch()];
+    const inMonth = new Date(day * DAY).getUTCMonth() === month.getMonth();
+    const chosen = held && !held.p && day >= Math.min(held.from, held.to) && day <= Math.max(held.from, held.to);
+    box(x, y, cw(), ch(), chosen ? '#d0ebff' : hot && hot.day === day ? '#f1f7fd' : inMonth ? '#fff' : '#f8f9fa');
+    line(x, y, x + cw(), y, '#e4e8ed');
+    line(x, y, x, y + ch(), '#e4e8ed');
+    if (day === today) {
+      dot(x + 14, y + 13, 10, '#1971c2');
+    }
+    write(new Date(day * DAY).getUTCDate(), x + 14, y + 13, day === today ? '#fff' : !inMonth ? '#ced4da' : i % 7 === 0 ? '#e03131' : i % 7 === 6 ? '#1971c2' : '#26303d', 12, 'center');
+    const more = list.filter((b) => b.slot >= slots() && b.p.start <= day && b.p.start + b.p.days > day).length;
+    if (more) {
+      write('+' + more + '개', x + cw() - 6, y + 13, '#5b6776', 11, 'right');
+    }
+  }
+  for (const b of list.filter((v) => v.slot < slots())) {
+    ctx.globalAlpha = held && held.p === b.p ? 0.7 : 1;
+    box(b.x, b.y, b.w, b.h, COLORS[b.p.color], 4);
+    ctx.save();
+    ctx.clip();
+    write((b.head ? '' : '‹ ') + b.p.name, b.x + 7, b.y + 10, '#fff', 12);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  if (hot && hot.plan) {
+    balloon([hot.plan.name, text(hot.plan.start) + (hot.plan.days > 1 ? ' ~ ' + text(hot.plan.start + hot.plan.days - 1) : ''), ...(hot.plan.memo ? [hot.plan.memo] : [])]);
+  }
+  modal.draw();
+}

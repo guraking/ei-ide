@@ -13,3 +13,7 @@
 13-sound.txt
 14-industry.txt
 15-science.txt
+20-wafer.txt
+20-sensor.txt
+20-chart.txt
+20-schedule.txt
