@@ -2,7 +2,7 @@ package local.bootservers.utilbench;
 
 import local.bootservers.BootServersBundle;
 import local.bootservers.lambda.LambdaBench;
-import local.bootservers.lambda.LambdaBenchDialog;
+import local.bootservers.example.JavaRun;
 import local.bootservers.textnum.TextNumBench;
 import local.bootservers.ui.DialogSize;
 
@@ -686,7 +686,7 @@ public final class UtilBenchDialog extends DialogWrapper {
             setStatus(why, true);
             return;
         }
-        LambdaBenchDialog.Jdk jdk = LambdaBenchDialog.findJdk(project);
+        JavaRun.Jdk jdk = JavaRun.findJdk(project);
         if (jdk == null) {
             jdkLabel.setText("");
             setStatus(BootServersBundle.message("utilbench.jdk.missing", LambdaBench.MIN_FEATURE), true);

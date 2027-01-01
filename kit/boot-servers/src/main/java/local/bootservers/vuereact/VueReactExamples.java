@@ -150,6 +150,13 @@ public final class VueReactExamples {
         return out;
     }
 
+    /** 여러 파일을 한 번에 복사할 때: 파일 이름 주석을 앞에 붙인 글. */
+    static String named(CodeFile file, String text) {
+        String name = file.name();
+        String comment = name.endsWith(VUE_EXTENSION) ? "<!-- " + name + " -->" : name.endsWith(".css") ? "/* " + name + " */" : "// " + name;
+        return comment + "\n" + text.stripTrailing() + "\n";
+    }
+
     /** 마지막 import 문 뒤에 CSS import 를 넣는다. */
     private static String withImport(String text, String css) {
         int last = text.lastIndexOf("\n" + IMPORT) + 1;

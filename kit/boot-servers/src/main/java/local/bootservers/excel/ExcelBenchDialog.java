@@ -13,7 +13,7 @@ import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
 import local.bootservers.ui.ListTitle;
-import local.bootservers.web.JsBenchDialog;
+import local.bootservers.ui.BenchUi;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -1112,7 +1112,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
 
     private EditorTextField view(String extension) {
         String name = "a." + extension;
-        FileType type = JsBenchDialog.fileType(name);
+        FileType type = BenchUi.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, true, false);
         field.setFontInheritedFromLAF(false);
