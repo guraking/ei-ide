@@ -504,6 +504,12 @@ final class ExamplesDialog extends DialogWrapper {
         List<EditorTextField> made = new ArrayList<>();
         for (Pane p : next.panes()) {
             EditorTextField field = BenchUi.codeField(project, p.extension(), StringUtil.convertLineSeparators(texts == null ? p.text() : texts.get(made.size())));
+            field.addDocumentListener(new com.intellij.openapi.editor.event.DocumentListener() {
+                @Override
+                public void documentChanged(@NotNull com.intellij.openapi.editor.event.DocumentEvent e) {
+                    undoAction.setEnabled(!undo.isEmpty() || edited());
+                }
+            });
             made.add(field);
             codeTabs.addTab(p.name(), field);
         }
@@ -564,16 +570,22 @@ final class ExamplesDialog extends DialogWrapper {
     }
 
     private void keepEdited() {
-        if (shown == null || page == null) {
-            return;
+        if (edited()) {
+            push(new Step(shown, picks, texts()));
         }
-        List<String> now = texts();
-        for (int i = 0; i < now.size(); i++) {
-            if (!now.get(i).equals(StringUtil.convertLineSeparators(page.panes().get(i).text()))) {
-                push(new Step(shown, picks, now));
-                return;
-            }
+    }
+
+    /** 지금 코드가 예제의 처음 코드와 다르면 참. */
+    private boolean edited() {
+        return page != null && !texts().equals(originals());
+    }
+
+    private List<String> originals() {
+        List<String> out = new ArrayList<>();
+        for (Pane p : page.panes()) {
+            out.add(StringUtil.convertLineSeparators(p.text()));
         }
+        return out;
     }
 
     private void push(Step step) {
@@ -587,13 +599,17 @@ final class ExamplesDialog extends DialogWrapper {
         undoAction.setEnabled(true);
     }
 
+    /** 이 예제를 고쳤으면 먼저 처음 코드로, 아니면 앞에 담아 둔 단계로 돌아간다. */
     private void undo() {
-        Step step = undo.poll();
-        undoAction.setEnabled(!undo.isEmpty());
-        if (step != null) {
+        Step step = undo.peek();
+        if (edited() && (step == null || step.entry() != shown)) {
+            show(shown, picks, originals(), false);
+        } else if (step != null) {
+            undo.poll();
             select(step.entry());
             show(step.entry(), step.picks(), step.texts(), false);
         }
+        undoAction.setEnabled(!undo.isEmpty() || edited());
     }
 
     private void run() {

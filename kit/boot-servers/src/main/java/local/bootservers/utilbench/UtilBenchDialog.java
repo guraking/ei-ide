@@ -96,7 +96,7 @@ import java.util.Set;
 /**
  * Util 모음. 모달이 아니라 에디터를 오가며 쓴다. 처음에는 화면의 FIRST_SIZE 비율로 열고, 바꾼 크기는 IntelliJ 가 기억한다.
  * 왼쪽: Util 클래스(찾기 · 설명). 가운데: 메서드 체크 목록. 오른쪽 위: 체크한 메서드만 담은 클래스 코드(패키지 포함),
- * 오른쪽 아래: 고른 메서드의 사용 코드 · 입력 값 · 결과 테이블. 실행은 문자열 · 숫자 작업대 실행기(TextNumBench)로 한다.
+ * 오른쪽 아래: 고른 메서드의 사용 코드 · 입력 값 · 결과 테이블. 실행은 「예제 찾기」 문자열 · 숫자 실행기(TextNumBench)로 한다.
  */
 public final class UtilBenchDialog extends DialogWrapper {
 

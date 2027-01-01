@@ -10,7 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 파일 처리 작업대의 실행(IntelliJ 클래스 없음). 람다 작업대 실행기(LambdaBench)로 돌린다.
+ * 「예제 찾기」 파일 처리의 실행(IntelliJ 클래스 없음). 「예제 찾기」 람다 실행기(LambdaBench)로 돌린다.
  * 실행기가 만든 임시 폴더가 작업 폴더라서, 샘플 파일을 거기에 쓰고 준비 → 사용 코드를 돌린 뒤 폴더에 남은 파일을 함께 돌려준다.
  */
 public final class FileBench {

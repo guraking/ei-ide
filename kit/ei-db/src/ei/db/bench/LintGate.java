@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * 실행 전 쿼리 점검(SqlLint)을 실행 확인창에 붙인다. 걸리는 것이 없으면 묻지 않는다.
- * 「다시 묻지 않기」 를 고르면 그 프로젝트의 KEY 를 끄고, 쿼리 작업대의 「실행 전 쿼리 점검」 으로 다시 켠다.
+ * 「다시 묻지 않기」 를 고르면 그 프로젝트의 KEY 를 끄고, 쿼리 작업대 「설정」 의 「실행할 때마다 쿼리 점검」 으로 다시 켠다.
  */
 public final class LintGate {
   private LintGate() {}

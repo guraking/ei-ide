@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Spring 어노테이션 작업대 점검: 예제 파일 모양 · 그룹 · 수, javax 바꾸기, 커서 아래 어노테이션 찾기.
+ * 「예제 찾기」 Spring 어노테이션 점검: 예제 파일 모양 · 그룹 · 수, javax 바꾸기, 커서 아래 어노테이션 찾기.
  * 동작 줄이 실제 Spring 과 맞는지는 kit/boot-servers/springbench-verify/run.sh 가 본다.
  */
 public final class SpringBenchCheck {

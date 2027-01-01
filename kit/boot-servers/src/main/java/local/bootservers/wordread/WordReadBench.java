@@ -16,7 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 단어로 읽기 작업대의 실행(IntelliJ 클래스 없음). 람다 작업대 실행기(LambdaBench)로 돌린다.
+ * 「예제 찾기」 로그 · txt 읽기의 실행(IntelliJ 클래스 없음). 「예제 찾기」 람다 실행기(LambdaBench)로 돌린다.
  * 샘플 파일을 실행 폴더(임시)에 만들고 코드를 한 번 돌린 뒤, 출력과 새로 만든 파일의 내용을 텍스트로 낸다.
  * 코드는 USAGE 줄(「// 사용」) 위가 static 메서드 · 상수, 아래가 그것을 부르는 코드다. USAGE 줄이 없으면 모두 부르는 코드로 본다.
  */

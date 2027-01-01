@@ -489,22 +489,28 @@ public final class QueryBenchDialog extends DialogWrapper {
     editTimer.stop();
     generated = text.replace("\r", "");
     if (touched()) sql.setText(generated);
+    if (explaining) explain();
   }
 
   private void edited() {
     if (!touched()) return;
     Set<String> before = tableNames(generated);
+    if (!mine) remember(generated);
     generated = sql.getText();
     mine = true;
-    Set<String> after = tableNames(generated);
-    if (shown != null && !before.isEmpty() && !after.isEmpty() && Collections.disjoint(before, after)) {
-      shown = null;
-      tree.clearSelection();
-      title.setText("직접 쓴 SQL");
-      about.setText("");
-    }
+    leaveExample(before);
     names.edited(generated);
     renamed();
+  }
+
+  /** 앞 SQL 의 테이블(before)이 하나도 안 남았으면 더는 그 예제가 아니다. */
+  private void leaveExample(Set<String> before) {
+    Set<String> after = tableNames(generated);
+    if (shown == null || before.isEmpty() || after.isEmpty() || !Collections.disjoint(before, after)) return;
+    shown = null;
+    tree.clearSelection();
+    title.setText("직접 쓴 SQL");
+    about.setText("");
   }
 
   private static Set<String> tableNames(String text) {
@@ -543,8 +549,9 @@ public final class QueryBenchDialog extends DialogWrapper {
   }
 
   /** 지금 문장을 되돌리기에 남긴다(빈 칸 · 같은 문장은 남기지 않는다). */
-  private void remember() {
-    String now = sql.getText();
+  private void remember() { remember(sql.getText()); }
+
+  private void remember(String now) {
     if (now.isBlank() || now.equals(undo.peek())) return;
     undo.push(now);
     while (undo.size() > UNDO_LIMIT) undo.removeLast();
@@ -555,7 +562,10 @@ public final class QueryBenchDialog extends DialogWrapper {
     String last = undo.poll();
     undoAction.setEnabled(!undo.isEmpty());
     if (last == null) return;
+    Set<String> before = tableNames(sql.getText());
     put(last);
+    mine = true;
+    leaveExample(before);
     names.edited(last);
     say("바꾸기 전 문장으로 되돌렸습니다.", false);
   }
@@ -640,10 +650,7 @@ public final class QueryBenchDialog extends DialogWrapper {
 
   /** SQL 이 다른 것으로 바뀌면 앞 SQL 의 결과는 치우고, 설명을 보던 중이면 새 SQL 의 설명을 보인다. */
   private void resetBottom() {
-    if (explaining) {
-      explain();
-      return;
-    }
+    if (explaining) return; // put 이 새 SQL 의 설명으로 바꿔 둔다
     JBLabel hint = label("「실행」 을 누르면 앞 " + PREVIEW_ROWS + "건이 여기에 나옵니다");
     hint.setHorizontalAlignment(JBLabel.CENTER);
     bottom.removeAll();
@@ -803,7 +810,7 @@ public final class QueryBenchDialog extends DialogWrapper {
 
   /** DB · JOIN 방식이 바뀌면 예제를 그 모양으로 다시 보인다. 직접 고친 SQL 은 그대로 둔다. */
   private void refreshExample() {
-    if (shown != null && !touched()) showExample(shown);
+    if (shown != null && !touched() && !mine) showExample(shown);
     else names.edited(sql.getText());
   }
 

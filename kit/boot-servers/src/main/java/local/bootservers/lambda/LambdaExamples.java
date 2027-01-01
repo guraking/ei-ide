@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 람다 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
+ * 「예제 찾기」 람다 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * #! 부품               ← 여러 예제가 같이 쓰는 준비 글(다음 「#! 」 · 「## 」 까지)

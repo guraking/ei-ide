@@ -656,7 +656,7 @@ public final class CronBenchDialog extends DialogWrapper {
         };
     }
 
-    /** 영역 하나: 머리줄 아래 밑줄 한 줄, 그 아래 본문(람다 작업대와 같은 모양). */
+    /** 영역 하나: 머리줄 아래 밑줄 한 줄, 그 아래 본문. */
     private static JComponent column(JComponent head, JComponent body) {
         JPanel top = new JPanel(new BorderLayout());
         top.add(head, BorderLayout.WEST);
@@ -706,7 +706,7 @@ public final class CronBenchDialog extends DialogWrapper {
         };
     }
 
-    /** 탭 대신 머리줄 라디오로 고르는 판 묶음(람다 작업대와 같은 모양 · 높이). */
+    /** 탭 대신 머리줄 라디오로 고르는 판 묶음. */
     private static final class Switch {
         final List<JBRadioButton> radios = new ArrayList<>();
         final JPanel buttons = new JPanel(new GridBagLayout());

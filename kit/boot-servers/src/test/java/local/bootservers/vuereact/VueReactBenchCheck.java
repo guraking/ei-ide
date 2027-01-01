@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 
 /**
- * Vue · React 작업대 점검: 예제 파일 모양 · 수, 예제마다 그림과 JavaScript 코드가 있는지, 파일 묶기(CSS · api).
+ * 「예제 찾기」 Vue · React 점검: 예제 파일 모양 · 수, 예제마다 그림과 JavaScript 코드가 있는지, 파일 묶기(CSS · api).
  * 코드가 실제로 돌고 Vue 와 React 화면이 같은지는 kit/boot-servers/vuereact-verify/verify.js 가 본다.
  */
 public final class VueReactBenchCheck {

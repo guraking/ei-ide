@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Java 문자열 · 숫자 작업대의 AI(말로 코드 만들기 · 테스트 값 추가)가 보내는 글과 답 읽기. IntelliJ 클래스 없이 둔다. */
+/** 「예제 찾기」 문자열 · 숫자의 AI(말로 코드 만들기 · 테스트 값 추가)가 보내는 글과 답 읽기. IntelliJ 클래스 없이 둔다. */
 public final class TextNumAiText {
 
     /** 코드 · 값을 AI 에 보낼 때 앞에서부터 이만큼만. */

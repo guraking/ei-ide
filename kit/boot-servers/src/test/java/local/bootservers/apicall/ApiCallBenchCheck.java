@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * 외부 API 호출 작업대 점검: 예제 파일 모양 · 그룹 · 수, import 합치기.
+ * 「예제 찾기」 외부 API 호출 점검: 예제 파일 모양 · 그룹 · 수, import 합치기.
  * 동작 줄이 실제 호출과 맞는지는 kit/boot-servers/apicall-verify/run.sh 가 본다.
  */
 public final class ApiCallBenchCheck {

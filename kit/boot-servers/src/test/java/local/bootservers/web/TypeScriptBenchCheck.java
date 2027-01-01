@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * TypeScript 작업대 점검: 예제 모양, 타입 체크 · 실행 · 에러 자리.
+ * 「예제 찾기」 TypeScript 점검: 예제 모양, 타입 체크 · 실행 · 에러 자리.
  * node 와 typescript(설치본에 넣는 bundled-plugins/boot-servers/web, 없으면 전역 모듈)가 있으면 예제를 모두 체크하고 돌린다.
  */
 public final class TypeScriptBenchCheck {

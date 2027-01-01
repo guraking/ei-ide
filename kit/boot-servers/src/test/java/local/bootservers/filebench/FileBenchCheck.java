@@ -16,7 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * 파일 처리 작업대 점검(main 자체 점검). 예제 모양 · 미리 돌린 결과가 지금 예제의 것인지 · 라이브러리 없는 예제가 적힌 import 만으로 Java 8 로 컴파일되는지 보고,
+ * 「예제 찾기」 파일 처리 점검(main 자체 점검). 예제 모양 · 미리 돌린 결과가 지금 예제의 것인지 · 라이브러리 없는 예제가 적힌 import 만으로 Java 8 로 컴파일되는지 보고,
  * 그룹마다 첫 예제는 실제로 돌린다. 예제 전부 · 라이브러리 · 서버 예제는 filebench-verify/run.sh 가 돌린다.
  */
 public final class FileBenchCheck {

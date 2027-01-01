@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 
 /**
- * CSS 레이아웃 작업대 점검: 예제 파일 모양 · 그룹 · 수, 바꿀 값이 코드에 있는지, 예제마다 그림이 있는지, React 변환, 들여쓰기.
+ * 「예제 찾기」 CSS 레이아웃 점검: 예제 파일 모양 · 그룹 · 수, 바꿀 값이 코드에 있는지, 예제마다 그림이 있는지, React 변환, 들여쓰기.
  * 예제가 크롬에서 넘치지 않는지는 kit/boot-servers/cssbench-verify/render.js 가 본다.
  */
 public final class CssBenchCheck {

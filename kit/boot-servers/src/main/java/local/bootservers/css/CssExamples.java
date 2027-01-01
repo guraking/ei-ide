@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * CSS 레이아웃 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 · 브라우저 없이 쓰도록 플러그인 안에 둔다.
+ * 「예제 찾기」 CSS 레이아웃 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 · 브라우저 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름

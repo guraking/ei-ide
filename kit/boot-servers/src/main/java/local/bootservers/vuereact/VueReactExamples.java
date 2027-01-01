@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Vue · React 작업대 예제 파일 읽기. 예제 하나는 같은 화면의 Vue 코드와 React 코드(TypeScript)다. 모양:
+ * 「예제 찾기」 Vue · React 예제 파일 읽기. 예제 하나는 같은 화면의 Vue 코드와 React 코드(TypeScript)다. 모양:
  * <pre>
  * ## 그룹
  * ### 제목

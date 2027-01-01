@@ -1089,7 +1089,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         return label;
     }
 
-    /** 탭 대신 머리줄 라디오로 고르는 판 묶음(람다 작업대와 같은 모양). */
+    /** 탭 대신 머리줄 라디오로 고르는 판 묶음. */
     private static final class Switch {
         final List<JBRadioButton> radios = new ArrayList<>();
         final JPanel buttons = new JPanel(new GridBagLayout());

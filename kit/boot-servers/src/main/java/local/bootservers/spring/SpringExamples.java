@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Spring 어노테이션 작업대(EXAMPLES) · 로그인 · 권한 작업대(SECURITY) 예제 모음(jar 안, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
+ * 「예제 찾기」 Spring 어노테이션(EXAMPLES) · 「예제 찾기」 로그인 · 권한(SECURITY) 예제 모음(jar 안, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * --- 동작          ← 「요청 · 상황 | 결과 | 설명」 한 줄에 하나, 한 줄 이상
  * --- 코드 2.7      ← Spring Boot 2.7 코드가 boot27() 로 바꾼 것과 다를 때만
  * --- 동작 2.7      ← Spring Boot 2.7 동작이 다를 때만
- * --- 고치기 전     ← 에러가 나는 코드(로그인 · 권한 작업대의 「401 · 403 원인」)
+ * --- 고치기 전     ← 에러가 나는 코드(「예제 찾기」 로그인 · 권한의 「401 · 403 원인」)
  * --- 확인          ← springbench-verify 가 돌리는 확인 코드. 작업대에는 보이지 않는다(없어도 된다)
  * </pre>
  * 같은 그룹 안에서 제목이 겹치면 안 된다. 영역 앞뒤 빈 줄은 뗀다.

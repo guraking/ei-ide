@@ -1,4 +1,4 @@
-// CSS 레이아웃 작업대 예제를 크롬으로 하나씩 그려 넘침을 점검하고 그림(PNG)을 만든다. 쓰는 법은 README.md.
+// 「예제 찾기」 CSS 레이아웃 예제를 크롬으로 하나씩 그려 넘침을 점검하고 그림(PNG)을 만든다. 쓰는 법은 README.md.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');

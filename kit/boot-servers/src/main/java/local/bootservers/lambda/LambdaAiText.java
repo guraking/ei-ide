@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 람다 작업대의 AI(말로 만들기 · for 문 ↔ 람다 바꾸기)가 보내는 글과 답 읽기. IntelliJ 클래스 없이 둔다. */
+/** 「예제 찾기」 람다의 AI(말로 만들기 · for 문 ↔ 람다 바꾸기)가 보내는 글과 답 읽기. IntelliJ 클래스 없이 둔다. */
 public final class LambdaAiText {
 
     /** 준비 · 코드를 AI 에 보낼 때 앞에서부터 이만큼만. */

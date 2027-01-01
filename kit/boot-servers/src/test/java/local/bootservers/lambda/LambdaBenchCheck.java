@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * 람다 작업대 점검: 예제 파일 모양, 세 칸 엮기 · 줄 번호 바꾸기, 출력 읽기, 단계로 만들기.
+ * 「예제 찾기」 람다 점검: 예제 파일 모양, 세 칸 엮기 · 줄 번호 바꾸기, 출력 읽기, 단계로 만들기.
  * 이 점검을 돌리는 JDK 로 실제 실행도 한다: 단계 조합 전부와 예제 전부가 오류 없이 돌고 람다 · for 문 결과가 같아야 한다.
  */
 public final class LambdaBenchCheck {

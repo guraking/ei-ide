@@ -1,4 +1,4 @@
-// JavaScript 작업대 실행기. JsBenchDialog 가 설치본 Node 로 돌린다(JsBench.command).
+// 「예제 찾기」 JavaScript 실행기. JsBenchDialog 가 설치본 Node 로 돌린다(JsBench.command).
 // 사용: node harness.js <mode> <작업 폴더> <출력 한도(글자)> [typescript lib 폴더]
 //   mode: run-js · run-ts(코드를 돌림), check-ts(타입 체크하고 에러가 없으면 돌림) · exec-ts(check-ts 에서 타입 체크만 뺌, 예제 점검용) · types-ts(타입 체크만, 코드 여러 개는 CODE_SPLIT 로 나눔), tsv · camel · ts · props · pretty(입력 데이터 바꾸기)
 //   작업 폴더: code.txt(코드) · data.txt(입력 데이터)를 UTF-8 로 둔다.
