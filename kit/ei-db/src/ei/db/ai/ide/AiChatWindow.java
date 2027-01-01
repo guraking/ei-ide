@@ -433,7 +433,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     status.setForeground(NamedColorUtil.getInactiveTextColor());
     status.setBorder(JBUI.Borders.empty(4, 6, 0, 6));
     JPanel p = new NonOpaquePanel(new BorderLayout());
-    p.setBorder(JBUI.Borders.empty(4, 10, 8, 10));
+    p.setBorder(JBUI.Borders.empty(4, AiTranscript.SIDE, 8, AiTranscript.SIDE));
     p.add(box, BorderLayout.CENTER);
     p.add(status, BorderLayout.SOUTH);
 
@@ -1540,7 +1540,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 「진행」: 이 정리가 지금 이야기하는 것일 때만 코드를 쓴다. */
   private AiChip goButton(String md) {
-    return AiChip.outlined(EiDbBundle.message("ai.md.go"), () -> {
+    return AiChip.primary(EiDbBundle.message("ai.md.go"), () -> {
       if (busy || switching) setStatus(EiDbBundle.message("ai.busy"));
       else if (paper == null || !paper.md().equals(md)) setStatus(EiDbBundle.message("ai.md.newer"));
       else start(EiDbBundle.message("ai.md.go"), "진행", null, Want.AUTO);

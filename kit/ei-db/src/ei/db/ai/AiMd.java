@@ -33,7 +33,7 @@ public final class AiMd {
   static final String LIKE = "따라 할 것";
   static final String LEAVE = "손대지 않는 곳";
   static final String SETTLED = "정해진 것";
-  static final String ASK = "확인이 필요한 것";
+  public static final String ASK = "확인이 필요한 것";
   /** 있는 것을 고칠 때와 새로 만들 때의 제목들. 차례대로 보인다. */
   private static final List<String> FIXING = List.of(WANT, CAUSE, FIX, LEAVE, ASK);
   private static final List<String> MAKING = List.of(WANT, MAKE, LIKE, LEAVE, ASK);

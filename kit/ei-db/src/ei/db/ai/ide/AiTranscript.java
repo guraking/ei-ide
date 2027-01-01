@@ -23,7 +23,6 @@ import com.intellij.ui.ColorUtil;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.PopupHandler;
 import com.intellij.ui.ScrollPaneFactory;
-import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.panels.NonOpaquePanel;
@@ -36,6 +35,7 @@ import ei.db.DbSettings;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiLinks;
 import ei.db.ai.AiMarkdown;
+import ei.db.ai.AiMd;
 import ei.db.ai.AiSpeed;
 import ei.db.ai.AiSql;
 import ei.db.ai.app.WrapFlow;
@@ -75,8 +75,12 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   /** 바탕색에 글자색을 섞는 정도: 코드 머리 바탕, 질문 바탕, 테두리. */
   private static final double SHADE = 0.07;
   private static final double QUESTION = 0.10;
+  /** 묶음(답할 것 · 고친 파일)의 바탕. */
+  static final double CARD = 0.04;
   private static final double LINE = 0.18;
   private static final int GAP = 8;
+  /** 창 가장자리와 대화 · 질문 상자 사이. */
+  static final int SIDE = 14;
   /** 말풍선이 넓어질 수 있는 대화 폭의 비율. */
   private static final double BUBBLE = 0.85;
   /** 긴 질문은 이만큼만 보이고 접는다: 줄 수 · 글자 수. */
@@ -101,13 +105,13 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   private final JComponent empty;
 
   AiTranscript(Project project, Putter putter, BiConsumer<String, JComponent> run, JComponent empty) {
-    super(new Stack(2 * GAP));
+    super(new Stack(3 * GAP));
     this.empty = empty;
     this.project = project;
     this.putter = putter;
     this.run = run;
     setBackground(background());
-    setBorder(JBUI.Borders.empty(GAP, 10));
+    setBorder(JBUI.Borders.empty(GAP, SIDE));
     scroll = ScrollPaneFactory.createScrollPane(this, true);
     scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
     scroll.getViewport().setBackground(background());
@@ -196,7 +200,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     return JBColor.lazy(() -> ColorUtil.mix(JBUI.CurrentTheme.ToolWindow.background(), UIUtil.getLabelForeground(), amount));
   }
 
-  /** 오른쪽 둥근 말풍선. 짧으면 글 폭만큼, 길면 대화 폭의 BUBBLE 까지 넓어진다. */
+  /** 오른쪽 둥근 말풍선. 짧으면 글 폭만큼, 길면 대화 폭의 BUBBLE 까지 넓어진다. 보낸 시각과 복사는 말풍선 왼쪽 아래. */
   private static JComponent question(String text, @Nullable LocalTime at) {
     String head = head(text);
     boolean folds = head.length() < text.stripTrailing().length();
@@ -206,16 +210,19 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     JPanel bubble = new AiChip.Box(new BorderLayout(), mix(QUESTION));
     bubble.setBorder(JBUI.Borders.empty(GAP, 12));
     bubble.add(area, BorderLayout.CENTER);
+    JPanel side = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
+    if (at != null) side.add(gray(at.format(CLOCK)));
+    side.add(copyButton(EiDbBundle.message("ai.copy.question"), () -> text));
     JPanel row = new NonOpaquePanel((LayoutManager)null) {
       private Dimension bubbleSize() {
         Insets in = bubble.getInsets();
-        int side = in.left + in.right;
+        int pad = in.left + in.right;
         FontMetrics fm = area.getFontMetrics(area.getFont());
         int natural = 0;
         for (String line : area.getText().split("\n")) natural = Math.max(natural, fm.stringWidth(line));
         // 줄 끝 커서 자리까지 있어야 마지막 글자가 다음 줄로 밀리지 않는다.
-        int width = Math.min(natural + side + JBUI.scale(2), (int)(getWidth() * BUBBLE));
-        area.setSize(Math.max(1, width - side), Short.MAX_VALUE);
+        int width = Math.min(natural + pad + JBUI.scale(2), Math.min((int)(getWidth() * BUBBLE), getWidth() - side.getPreferredSize().width));
+        area.setSize(Math.max(1, width - pad), Short.MAX_VALUE);
         return new Dimension(width, area.getPreferredSize().height + in.top + in.bottom);
       }
 
@@ -228,26 +235,26 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       public void doLayout() {
         Dimension d = bubbleSize();
         bubble.setBounds(getWidth() - d.width, 0, d.width, d.height);
+        Dimension s = side.getPreferredSize();
+        side.setBounds(getWidth() - d.width - s.width, d.height - s.height, s.width, s.height);
       }
     };
     row.add(bubble);
-    JPanel under = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(2), 0));
-    if (folds) {
-      String all = EiDbBundle.message("ai.question.all", text.lines().count());
-      ActionLink[] link = new ActionLink[1];
-      link[0] = new ActionLink(all, e -> {
-        boolean open = link[0].getText().equals(all);
-        area.setText(open ? text : head + "…");
-        link[0].setText(open ? EiDbBundle.message("ai.question.fold") : all);
-      });
-      link[0].setFont(JBFont.small());
-      under.add(link[0]);
-    }
-    if (at != null) under.add(gray(at.format(CLOCK)));
-    under.add(copyButton(EiDbBundle.message("ai.copy.question"), () -> text));
+    row.add(side);
     JPanel all = new NonOpaquePanel(new Stack(2));
     all.add(row);
-    all.add(under);
+    if (folds) {
+      String more = EiDbBundle.message("ai.question.all", text.lines().count());
+      AiChip[] link = new AiChip[1];
+      link[0] = AiChip.quiet(more, null, () -> {
+        boolean open = link[0].getText().equals(more);
+        area.setText(open ? text : head + "…");
+        link[0].setText(open ? EiDbBundle.message("ai.question.fold") : more);
+      });
+      JPanel under = new NonOpaquePanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+      under.add(link[0]);
+      all.add(under);
+    }
     return all;
   }
 
@@ -359,6 +366,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 답의 이름에 링크를 다는 일. 답이 끝나고 정해진다. */
     private @Nullable UnaryOperator<String> linker;
     private Consumer<String> go = to -> {};
+    /** 답의 맨 아래 한 줄: 왼쪽에 단추, 오른쪽 끝에 시각과 복사. */
+    private @Nullable JPanel foot;
 
     /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 아이콘. */
     private Turn(JComponent question) {
@@ -427,32 +436,33 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     void error(String text) {
       JBTextArea area = plain(text);
       area.setForeground(NamedColorUtil.getErrorForeground());
-      following(() -> add(area));
+      above(area);
     }
+
+    private void above(JComponent c) { following(() -> add(c, foot == null ? -1 : getComponentZOrder(foot))); }
 
     void note(String text) {
       JBLabel label = new JBLabel(text);
       label.setForeground(NamedColorUtil.getInactiveTextColor());
-      following(() -> add(label));
+      above(label);
     }
 
     /** 답 아래에 적는, 다음 말을 보낼 때까지의 안내. */
     void hint(String text) {
       JBTextArea area = plain(text);
       passing.add(area);
-      following(() -> add(area));
+      above(area);
     }
 
     /** 답 아래 한 줄에 놓는 단추들. 다음 말을 보내면 keep 만 남는다. */
     void action(List<AiChip> buttons, @Nullable AiChip keep) {
-      JPanel row = new AiChip.Row(6);
-      for (AiChip b : buttons) row.add(b);
-      if (keep == null) passing.add(row);
-      else {
-        passing.addAll(buttons);
-        row.add(keep);
-      }
-      following(() -> add(row));
+      passing.addAll(buttons);
+      following(() -> {
+        if (foot == null) add(foot = new AiChip.Row(6));
+        int at = 0;
+        for (AiChip b : buttons) foot.add(b, at++);
+        if (keep != null) foot.add(keep, at);
+      });
     }
 
     void files(AiFilesPanel panel) { following(() -> add(panel)); }
@@ -468,15 +478,20 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 답을 다 받았다: 답 전체(text)를 복사하는 아이콘을 단다. */
     void copyable(String text) {
       JBLabel time = gray(finished(started, speed));
-      time.setToolTipText(speedTip(speed));
+      // 창이 좁으면 글이 … 로 줄어 툴팁에도 적는다.
+      String tip = speedTip(speed);
+      time.setToolTipText(tip == null ? time.getText() : "<html>" + time.getText() + "<br>" + tip + "</html>");
       copyable(text, time);
     }
 
     /** time 이 null 이면 걸린 시간을 적지 않는다. */
     void copyable(String text, @Nullable JBLabel time) {
-      JPanel row = new NonOpaquePanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(2), 0));
-      row.add(copyButton(EiDbBundle.message("ai.copy.answer"), () -> text));
-      if (time != null) row.add(time);
+      JPanel end = new AiChip.Row(2);
+      end.add(copyButton(EiDbBundle.message("ai.copy.answer"), () -> text));
+      if (time != null) end.add(time);
+      AiChip.Row row = new AiChip.Row(6).last(end);
+      row.yields(end);
+      foot = row;
       following(() -> add(row));
     }
 
@@ -499,7 +514,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 앞에서 그린 조각은 두고 달라진 조각만 고친다. */
     private void render() {
       if (disposed || getParent() == null) return;
-      List<AiMarkdown.Block> blocks = AiMarkdown.parse(answer.toString());
+      List<AiMarkdown.Block> blocks = asked(AiMarkdown.parse(answer.toString()));
       following(() -> {
         if (!blocks.isEmpty()) waited();
         for (int i = 0; i < blocks.size(); i++) {
@@ -532,11 +547,29 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
   }
 
+  /** 답할 질문이 든 절을 따로 뗀다. 뗀 조각의 lang 은 ASK 다. */
+  private static List<AiMarkdown.Block> asked(List<AiMarkdown.Block> blocks) {
+    List<AiMarkdown.Block> out = new ArrayList<>();
+    for (AiMarkdown.Block b : blocks) {
+      int at = b.code() ? -1 : b.text().indexOf("<h2>" + AiMd.ASK + "</h2>");
+      int next = at < 0 ? -1 : b.text().indexOf("<h2>", at + 1);
+      int end = next < 0 ? b.text().length() : next;
+      if (at < 0 || !b.text().substring(at, end).contains("<ol")) {
+        out.add(b);
+        continue;
+      }
+      if (at > 0) out.add(new AiMarkdown.Block(false, "", b.text().substring(0, at), b.closed()));
+      out.add(new AiMarkdown.Block(false, AiMd.ASK, b.text().substring(at, end).replace("<ol ", "<ol style='margin-bottom: 0' "), b.closed()));
+      if (next > 0) out.add(new AiMarkdown.Block(false, "", b.text().substring(next), b.closed()));
+    }
+    return out;
+  }
+
   static Foldable foldable(@Nullable Icon icon, String title, List<String> lines) { return new Foldable(icon, title, String.join("\n", lines)); }
 
   /** 한 줄로 접어 두고 누르면 글이 펼쳐진다. */
   static final class Foldable extends NonOpaquePanel {
-    private final ActionLink link;
+    private final AiChip link;
     private final JBTextArea list;
 
     private Foldable(@Nullable Icon icon, String title, String text) {
@@ -545,19 +578,19 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       list.setForeground(NamedColorUtil.getInactiveTextColor());
       list.setBorder(JBUI.Borders.emptyLeft(20));
       list.setVisible(false);
-      link = new ActionLink(title);
+      link = AiChip.quiet(title, AllIcons.General.ArrowRight, () -> unfold());
       link.setToolTipText(title);
-      link.setIcon(AllIcons.General.ArrowRight);
-      link.addActionListener(e -> {
-        list.setVisible(!list.isVisible());
-        link.setIcon(list.isVisible() ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
-        revalidate();
-      });
-      JPanel head = new AiChip.Row(icon == null ? 0 : 6);
+      JPanel head = new AiChip.Row(icon == null ? 0 : 4);
       if (icon != null) head.add(new JBLabel(icon));
       head.add(link);
       add(head);
       add(list);
+    }
+
+    private void unfold() {
+      list.setVisible(!list.isVisible());
+      link.setIcon(list.isVisible() ? AllIcons.General.ArrowDown : AllIcons.General.ArrowRight);
+      revalidate();
     }
 
     private void show(String title, String text) {
@@ -585,20 +618,29 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
   private static final class TextView implements View {
     private final HtmlPane pane;
+    private final JComponent component;
+    private final String lang;
     private final Turn turn;
     private String html = "";
 
     TextView(Turn turn, AiMarkdown.Block b) {
       this.turn = turn;
+      lang = b.lang();
       pane = new HtmlPane(to -> turn.go.accept(to));
+      if (lang.isEmpty()) component = pane;
+      else {
+        component = new AiChip.Box(new BorderLayout(), mix(CARD));
+        component.setBorder(JBUI.Borders.empty(10, 12, 2, 12));
+        component.add(pane);
+      }
       show(b);
     }
 
     // 긴 경로는 줄 끝에서 잘려 파일 이름이 안 보인다. 링크를 단 뒤에 이름만 남긴다.
     private void link() { pane.show(AiLinks.brief(turn.linker == null ? html : turn.linker.apply(html))); }
 
-    @Override public JComponent component() { return pane; }
-    @Override public boolean accepts(AiMarkdown.Block b) { return !b.code(); }
+    @Override public JComponent component() { return component; }
+    @Override public boolean accepts(AiMarkdown.Block b) { return !b.code() && b.lang().equals(lang); }
 
     @Override
     public void show(AiMarkdown.Block b) {
@@ -612,6 +654,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   static final class HtmlPane extends JEditorPane {
     /** 이 앞글자의 링크는 소스의 자리다. */
     static final String SOURCE = "moa:";
+    /** 글 크기에 견준 제목의 크기. */
+    private static final double TITLE = 1.4;
+    private static final double SECTION = 1.15;
     private String body;
 
     HtmlPane() { this(to -> {}); }
@@ -641,8 +686,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       for (String rule : List.of(
         "body { margin: 0; font-family: '" + font.getFamily() + "'; font-size: " + size + "pt; color: " + ColorUtil.toHtmlColor(UIUtil.getLabelForeground()) + " }",
         "p { margin: 0 0 " + size * 3 / 4 + "px 0; line-height: " + LINE_HEIGHT + " }",
-        "h1, h2 { font-size: " + size * 3 / 2 + "pt; margin: " + size * 5 / 4 + "px 0 " + size * 3 / 4 + "px 0 }",
-        "h3, h4, h5, h6 { font-size: " + size * 5 / 4 + "pt; margin: " + size * 5 / 4 + "px 0 " + size * 2 / 3 + "px 0 }",
+        "h1 { font-size: " + Math.round(size * TITLE) + "pt; margin: " + size + "px 0 " + size * 3 / 4 + "px 0 }",
+        "h2 { font-size: " + Math.round(size * SECTION) + "pt; margin: " + size * 3 / 4 + "px 0 " + size / 2 + "px 0 }",
+        "h3, h4, h5, h6 { font-size: " + size + "pt; margin: " + size + "px 0 " + size / 2 + "px 0 }",
         "ul, ol { margin: 0 0 " + size * 3 / 4 + "px " + size * 3 / 2 + "px }",
         "li ul, li ol { margin-top: " + size / 3 + "px; margin-bottom: 0 }",
         "li { margin: 0 0 " + size / 2 + "px 0; line-height: " + LINE_HEIGHT + " }",
@@ -654,7 +700,8 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
         kit.getStyleSheet().addRule(rule);
       }
       setEditorKit(kit);
-      setText("<html><body>" + html + "</body></html>");
+      // 맨 앞의 제목 위는 칸 사이 간격이 이미 띄운다.
+      setText("<html><body>" + html.replaceFirst("^<h([1-6])>", "<h$1 style='margin-top: 0'>") + "</body></html>");
     }
 
     @Override

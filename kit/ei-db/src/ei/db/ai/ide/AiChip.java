@@ -34,6 +34,10 @@ final class AiChip extends JToggleButton {
 
   private final boolean toggles;
   private boolean outlined;
+  /** 대화에서 다음에 할 일 하나. 「보내기」 와 같은 파란 바탕. */
+  private boolean primary;
+  /** 바탕 없이 흐린 글자만 있다가 마우스를 올리면 진해진다. */
+  private boolean quiet;
   /** 질문에 붙이는 파일. 켜면 붙고 끄면 흐려진다. */
   private boolean attachment;
 
@@ -80,6 +84,25 @@ final class AiChip extends JToggleButton {
     return c;
   }
 
+  /** 다음에 할 일의 버튼. */
+  static AiChip primary(String text, Runnable run) {
+    AiChip c = button(text, null, null, run);
+    c.primary = true;
+    return c;
+  }
+
+  /** 접힌 글의 머리. */
+  static AiChip quiet(String text, Icon icon, Runnable run) {
+    AiChip c = button(text, icon, null, run);
+    c.quiet = true;
+    c.setHorizontalAlignment(LEFT);
+    c.setHorizontalTextPosition(LEADING);
+    c.setBorder(JBUI.Borders.empty(2, 0));
+    return c;
+  }
+
+  private boolean hovered() { return isEnabled() && (getModel().isRollover() || getModel().isPressed()); }
+
   @Override
   public void updateUI() {
     setUI(new BasicToggleButtonUI() {
@@ -92,7 +115,7 @@ final class AiChip extends JToggleButton {
       }
     });
     setFont(JBFont.label());
-    setBorder(JBUI.Borders.empty(3, 6));
+    setBorder(JBUI.Borders.empty(quiet ? 2 : 3, quiet ? 0 : 6));
   }
 
   /** 글이 길어도 놓인 줄의 폭을 넘지 않는다(넘는 글은 … 로 줄어든다). Row 는 스스로 줄인다. */
@@ -110,6 +133,8 @@ final class AiChip extends JToggleButton {
 
   @Override
   public Color getForeground() {
+    if (primary && isEnabled()) return Send.WHITE;
+    if (quiet) return hovered() ? UIUtil.getLabelForeground() : NamedColorUtil.getInactiveTextColor();
     return !isEnabled() || toggles && !isSelected() ? NamedColorUtil.getInactiveTextColor() : UIUtil.getLabelForeground();
   }
 
@@ -118,9 +143,13 @@ final class AiChip extends JToggleButton {
     Graphics2D g2 = (Graphics2D)g.create();
     GraphicsUtil.setupAAPainting(g2);
     boolean on = toggles && isSelected();
-    boolean hover = isEnabled() && (getModel().isRollover() || getModel().isPressed());
+    boolean hover = hovered() && !quiet;
     boolean filled = on && !attachment;
-    if (filled || hover) {
+    if (primary && isEnabled()) {
+      g2.setColor(hover ? ColorUtil.mix(accent(), Send.WHITE, LINE) : accent());
+      g2.fill(shape(this, 0));
+    }
+    else if (filled || hover) {
       g2.setColor(filled ? ColorUtil.mix(JBUI.CurrentTheme.ToolWindow.background(), accent(), ON) : AiTranscript.mix(HOVER));
       g2.fill(shape(this, 0));
     }
