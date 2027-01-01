@@ -11,8 +11,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 테스트 값의 시간대 · 국가 자리를 전 세계 지역 목록에서 고르기(IntelliJ 클래스 없음).
- * 목록은 jar 안 zones.tsv: 국가 코드 · 나라 · 시간대 이름 · 도시. 나라마다 첫 줄이 대표 시간대다(DateUtil.zoneOfCountry 와 같다).
+ * 테스트 값의 타임존 · 국가 자리를 전 세계 지역 목록에서 고르기(IntelliJ 클래스 없음).
+ * 목록은 jar 안 zones.tsv: 국가 코드 · 나라 · 타임존 이름 · 도시. 나라마다 첫 줄이 대표 타임존이다(DateUtil.zoneOfCountry 와 같다).
  */
 final class ZonePick {
 
@@ -28,7 +28,7 @@ final class ZonePick {
         }
     }
 
-    /** 테스트 값에서 바꿀 자리. country 면 국가 코드, 아니면 시간대 이름을 넣는다. */
+    /** 테스트 값에서 바꿀 자리. country 면 국가 코드, 아니면 타임존 이름을 넣는다. */
     record Spot(int start, int end, String param, boolean country) {
     }
 
@@ -49,7 +49,7 @@ final class ZonePick {
         }
     }
 
-    /** 나라마다 한 줄(대표 시간대). */
+    /** 나라마다 한 줄(대표 타임존). */
     static List<Zone> countries(List<Zone> zones) {
         List<Zone> out = new ArrayList<>();
         String last = NO_COUNTRY;
@@ -75,7 +75,7 @@ final class ZonePick {
         return p.type().equals("String") && (ZONE_PARAMS.contains(p.name()) || p.name().equals(COUNTRY_PARAM));
     }
 
-    /** 커서가 있는 줄에서 바꿀 자리. 커서가 시간대 · 국가 자리에 있으면 그곳, 아니면 그 줄의 첫 자리. 줄의 값 수가 맞지 않으면 null. */
+    /** 커서가 있는 줄에서 바꿀 자리. 커서가 타임존 · 국가 자리에 있으면 그곳, 아니면 그 줄의 첫 자리. 줄의 값 수가 맞지 않으면 null. */
     static Spot spot(List<TextNumBench.Param> params, String values, int caret) {
         int lineStart = values.lastIndexOf('\n', caret - 1) + 1;
         int lineEnd = values.indexOf('\n', caret);

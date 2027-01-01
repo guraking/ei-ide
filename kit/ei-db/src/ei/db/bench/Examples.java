@@ -15420,7 +15420,7 @@ public final class Examples {
                  r.ROLE_ID
                , CASE WHEN (8 & 4) = 4 THEN 'Y' ELSE 'N' END AS HAS_FLAG_4
             FROM ROLE_USER r"""),
-      new Example("Oracle 펑션", "FROM_TZ · SYS_EXTRACT_UTC (시간대 바꾸기)", "한국 시각 ↔ 세계 표준시. 해외 법인 · 인터페이스 시각 맞출 때.",
+      new Example("Oracle 펑션", "FROM_TZ · SYS_EXTRACT_UTC (타임존 바꾸기)", "한국 시각 ↔ 세계 표준시. 해외 법인 · 인터페이스 시각 맞출 때.",
           """
           SELECT
                  FROM_TZ(CAST(SYSDATE AS TIMESTAMP), 'Asia/Seoul') AT TIME ZONE 'UTC' AS UTC_TIME

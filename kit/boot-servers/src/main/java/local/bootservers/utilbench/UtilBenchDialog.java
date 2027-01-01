@@ -118,7 +118,7 @@ public final class UtilBenchDialog extends DialogWrapper {
     private static final String RUN_SHORTCUT = "control ENTER";
     /** 메서드를 고른 뒤 이만큼 기다렸다가 실행한다. 그 사이 체크 상자를 누른 것이면 실행하지 않는다. */
     private static final int RUN_DELAY_MS = 300;
-    /** 시간대를 받는 메서드는 테스트 값을 고치고 이만큼 멈추면 다시 실행한다. */
+    /** 타임존을 받는 메서드는 테스트 값을 고치고 이만큼 멈추면 다시 실행한다. */
     private static final int VALUES_DELAY_MS = 700;
     /** 이 패키지로 시작하는 import 는 JDK 에 있어 프로젝트에서 찾지 않는다. */
     private static final String JDK_PACKAGE = "java.";
@@ -698,7 +698,7 @@ public final class UtilBenchDialog extends DialogWrapper {
         zoneLink.setVisible(ZonePick.pickable(TextNumBench.params(newParams)));
     }
 
-    /** 커서가 있는 줄의 시간대 · 국가 자리를 전 세계 지역 목록에서 찾아 바꾼다. 나라 · 도시 · 시간대 이름으로 찾는다. */
+    /** 커서가 있는 줄의 타임존 · 국가 자리를 전 세계 지역 목록에서 찾아 바꾼다. 나라 · 도시 · 타임존 이름으로 찾는다. */
     private void pickZone() {
         ZonePick.Spot spot;
         try {

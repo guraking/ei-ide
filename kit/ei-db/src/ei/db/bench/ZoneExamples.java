@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 해외 시간 예제: 지역 사이 변환 · 로그인한 사용자의 국가 시간으로 보기와 저장 · 사용자 시간대 기간 조회.
+ * 해외 시간 예제: 지역 사이 변환 · 로그인한 사용자의 국가 시간으로 보기와 저장 · 사용자 타임존 기간 조회.
  * 테이블은 ISSUE(일시는 UTC 로 저장) · USERS(COUNTRY_CD 와, 국가만으로 정할 수 없을 때 쓰는 TIME_ZONE) · COUNTRY(국가마다 COUNTRY_NM 과 대표 TIME_ZONE) 로 통일한다.
  * MySQL 은 CONVERT_TZ 를 쓰므로 MYSQL 에 따로 쓴 글을 둔다.
  * 모든 글은 Oracle 23ai · PostgreSQL 16 · MySQL 8.0 에서 같은 데이터로 실행해 결과를 비교했다.
@@ -12,7 +12,7 @@ import java.util.Map;
 final class ZoneExamples {
   private ZoneExamples() {}
 
-  private static final String GROUP = "실무 기본 · 해외 시간 / 사용자 시간대";
+  private static final String GROUP = "실무 기본 · 해외 시간 / 사용자 타임존";
 
   private static final String SAME_NO_ZONE =
       """
@@ -28,7 +28,7 @@ final class ZoneExamples {
              u.USER_ID""";
 
   static final List<Examples.Example> ALL = List.of(
-      new Examples.Example(GROUP, "국가 코드 · 국가 이름 · 시간대 이름 적는 법 (많이 쓰는 나라)", "한국은 KR · Asia/Seoul, 미국 동부는 US · America/New_York 처럼 적습니다. 국가 코드는 두 글자, 시간대 이름은 「대륙/도시」 이고 대소문자까지 그대로 씁니다. 미국 · 캐나다 · 호주 · 러시아는 지역마다 한 줄입니다. 여기 없는 나라는 「쓸 수 있는 시간대 이름 찾기」 로 찾습니다.",
+      new Examples.Example(GROUP, "국가 코드 · 국가 이름 · 타임존 이름 적는 법 (많이 쓰는 나라)", "한국은 KR · Asia/Seoul, 미국 동부는 US · America/New_York 처럼 적습니다. 국가 코드는 두 글자, 타임존 이름은 「대륙/도시」 이고 대소문자까지 그대로 씁니다. 미국 · 캐나다 · 호주 · 러시아는 지역마다 한 줄입니다. 여기 없는 나라는 「쓸 수 있는 타임존 이름 찾기」 로 찾습니다.",
           """
           SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE FROM DUAL
           UNION ALL SELECT 'JP', '일본', 'Asia/Tokyo' FROM DUAL
@@ -123,7 +123,7 @@ final class ZoneExamples {
           UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland'
           UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo'
           UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg'"""),
-      new Examples.Example(GROUP, "국가 테이블에 국가 이름과 시간대 넣기 (국가마다 한 줄)", "아래 사용자 국가 시간 예제들이 쓰는 COUNTRY 테이블을 채웁니다. 시간대가 여럿인 나라는 대표 하나만 넣고(미국은 뉴욕), 다른 지역 사용자는 USERS.TIME_ZONE 에 따로 적습니다. 필요 없는 나라는 줄을 지웁니다.",
+      new Examples.Example(GROUP, "국가 테이블에 국가 이름과 타임존 넣기 (국가마다 한 줄)", "아래 사용자 국가 시간 예제들이 쓰는 COUNTRY 테이블을 채웁니다. 타임존이 여럿인 나라는 대표 하나만 넣고(미국은 뉴욕), 다른 지역 사용자는 USERS.TIME_ZONE 에 따로 적습니다. 필요 없는 나라는 줄을 지웁니다.",
           """
           INSERT INTO COUNTRY (COUNTRY_CD, COUNTRY_NM, TIME_ZONE)
           SELECT 'KR' AS COUNTRY_CD, '한국' AS COUNTRY_NM, 'Asia/Seoul' AS TIME_ZONE FROM DUAL
@@ -206,7 +206,7 @@ final class ZoneExamples {
           UNION ALL SELECT 'NZ', '뉴질랜드', 'Pacific/Auckland'
           UNION ALL SELECT 'EG', '이집트', 'Africa/Cairo'
           UNION ALL SELECT 'ZA', '남아프리카공화국', 'Africa/Johannesburg'"""),
-      new Examples.Example(GROUP, "해외 시간을 한국 시간으로 바꾸기 (지역을 바인드로)", "해외 법인이 보낸 현지 시각(:localDt, 예: 2026-12-20 09:30)을 한국 시간으로 바꿉니다. :zone 은 America/New_York · Europe/Berlin 처럼 시간대 이름이고, 서머타임은 날짜에 맞춰 저절로 계산됩니다.",
+      new Examples.Example(GROUP, "해외 시간을 한국 시간으로 바꾸기 (지역을 바인드로)", "해외 법인이 보낸 현지 시각(:localDt, 예: 2026-12-20 09:30)을 한국 시간으로 바꿉니다. :zone 은 America/New_York · Europe/Berlin 처럼 타임존 이름이고, 서머타임은 날짜에 맞춰 저절로 계산됩니다.",
           """
           SELECT
                  TO_CHAR(FROM_TZ(TO_TIMESTAMP(:localDt, 'YYYY-MM-DD HH24:MI'), :zone) AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS KST_DT
@@ -291,7 +291,7 @@ final class ZoneExamples {
                , TO_CHAR(NOW() AT TIME ZONE 'Europe/London', 'MM-DD HH24:MI') AS GB_DT
                , TO_CHAR(NOW() AT TIME ZONE 'America/New_York', 'MM-DD HH24:MI') AS US_EAST_DT
                , TO_CHAR(NOW() AT TIME ZONE 'America/Sao_Paulo', 'MM-DD HH24:MI') AS BR_DT"""),
-      new Examples.Example(GROUP, "로그인한 사용자의 시간대 구하기 (계정 시간대 → 국가 → 한국)", "계정에 시간대가 있으면 그것, 없으면 국가의 대표 시간대, 국가도 없으면 한국. 미국 · 호주처럼 시간대가 여럿인 나라는 국가만으로 정할 수 없어 계정에 시간대를 따로 둡니다. COUNTRY 는 국가 코드마다 대표 시간대(TIME_ZONE)를 둔 테이블입니다.",
+      new Examples.Example(GROUP, "로그인한 사용자의 타임존 구하기 (계정 타임존 → 국가 → 한국)", "계정에 타임존이 있으면 그것, 없으면 국가의 대표 타임존, 국가도 없으면 한국. 미국 · 호주처럼 타임존이 여럿인 나라는 국가만으로 정할 수 없어 계정에 타임존을 따로 둡니다. COUNTRY 는 국가 코드마다 대표 타임존(TIME_ZONE)를 둔 테이블입니다.",
           """
           SELECT
                  u.USER_ID
@@ -345,7 +345,7 @@ final class ZoneExamples {
            CROSS JOIN ME m
            ORDER BY
                  i.REG_DT DESC"""),
-      new Examples.Example(GROUP, "사용자가 자기 나라 시간으로 입력한 일시를 UTC 로 저장하기", "화면에서 받은 사용자 시각(:localDt, 예: 2026-12-20 09:30)을 그 사용자의 시간대로 읽어 UTC 로 바꿔 저장합니다. 조회할 때 사용자 시간으로 되돌리면 입력한 시각이 그대로 보입니다.",
+      new Examples.Example(GROUP, "사용자가 자기 나라 시간으로 입력한 일시를 UTC 로 저장하기", "화면에서 받은 사용자 시각(:localDt, 예: 2026-12-20 09:30)을 그 사용자의 타임존으로 읽어 UTC 로 바꿔 저장합니다. 조회할 때 사용자 시간으로 되돌리면 입력한 시각이 그대로 보입니다.",
           """
           UPDATE ISSUE
              SET CLOSE_DT = CAST(FROM_TZ(TO_TIMESTAMP(:localDt, 'YYYY-MM-DD HH24:MI'), (
@@ -368,7 +368,7 @@ final class ZoneExamples {
                    WHERE u.USER_ID = :userId
                  )) AT TIME ZONE 'UTC'
            WHERE ISSUE_NO = :issueNo"""),
-      new Examples.Example(GROUP, "사용자가 고른 기간을 사용자 시간대로 조회하기", "화면에서 고른 :fromDt ~ :toDt(예: 2026-12-01 ~ 2026-12-31)의 0시를 사용자 시간대로 읽어 UTC 로 바꾼 뒤 비교합니다. 칼럼이 아니라 조건 값을 바꾸므로 REG_DT 인덱스를 탑니다.",
+      new Examples.Example(GROUP, "사용자가 고른 기간을 사용자 타임존으로 조회하기", "화면에서 고른 :fromDt ~ :toDt(예: 2026-12-01 ~ 2026-12-31)의 0시를 사용자 타임존으로 읽어 UTC 로 바꾼 뒤 비교합니다. 칼럼이 아니라 조건 값을 바꾸므로 REG_DT 인덱스를 탑니다.",
           """
           WITH ME AS (
               SELECT
@@ -407,7 +407,7 @@ final class ZoneExamples {
              AND i.REG_DT < ((CAST(:toDt AS TIMESTAMP) + INTERVAL '1 DAY') AT TIME ZONE m.TZ) AT TIME ZONE 'UTC'
            ORDER BY
                  i.REG_DT"""),
-      new Examples.Example(GROUP, "사용자 나라의 오늘 등록한 것만 보기", "「오늘」 은 나라마다 시작하는 때가 다릅니다. 사용자 시간대의 오늘 0시부터 내일 0시 전까지를 UTC 로 바꿔 찾습니다.",
+      new Examples.Example(GROUP, "사용자 나라의 오늘 등록한 것만 보기", "「오늘」 은 나라마다 시작하는 때가 다릅니다. 사용자 타임존의 오늘 0시부터 내일 0시 전까지를 UTC 로 바꿔 찾습니다.",
           """
           WITH ME AS (
               SELECT
@@ -442,7 +442,7 @@ final class ZoneExamples {
            CROSS JOIN ME m
            WHERE i.REG_DT >= (DATE_TRUNC('DAY', NOW() AT TIME ZONE m.TZ) AT TIME ZONE m.TZ) AT TIME ZONE 'UTC'
              AND i.REG_DT < ((DATE_TRUNC('DAY', NOW() AT TIME ZONE m.TZ) + INTERVAL '1 DAY') AT TIME ZONE m.TZ) AT TIME ZONE 'UTC'"""),
-      new Examples.Example(GROUP, "사용자 시간대로 날짜를 잘라 날짜별 건수 세기", "UTC 그대로 날짜를 자르면 아침 일찍 등록한 것이 전날로 들어갑니다. 사용자 시간으로 바꾼 뒤 날짜를 잘라 셉니다.",
+      new Examples.Example(GROUP, "사용자 타임존으로 날짜를 잘라 날짜별 건수 세기", "UTC 그대로 날짜를 자르면 아침 일찍 등록한 것이 전날로 들어갑니다. 사용자 시간으로 바꾼 뒤 날짜를 잘라 셉니다.",
           """
           WITH ME AS (
               SELECT
@@ -502,7 +502,7 @@ final class ZoneExamples {
               ON u.USER_ID = i.OWNER_ID
             LEFT JOIN COUNTRY c
               ON c.COUNTRY_CD = u.COUNTRY_CD"""),
-      new Examples.Example(GROUP, "국가만으로 시간을 정할 수 없는 사용자 찾기 (시간대가 여럿인 나라)", "계정에 시간대가 비었는데 국가도 없거나, 미국 · 캐나다 · 브라질 · 러시아 · 호주처럼 시간대가 여럿인 나라의 사용자. 이 사용자에게 시간대를 고르게 하면 됩니다.",
+      new Examples.Example(GROUP, "국가만으로 시간을 정할 수 없는 사용자 찾기 (타임존이 여럿인 나라)", "계정에 타임존이 비었는데 국가도 없거나, 미국 · 캐나다 · 브라질 · 러시아 · 호주처럼 타임존이 여럿인 나라의 사용자. 이 사용자에게 타임존을 고르게 하면 됩니다.",
           SAME_NO_ZONE,
           SAME_NO_ZONE),
       new Examples.Example(GROUP, "서머타임 때문에 시차가 달라지는 것 확인", "같은 뉴욕 아침 9시가 겨울에는 한국 23시, 여름에는 22시입니다. 「- 14시간」 처럼 숫자로 빼면 여름에 한 시간씩 틀립니다.",
@@ -523,7 +523,7 @@ final class ZoneExamples {
           """
           SELECT
                  ROUND(EXTRACT(EPOCH FROM (NOW() AT TIME ZONE :zone) - (NOW() AT TIME ZONE 'Asia/Seoul')) / 3600, 2) AS DIFF_HOURS"""),
-      new Examples.Example(GROUP, "쓸 수 있는 시간대 이름 찾기 (전 세계 목록)", "도시 이름으로 시간대 이름을 찾습니다(:city 에 new_york · berlin · prague 처럼 영어로). 비우면 전 세계 목록이 나옵니다. MySQL 은 시간대 테이블이 비어 있으면 0건이고, 이때 CONVERT_TZ 도 NULL 을 돌려줍니다.",
+      new Examples.Example(GROUP, "쓸 수 있는 타임존 이름 찾기 (전 세계 목록)", "도시 이름으로 타임존 이름을 찾습니다(:city 에 new_york · berlin · prague 처럼 영어로). 비우면 전 세계 목록이 나옵니다. MySQL 은 타임존 테이블이 비어 있으면 0건이고, 이때 CONVERT_TZ 도 NULL 을 돌려줍니다.",
           """
           SELECT DISTINCT
                  t.TZNAME AS TZ
@@ -619,7 +619,7 @@ final class ZoneExamples {
                    WHERE u.USER_ID = :userId
                  ), 'UTC')
            WHERE ISSUE_NO = :issueNo"""),
-      Map.entry("사용자가 고른 기간을 사용자 시간대로 조회하기",
+      Map.entry("사용자가 고른 기간을 사용자 타임존으로 조회하기",
           """
           WITH ME AS (
               SELECT
@@ -657,7 +657,7 @@ final class ZoneExamples {
            CROSS JOIN ME m
            WHERE i.REG_DT >= CONVERT_TZ(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', m.TZ)), m.TZ, 'UTC')
              AND i.REG_DT < CONVERT_TZ(DATE_ADD(DATE(CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', m.TZ)), INTERVAL 1 DAY), m.TZ, 'UTC')"""),
-      Map.entry("사용자 시간대로 날짜를 잘라 날짜별 건수 세기",
+      Map.entry("사용자 타임존으로 날짜를 잘라 날짜별 건수 세기",
           """
           WITH ME AS (
               SELECT
@@ -697,7 +697,7 @@ final class ZoneExamples {
           """
           SELECT
                  ROUND(TIMESTAMPDIFF(MINUTE, CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', 'Asia/Seoul'), CONVERT_TZ(UTC_TIMESTAMP(), 'UTC', :zone)) / 60, 2) AS DIFF_HOURS"""),
-      Map.entry("쓸 수 있는 시간대 이름 찾기 (전 세계 목록)",
+      Map.entry("쓸 수 있는 타임존 이름 찾기 (전 세계 목록)",
           """
           SELECT
                  t.NAME AS TZ

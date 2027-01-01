@@ -4014,11 +4014,11 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
                  m.MM
            ORDER BY
                  m.MM"""),
-      ex(BIZ_PPAP, "대상 프로젝트 (P2 · SOP 일정이 기간 안)", "고객 일정의 P2 · SOP 를 사용자 시간대 달로 바꿔 기간 안인 프로젝트. P2_IN · SOP_IN 이 1 이면 그 날짜를 강조해 보이면 됩니다.",
+      ex(BIZ_PPAP, "대상 프로젝트 (P2 · SOP 일정이 기간 안)", "고객 일정의 P2 · SOP 를 사용자 타임존 달로 바꿔 기간 안인 프로젝트. P2_IN · SOP_IN 이 1 이면 그 날짜를 강조해 보이면 됩니다.",
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           WITH MS AS (
               SELECT
                      m.PROJECT_ID
@@ -4063,7 +4063,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           WITH MS AS (
               SELECT
                      m.PROJECT_ID
@@ -4109,7 +4109,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -4261,7 +4261,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -4414,7 +4414,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -4600,7 +4600,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -4787,7 +4787,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -4925,7 +4925,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -5064,7 +5064,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -5206,7 +5206,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -5349,7 +5349,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           SELECT
@@ -5374,7 +5374,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           SELECT
@@ -48340,7 +48340,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           WITH MS AS (
               SELECT
                      m.PROJECT_ID
@@ -48386,7 +48386,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -48539,7 +48539,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -48726,7 +48726,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -48865,7 +48865,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           -- 3. 판정: 승인 리비전 = 이 프로젝트에 연결된 리비전 중 PPAP 단계가 COMPLETED 인 가장 높은 REV_NO(숫자 비교).
@@ -49008,7 +49008,7 @@ same(RANK, "그룹마다 위 20% 만 (등급별 상위 고객)", "고객 등급�
           """
           -- [기준]
           -- 1. 대상 프로젝트: 고객 일정(SCHEDULE_TYPE = 'CUSTOMER')의 최신 행(LAST_YN = 1) 중 P2 · SOP 계획 시각(PLAN_TS, UTC 저장)을
-          --    사용자 시간대로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
+          --    사용자 타임존으로 바꾼 'YYYY-MM' 이 :fromYm ~ :toYm(비우면 이번 달) 안에 드는 프로젝트. 둘 다 들어도 한 번만.
           -- 2. 대상 부품: PROJECT_PART.ACTIVE_YN = 1(공용품은 Active 링크만), LINK_STATUS 가 DELETE · DROP 인 것만 뺌(NULL 은 넣음).
           --    품번 + 협력사가 한 부품. 리비전이 여럿이어도 1건. 담당 부서는 그 부품 마지막 리비전의 DEV_DEPT_CD.
           SELECT

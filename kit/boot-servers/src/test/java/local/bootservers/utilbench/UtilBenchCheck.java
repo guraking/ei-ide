@@ -123,7 +123,7 @@ public final class UtilBenchCheck {
         failsParse("# A\n@모름 x\n## a\n--- 메서드\nx\n--- 사용\nString result = \"\";\n", "모르는 머리 줄");
     }
 
-    /** 지역 목록의 시간대가 모두 있는 이름이고, 나라마다 첫 줄이 DateUtil.zoneOfCountry 의 테이블과 같다. 고를 자리도 맞게 찾는다. */
+    /** 지역 목록의 타임존이 모두 있는 이름이고, 나라마다 첫 줄이 DateUtil.zoneOfCountry 의 테이블과 같다. 고를 자리도 맞게 찾는다. */
     private static void zones() throws Exception {
         List<ZonePick.Zone> zones = ZonePick.load();
         Set<String> expected = new java.util.TreeSet<>();
@@ -150,7 +150,7 @@ public final class UtilBenchCheck {
         check(ZonePick.spot(params, values, 0).equals(new ZonePick.Spot(7, 11, "timeZone", false)), "커서가 일시에 있으면 그 줄의 첫 자리");
         check(ZonePick.spot(params, values, 16).equals(new ZonePick.Spot(14, 18, "country", true)), "커서가 국가에 있으면 국가");
         ZonePick.Spot second = ZonePick.spot(params, values, values.indexOf("UTC"));
-        check(values.substring(second.start(), second.end()).equals("\"UTC\""), "둘째 줄 시간대: " + second);
+        check(values.substring(second.start(), second.end()).equals("\"UTC\""), "둘째 줄 타임존: " + second);
         check(ZonePick.spot(params, "null | null", 0) == null, "값 수가 다른 줄");
     }
 
