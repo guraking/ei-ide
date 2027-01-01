@@ -288,6 +288,31 @@ public final class AiMemoCheck {
     // 되짚다가 질문을 빠뜨리거나 엔진이 끊겨도 앞의 정리는 남는다.
     eq(AiMd.questions(memo(tools, asked, MD, one).settle(asked, true, null).md()), 2);
     eq(AiMd.questions(memo(tools, asked, MD, "OVER", "OVER").settle(asked, true, null).md()), 2);
+    // 되짚은 정리에 파일을 적지 않은 줄이 생기면 그것만 바로잡게 하고, 그래도 남으면 더 살핀 정리를 쓴다.
+    String flow = three.replace("- src/Order.vue save", "- 흐름: 여러 번 눌러도 한 건만 저장하고 실패하면 로그를 남긴다\n- src/Order.vue save");
+    String filed = three.replace("- src/Order.vue save", "- src/OrderService.java 흐름: 여러 번 눌러도 한 건만 저장한다\n- src/Order.vue save");
+    s = memo(tools, asked, MD, flow, filed).settle(asked, true, null);
+    has(GOT.getLast(), "이것만 바로잡고", "흐름: 여러 번 눌러도");
+    has(s.md(), "src/OrderService.java 흐름");
+    eq(AiMd.questions(s.md()), 3);
+    m = memo(tools, asked, MD, flow, flow);
+    s = m.settle(asked, true, null);
+    has(s.md(), "흐름: 여러 번 눌러도");
+    eq(AiMd.questions(s.md()), 3);
+    eq(GOT.size(), 3);
+    eq(m.msgs().getLast().content(), s.md());
+    // 바로잡다가 질문을 빠뜨리거나 엔진이 끊기면 되짚은 정리를 쓴다.
+    eq(AiMd.questions(memo(tools, asked, MD, flow, MD).settle(asked, true, null).md()), 3);
+    eq(AiMd.questions(memo(tools, asked, MD, flow, "OVER", "OVER").settle(asked, true, null).md()), 3);
+    // 되짚다가 빠뜨린 질문은 다시 적게 한다.
+    s = memo(tools, asked, MD, one, three).settle(asked, true, null);
+    has(GOT.getLast(), "앞의 정리에서 물은 것이 빠졌다");
+    eq(AiMd.questions(s.md()), 3);
+    // 없는 파일을 적고 바로잡지 못하면 앞의 정리를 쓴다.
+    String absent = three.replace("src/Order.vue", "src/views/Order.vue");
+    s = memo(tools, asked, MD, absent, absent).settle(asked, true, null);
+    eq(AiMd.questions(s.md()), 2);
+    no(s.md(), "src/views/Order.vue");
     // 답을 받아 고친 정리에 아직 물을 것이 있으면 되짚지 않는다.
     memo(tools, "1번은 잠가 주세요", kept, "그대로").settle("1번은 잠가 주세요", true, p);
     eq(GOT.size(), 1);

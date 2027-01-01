@@ -2281,7 +2281,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     if (errors.size() >= STATE_ERRORS) AiCuts.note("에디터 에러 " + STATE_ERRORS + "개", current.getName() + " 의 에러를 여기까지만 보냄");
     if (!errors.isEmpty()) {
-      out.state().append("\n[에디터에 표시된 에러: ").append(current.getName()).append("]\n").append(String.join("\n", errors)).append('\n');
+      out.state().append("\n[에디터에 표시된 에러: ").append(current.getName()).append(". 참고로 같이 보낸다. 요청에서 말하지 않았으면 고칠 곳에 넣지 않는다]\n").append(String.join("\n", errors)).append('\n');
       out.sent().add(EiDbBundle.message("ai.sent.errors", current.getName(), errors.size()));
     }
   }

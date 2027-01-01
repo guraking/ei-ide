@@ -115,7 +115,8 @@ public final class AiMemo {
       2. 이 일이 넣거나 바꾸는 자료마다, 그 자료를 저장하고 지우는 기존 코드를 도구로 찾아 읽는다. 다른 화면이나 배치가 나중에 저장할 때 이 일이 넣은 것을 지우거나 덮는지 본다. 이미 있는 것을 새것으로 바꾸는 일이면 거기 딸린 자료마다 이어받는지 새로 만드는지도 본다.
       3. 정리가 짐작으로 정한 업무 규칙을 찾는다. 소스에도 요청에도 없는 것은 정한 것이 아니다.
       4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
-      소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
+      5. 소스가 지금 하는 일을 옮겨 적는 것으로 끝내지 않는다. 1번의 경우마다 그 자료를 나중에 쓰는 코드(배치 · 다른 화면)까지 따라가 마지막에 무엇이 남는지 보고, 그것이 요청한 사람이 바랄 결과인지 따진다. 아니면 문제다. 생각하다가 「잘못될 수 있다」 고 본 것도 문제다.
+      소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 문제로 본 것과 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
       더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
@@ -124,6 +125,10 @@ public final class AiMemo {
       2. 파일끼리 맞는지 본다: 부르는 이름 · 파라미터 · 필드 · 쿼리 id · 응답에 담는 값. 새로 쓴 import · 메서드 · 칼럼 가운데 소스에서 본 적이 없는 것은 도구로 찾아 확인한다.
       3. 고친 기존 메서드와 쿼리를 부르는 다른 곳에서 결과가 달라지는지 본다. 시키지 않은 것이 달라지면 되돌린다.
       틀린 곳이 없으면 「그대로」 라고만 쓴다. 있으면 틀린 곳만 고치는 꼴대로 쓴다. 이번에는 파일이 여럿이어도 된다. 쓴 코드는 이미 소스에 들어 있으니 SEARCH 에는 지금 소스의 줄을 적는다.""";
+  /** 파일을 적지 않은 줄을 바로잡게 하는 글의 앞머리. */
+  private static final String FILELESS = "고칠 파일을 적지 않은 줄이 있다.";
+  /** 되짚다가 빠뜨린 질문을 다시 적게 하는 글의 앞머리. */
+  private static final String MISSED = "앞의 정리에서 물은 것이 빠졌다.";
   /** 되짚어도 고칠 것이 없다는 답. */
   private static final Pattern SAME = Pattern.compile("[\\s「\"'*`]*그대로[\\s\\S]{0,80}");
 
@@ -386,7 +391,7 @@ public final class AiMemo {
     return new Settled(md, new Said(md, false), notices);
   }
 
-  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리가 온전하지 않으면 앞의 것을 쓴다. */
+  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
   private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
@@ -396,13 +401,40 @@ public final class AiMemo {
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
                  : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
-                 : !AiMd.is(s.text()) ? "정리를 쓰지 않음"
-                 : !AiMd.gone(md, AiMd.shaped(AiMd.bare(s.text()).text()), REVIEW).isEmpty() ? "앞의 질문을 빠뜨림"
-                 : wrong(s.text(), question, was, wants).size() > wrong(r.text(), question, was, wants).size() ? "빠뜨린 것이 더 많음" : "";
+                 : !AiMd.is(s.text()) ? "정리를 쓰지 않음" : "";
+    if (why.isEmpty()) {
+      List<String> held = wrong(r.text(), question, was, wants);
+      List<String> lost = lost(md, held, s.text(), question, was, wants);
+      if (!lost.isEmpty()) {
+        AiCuts.note("정리 되짚기", "바로잡게 함: " + String.join(" / ", lost));
+        int kept = msgs.size();
+        Said t = second("되짚어 쓴 정리에 바로잡을 것이 있다.\n\n- " + String.join("\n- ", lost) + "\n\n이것만 바로잡고 나머지 내용과 질문은 그대로 두어 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
+        List<String> still = t == null || t.stopped() || !AiMd.is(t.text()) ? null : lost(md, held, t.text(), question, was, wants);
+        if (still != null && still.size() <= lost.size() && AiMd.gone(AiMd.shaped(AiMd.bare(s.text()).text()), AiMd.shaped(AiMd.bare(t.text()).text()), REVIEW).isEmpty()) {
+          s = t;
+          lost = still;
+        }
+        else AiCuts.note("정리 되짚기", "바로잡은 글을 쓰지 않음: " + (still == null ? "온전한 정리가 아님" : "질문이 빠졌거나 바로잡을 것이 늘어남"));
+        back(kept, s.text());
+        // 파일을 적지 않은 줄은 설명일 수 있다. 그것만 남았으면 더 살핀 정리를 쓴다.
+        lost = lost.stream().filter(l -> !l.startsWith(FILELESS)).toList();
+        boolean more = lost.size() > held.stream().filter(l -> !l.startsWith(FILELESS)).count();
+        if (more || lost.stream().anyMatch(l -> l.startsWith(MISSED))) why = "바로잡지 못함(" + String.join(" / ", lost) + ")";
+      }
+    }
     AiCuts.note("정리 되짚기", why.isEmpty() ? "질문 " + AiMd.questions(md) + "개 → " + AiMd.questions(AiMd.shaped(AiMd.bare(s.text()).text())) + "개" : why + ". 앞의 정리를 씀");
     if (why.isEmpty()) return s;
     back(size, r.text());
     return r;
+  }
+
+  /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것과, 앞의 정리의 것(held)보다 늘어난 잘못. 없으면 빈 목록. */
+  private List<String> lost(String md, List<String> held, String said, String question, @Nullable String was, boolean wants) {
+    List<String> out = new ArrayList<>(wrong(said, question, was, wants));
+    if (out.size() <= held.size()) out.clear();
+    List<String> gone = AiMd.gone(md, AiMd.shaped(AiMd.bare(said).text()), REVIEW);
+    if (!gone.isEmpty()) out.add(MISSED + " 「확인이 필요한 것」 에 다시 적는다: " + String.join(" / ", gone));
+    return out;
   }
 
   /** 온전한 답을 받은 뒤에 한 번 더 묻는다. 엔진이 답하지 못하면 null: 앞의 답까지 버리지 않는다. */
@@ -431,7 +463,7 @@ public final class AiMemo {
     List<String> absent = absent(md);
     if (!absent.isEmpty()) out.add("「고칠 곳」 에 적은 경로에 그런 파일이 없다. glob 으로 찾고 읽어 본 뒤 맞는 경로로 고친다. 새로 만들 파일이면 그 줄에 새 파일이라고 적는다: " + String.join(" / ", absent));
     List<String> fileless = AiMd.fileless(md);
-    if (!fileless.isEmpty()) out.add("고칠 파일을 적지 않은 줄이 있다. 줄마다 맨 앞에 파일 이름을 확장자까지 적는다. 이름이 같고 확장자가 다른 파일이 있으면 고칠 것을 골라 적는다. 모르면 도구로 찾는다. 새로 만들 파일이면 새 파일이라고, DB 에 할 일이면 「DB: 」 라고 적는다: " + String.join(" / ", fileless));
+    if (!fileless.isEmpty()) out.add(FILELESS + " 줄마다 맨 앞에 파일 이름을 확장자까지 적는다. 이름이 같고 확장자가 다른 파일이 있으면 고칠 것을 골라 적는다. 모르면 도구로 찾는다. 새로 만들 파일이면 새 파일이라고, DB 에 할 일이면 「DB: 」 라고 적는다: " + String.join(" / ", fileless));
     return out;
   }
 

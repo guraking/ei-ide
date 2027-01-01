@@ -150,6 +150,15 @@ public final class AiMdCheck {
     String named = bare.replace("백엔드: OrderDto · 화면: OrderDto", "백엔드: OrderDto.java · 화면: OrderDto.java").replace("OrderService.save:", "OrderService.java save:").replace("`OrderService.load`", "`OrderService.java` `load`").replace("**OrderDto**", "**OrderDto.java**").replace("`orders`", "`orders.js`");
     eq("확장자 없이 적은 이름", AiMd.named(bare, s -> stems.getOrDefault(s, Set.of()), false), named);
     eq("확장자가 여럿", AiMd.named(bare, s -> stems.getOrDefault(s, Set.of()), true), named.replace("`OrderMapper`", "`OrderMapper.java, OrderMapper.xml`"));
+    // 파일을 적은 항목의 설명에 나온 타입 · 부르는 이름은 파일로 바꾸지 않는다.
+    String under = "## 만들 곳\n- `a/OrderIn.java` (새 파일) — `OrderService.save`를 부른다.\n  - 본문을 `List<OrderDto>` 로 읽는다. `OrderService.save`가 던지는 예외도 잡는다.\n  - `orders` 주소\n  - 주소는 `orders`에 더한다\n- 등록 화면\n  - 값을 OrderDto 로 받는다\n- Map<String, OrderDto> 를 돌려주는 OrderService 조회\n- 수량 < 10 이면 막는 OrderService\n";
+    eq("설명에 나온 이름", AiMd.named(under, s -> stems.getOrDefault(s, Set.of()), true), under.replace("- `orders` 주소", "- `orders.js` 주소").replace("`orders`에", "`orders.js`에").replace("값을 OrderDto", "값을 OrderDto.java").replace("돌려주는 OrderService", "돌려주는 OrderService.java").replace("막는 OrderService", "막는 OrderService.java"));
+    // 한 문장에 길게 이은 차례는 마디마다 한 줄. 괄호 안과 뒤 마디에 파일이 있는 것은 나누지 않는다.
+    String chain = "수신 차례는 다음과 같다: 본문이 비어 있지 않으면 목록으로 읽고, 공통코드(쓰는 것만 보고, 없으면 빈 것)가 비어 있으면 예외를 던지며, 번호나 품번이 없는 줄은 건너뛰고, 같은 번호가 이미 저장되어 있으면 그 줄도 건너뛰고, 그 밖의 줄은 미처리 상태로 저장한다.";
+    String cut = AiMd.shaped("# 수신\n\n## 만들 곳\n\n- a/OrderIn.java (새 파일)\n  - " + chain + "\n\n## 이해한 요청\n\n- 받기\n\n## 확인이 필요한 것\n\n- 없음\n");
+    eq("이어 적은 차례", cut.contains("  - 수신 차례는 다음과 같다: 본문이 비어 있지 않으면 목록으로 읽고,\n    - 공통코드(쓰는 것만 보고, 없으면 빈 것)가 비어 있으면 예외를 던지며,\n    - 번호나 품번이 없는 줄은 건너뛰고,\n    - 같은 번호"), true);
+    eq("다시 다듬어도 같다", AiMd.shaped(cut), cut);
+    eq("뒤 마디의 파일", AiMd.shaped("# 수신\n\n## 만들 곳\n\n- " + chain.replace("번호나 품번", "`B.java` 의 품번") + "\n").contains("읽고, 공통코드"), true);
     eq("파일 없는 줄", AiMd.fileless("## 고칠 곳\n- 등록 화면: 칸을 더한다\n  - 이유 칸\n- 목록 화면\n  - List.vue: 표시\n- DB: 칼럼 두 개\n- A.java: 저장\n- 배치는 고치지 않는다\n- 조회 쿼리에 조건\n"), List.of("등록 화면: 칸을 더한다", "조회 쿼리에 조건"));
     eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n- D.java: 같이 고치지 않으면 안 된다\n"), Set.of("A.java", "B.vue", "D.java"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
@@ -166,6 +175,9 @@ public final class AiMdCheck {
     eq("그대로 물음", AiMd.gone(md, md, "글쎄"), List.of());
     eq("하나 정하고 하나 남음", AiMd.gone(md, settled.replace("2. 바뀐 담당자에게 메일을 보낼까요?\n   - 추천: 보냄\n", ""), "완료된 건은 안 돼"), List.of());
     eq("모두 추천대로", AiMd.gone(md, none, "다 추천대로 해줘"), List.of());
+    eq("번호마다 추천대로", AiMd.gone(md, none, "1번 추천 대로\n2번 추천 대로"), List.of());
+    eq("한 번호만 추천대로", AiMd.gone(md, none, "1번 추천 대로").size(), 2);
+    eq("한 번호는 모름", AiMd.gone(md, none, "1번 추천대로\n2번은 아직 몰라").size(), 2);
     eq("네", AiMd.gone(md, none, "네 추천대로"), List.of());
     eq("Moa 가 더한 질문은 답이 없어도 된다", AiMd.gone(asked, asked.replaceAll("(?s)1\\. 「.*", "- 없음\n"), "엑셀도 고쳐 줘"), List.of());
     eq("같은 일", AiMd.same(md, more), true);
