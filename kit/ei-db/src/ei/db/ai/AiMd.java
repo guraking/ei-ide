@@ -579,14 +579,33 @@ public final class AiMd {
     return out;
   }
 
-  /** 나란히 적은 파일 사이의 글. 뒤의 파일 앞에 「프론트」 처럼 짧은 말이 붙어도 된다. */
-  private static final Pattern LIST = Pattern.compile("[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*(?:[가-힣A-Za-z]+\\s*[:：]?[\\s`*]+){0,2}");
+  /** 나란히 적은 파일 사이의 글. 뒤의 파일 앞에 「프론트」 처럼 짧은 말이 붙거나, 앞의 파일에 「와 XML,」 처럼 짝을 붙여 적어도 된다. */
+  private static final Pattern LIST = Pattern.compile("(?:[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*(?:[가-힣A-Za-z]+\\s*[:：][\\s`*]*|[가-힣A-Za-z]+[\\s`*]+|XML(?=\\s*[,·])){0,2}){1,3}");
+  /** 「A 에 …, B 에 …」 로 파일마다 할 일을 적은 꼴. 「B 에 있는 것처럼」 은 아니다. */
+  private static final Pattern INTO = Pattern.compile("[`*]*에\\s+(?!있|맞|따|적)");
+  private static final Pattern COMMA = Pattern.compile(",[\\s`*]*$");
 
   /** 항목이 다루는 파일들: 맨 앞의 것과 거기에 나란히 적은 것. 뒤에 적은 파일은 거기서 부르는 것일 수 있어 세지 않는다. */
   private static List<String> heads(String line) {
     List<String> out = new ArrayList<>();
     Matcher m = PATH.matcher(line);
-    for (int end = -1; m.find() && (end < 0 || LIST.matcher(line.substring(end, m.start())).matches()); end = m.end()) out.add(path(m.group()));
+    Matcher into = INTO.matcher(line);
+    boolean each = false;
+    for (int end = -1; m.find(); ) {
+      boolean here = into.region(m.end(), line.length()).lookingAt();
+      if (end >= 0 && !LIST.matcher(line.substring(end, m.start())).matches() && !(each && here && COMMA.matcher(line.substring(0, m.start())).find())) continue;
+      each |= here;
+      out.add(path(m.group()));
+      end = m.end();
+    }
+    return out;
+  }
+
+  /** 고칠 곳 · 만들 곳에 이름은 나오지만 고칠 파일로 세지 않은 것들. */
+  static Set<String> aside(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) for (Matcher m = PATH.matcher(l); m.find(); ) out.add(path(m.group()));
+    out.removeAll(targets(md));
     return out;
   }
 

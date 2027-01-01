@@ -440,6 +440,8 @@ public final class AiMemo {
   private String named(String md, boolean all) {
     String out = AiMd.named(md, this::stems, all);
     if (!out.equals(md)) AiCuts.note("파일 이름", "확장자 없이 적은 이름을 소스의 파일로 봄: " + String.join(", ", AiMd.targets(out)));
+    Set<String> aside = all ? AiMd.aside(out) : Set.of();
+    if (!aside.isEmpty()) AiCuts.note("고칠 파일로 세지 않음", "고칠 곳에 이름만 나온 파일: " + String.join(", ", aside));
     return out;
   }
 
