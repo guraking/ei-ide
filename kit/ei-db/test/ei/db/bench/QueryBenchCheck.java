@@ -445,6 +445,7 @@ public class QueryBenchCheck {
     java.util.Set<String> myTitles = new java.util.HashSet<>(MysqlExamples.BY_TITLE.keySet());
     for (String title : StatExamples.MYSQL.keySet()) yes(myTitles.add(title), "MySQL 글이 두 곳에 있음: " + title);
     for (String title : BasicExamples.MYSQL.keySet()) yes(myTitles.add(title), "MySQL 글이 두 곳에 있음: " + title);
+    for (String title : ZoneExamples.MYSQL.keySet()) yes(myTitles.add(title), "MySQL 글이 두 곳에 있음: " + title);
     eq(Examples.ALL.get(0), BasicExamples.ALL.get(0));
     for (String title : myTitles) {
       boolean found = false;

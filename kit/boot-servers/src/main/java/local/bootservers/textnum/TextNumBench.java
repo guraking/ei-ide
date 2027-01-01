@@ -41,7 +41,7 @@ public final class TextNumBench {
     static final String TYPE_COLUMN = "타입";
     static final String ERROR_COLUMN = "moaError";
     static final String ERROR_TYPE = "예외";
-    static final String VALUE_SEPARATOR = " | ";
+    public static final String VALUE_SEPARATOR = " | ";
     public static final String DEFAULT_PARAMS = "String v";
     public static final String DEFAULT_RESULTS = "result";
     /** 결과 테이블은 helpers 의 show 가 이만큼까지만 낸다. */

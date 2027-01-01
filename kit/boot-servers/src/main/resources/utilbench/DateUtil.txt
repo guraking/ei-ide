@@ -914,6 +914,258 @@ LocalDateTime result = DateUtil.kstToUtc(dt);
 2027-01-01T05:00:00
 null
 
+## convertZone
+> 일시를 다른 지역(해외) 시간으로 바꾼다. 지역은 Asia/Seoul · America/New_York 처럼 시간대 이름으로 쓰고, 서머타임은 날짜에 맞춰 저절로 계산된다. 서머타임이 시작하며 건너뛴 시간은 그만큼 뒤로 밀고, 끝나며 두 번 있는 시간은 앞의 것으로 본다. 하나라도 null 이면 null, 없는 시간대 이름이면 예외.
+@입력 LocalDateTime dt, String fromZone, String toZone
+@예외 값 있음
+--- 메서드
+public static LocalDateTime convertZone(LocalDateTime dateTime, String fromZone, String toZone) {
+    if (dateTime == null || fromZone == null || toZone == null) {
+        return null;
+    }
+    return dateTime.atZone(ZoneId.of(fromZone)).withZoneSameInstant(ZoneId.of(toZone)).toLocalDateTime();
+}
+--- 사용
+LocalDateTime result = DateUtil.convertZone(dt, fromZone, toZone);
+--- 값
+2026-12-20T09:30:00 | "Asia/Seoul" | "America/New_York"
+2026-07-20T09:30:00 | "Asia/Seoul" | "America/New_York"
+2026-12-20T09:30:00 | "Europe/Berlin" | "Asia/Shanghai"
+2026-03-08T02:30:00 | "America/New_York" | "UTC"
+2026-11-01T01:30:00 | "America/New_York" | "UTC"
+null | "Asia/Seoul" | "UTC"
+2026-12-20T09:30:00 | "Asia/Busan" | "UTC"
+
+## toKst
+> 해외 시간을 한국 시간으로. zone 은 그 시간이 어느 지역 시간인지(America/New_York 등). 하나라도 null 이면 null.
+@쓰는 메서드 convertZone
+@입력 LocalDateTime dt, String zone
+--- 메서드
+public static LocalDateTime toKst(LocalDateTime dateTime, String zone) {
+    return convertZone(dateTime, zone, KST.getId());
+}
+--- 사용
+LocalDateTime result = DateUtil.toKst(dt, zone);
+--- 값
+2026-12-20T09:30:00 | "America/New_York"
+2026-07-20T09:30:00 | "America/New_York"
+2026-12-20T09:30:00 | "America/Los_Angeles"
+2026-12-20T09:30:00 | "Europe/Berlin"
+2026-12-20T09:30:00 | "Asia/Shanghai"
+2026-12-20T09:30:00 | "Asia/Kolkata"
+null | "America/New_York"
+
+## fromKst
+> 한국 시간을 해외 시간으로. zone 은 바꿀 지역(America/New_York 등). 하나라도 null 이면 null.
+@쓰는 메서드 convertZone
+@입력 LocalDateTime dt, String zone
+--- 메서드
+public static LocalDateTime fromKst(LocalDateTime kst, String zone) {
+    return convertZone(kst, KST.getId(), zone);
+}
+--- 사용
+LocalDateTime result = DateUtil.fromKst(dt, zone);
+--- 값
+2026-12-20T09:30:00 | "America/New_York"
+2026-07-20T09:30:00 | "America/New_York"
+2026-12-20T09:30:00 | "America/Los_Angeles"
+2026-12-20T09:30:00 | "Europe/Berlin"
+2026-12-20T09:30:00 | "Asia/Shanghai"
+2026-12-20T09:30:00 | "Asia/Kolkata"
+null | "America/New_York"
+
+## zoneOfCountry
+> 국가 코드(KR · US · DE 처럼 ISO 두 글자)의 대표 시간대 이름. 미국 · 캐나다 · 브라질 · 러시아 · 호주처럼 시간대가 여럿인 나라는 수도나 가장 큰 도시의 시간대 하나만 나오므로(미국은 동부), 그런 나라 사용자는 계정에 시간대를 따로 두고 userZone 을 쓴다. null 이거나 모르는 코드면 null.
+@import java.util.HashMap
+@import java.util.Locale
+@import java.util.Map
+@입력 String country
+--- 메서드
+public static String zoneOfCountry(String country) {
+    return country == null ? null : COUNTRY_ZONES.get(country.trim().toUpperCase(Locale.ROOT));
+}
+
+/** 국가 코드=대표 시간대. 회사 기준이 다르면 여기서 바꾼다. */
+private static final String[] COUNTRY_ZONE_TEXT = {
+    // 아시아
+    "KR=Asia/Seoul AE=Asia/Dubai AF=Asia/Kabul AM=Asia/Yerevan AZ=Asia/Baku BD=Asia/Dhaka BH=Asia/Bahrain",
+    "BN=Asia/Brunei BT=Asia/Thimphu CN=Asia/Shanghai CY=Asia/Nicosia GE=Asia/Tbilisi HK=Asia/Hong_Kong",
+    "ID=Asia/Jakarta IL=Asia/Jerusalem IN=Asia/Kolkata IQ=Asia/Baghdad IR=Asia/Tehran JO=Asia/Amman",
+    "JP=Asia/Tokyo KG=Asia/Bishkek KH=Asia/Phnom_Penh KP=Asia/Pyongyang KW=Asia/Kuwait KZ=Asia/Almaty",
+    "LA=Asia/Vientiane LB=Asia/Beirut LK=Asia/Colombo MM=Asia/Yangon MN=Asia/Ulaanbaatar MO=Asia/Macau",
+    "MY=Asia/Kuala_Lumpur NP=Asia/Kathmandu OM=Asia/Muscat PH=Asia/Manila PK=Asia/Karachi PS=Asia/Gaza",
+    "QA=Asia/Qatar SA=Asia/Riyadh SG=Asia/Singapore SY=Asia/Damascus TH=Asia/Bangkok TJ=Asia/Dushanbe",
+    "TL=Asia/Dili TM=Asia/Ashgabat TW=Asia/Taipei UZ=Asia/Tashkent VN=Asia/Ho_Chi_Minh YE=Asia/Aden",
+    // 유럽
+    "AD=Europe/Andorra AL=Europe/Tirane AT=Europe/Vienna AX=Europe/Mariehamn BA=Europe/Sarajevo",
+    "BE=Europe/Brussels BG=Europe/Sofia BY=Europe/Minsk CH=Europe/Zurich CZ=Europe/Prague DE=Europe/Berlin",
+    "DK=Europe/Copenhagen EE=Europe/Tallinn ES=Europe/Madrid FI=Europe/Helsinki FR=Europe/Paris",
+    "GB=Europe/London GG=Europe/Guernsey GI=Europe/Gibraltar GR=Europe/Athens HR=Europe/Zagreb",
+    "HU=Europe/Budapest IE=Europe/Dublin IM=Europe/Isle_of_Man IT=Europe/Rome JE=Europe/Jersey",
+    "LI=Europe/Vaduz LT=Europe/Vilnius LU=Europe/Luxembourg LV=Europe/Riga MC=Europe/Monaco",
+    "MD=Europe/Chisinau ME=Europe/Podgorica MK=Europe/Skopje MT=Europe/Malta NL=Europe/Amsterdam",
+    "NO=Europe/Oslo PL=Europe/Warsaw PT=Europe/Lisbon RO=Europe/Bucharest RS=Europe/Belgrade RU=Europe/Moscow",
+    "SE=Europe/Stockholm SI=Europe/Ljubljana SK=Europe/Bratislava SM=Europe/San_Marino TR=Europe/Istanbul",
+    "UA=Europe/Kiev VA=Europe/Vatican XK=Europe/Belgrade",
+    // 아메리카
+    "AG=America/Antigua AI=America/Anguilla AR=America/Argentina/Buenos_Aires AW=America/Aruba",
+    "BB=America/Barbados BL=America/St_Barthelemy BO=America/La_Paz BQ=America/Kralendijk",
+    "BR=America/Sao_Paulo BS=America/Nassau BZ=America/Belize CA=America/Toronto CL=America/Santiago",
+    "CO=America/Bogota CR=America/Costa_Rica CU=America/Havana CW=America/Curacao DM=America/Dominica",
+    "DO=America/Santo_Domingo EC=America/Guayaquil GD=America/Grenada GF=America/Cayenne GL=America/Godthab",
+    "GP=America/Guadeloupe GT=America/Guatemala GY=America/Guyana HN=America/Tegucigalpa",
+    "HT=America/Port-au-Prince JM=America/Jamaica KN=America/St_Kitts KY=America/Cayman LC=America/St_Lucia",
+    "MF=America/Marigot MQ=America/Martinique MS=America/Montserrat MX=America/Mexico_City NI=America/Managua",
+    "PA=America/Panama PE=America/Lima PM=America/Miquelon PR=America/Puerto_Rico PY=America/Asuncion",
+    "SR=America/Paramaribo SV=America/El_Salvador SX=America/Lower_Princes TC=America/Grand_Turk",
+    "TT=America/Port_of_Spain US=America/New_York UY=America/Montevideo VC=America/St_Vincent",
+    "VE=America/Caracas VG=America/Tortola VI=America/St_Thomas",
+    // 오스트레일리아
+    "AU=Australia/Sydney",
+    // 오세아니아 · 태평양
+    "AS=Pacific/Pago_Pago CK=Pacific/Rarotonga FJ=Pacific/Fiji FM=Pacific/Pohnpei GU=Pacific/Guam",
+    "KI=Pacific/Tarawa MH=Pacific/Majuro MP=Pacific/Saipan NC=Pacific/Noumea NF=Pacific/Norfolk",
+    "NR=Pacific/Nauru NU=Pacific/Niue NZ=Pacific/Auckland PF=Pacific/Tahiti PG=Pacific/Port_Moresby",
+    "PN=Pacific/Pitcairn PW=Pacific/Palau SB=Pacific/Guadalcanal TK=Pacific/Fakaofo TO=Pacific/Tongatapu",
+    "TV=Pacific/Funafuti VU=Pacific/Efate WF=Pacific/Wallis WS=Pacific/Apia",
+    // 아프리카
+    "AO=Africa/Luanda BF=Africa/Ouagadougou BI=Africa/Bujumbura BJ=Africa/Porto-Novo BW=Africa/Gaborone",
+    "CD=Africa/Kinshasa CF=Africa/Bangui CG=Africa/Brazzaville CI=Africa/Abidjan CM=Africa/Douala",
+    "DJ=Africa/Djibouti DZ=Africa/Algiers EG=Africa/Cairo EH=Africa/El_Aaiun ER=Africa/Asmara",
+    "ET=Africa/Addis_Ababa GA=Africa/Libreville GH=Africa/Accra GM=Africa/Banjul GN=Africa/Conakry",
+    "GQ=Africa/Malabo GW=Africa/Bissau KE=Africa/Nairobi LR=Africa/Monrovia LS=Africa/Maseru",
+    "LY=Africa/Tripoli MA=Africa/Casablanca ML=Africa/Bamako MR=Africa/Nouakchott MW=Africa/Blantyre",
+    "MZ=Africa/Maputo NA=Africa/Windhoek NE=Africa/Niamey NG=Africa/Lagos RW=Africa/Kigali SD=Africa/Khartoum",
+    "SL=Africa/Freetown SN=Africa/Dakar SO=Africa/Mogadishu SS=Africa/Juba ST=Africa/Sao_Tome",
+    "SZ=Africa/Mbabane TD=Africa/Ndjamena TG=Africa/Lome TN=Africa/Tunis TZ=Africa/Dar_es_Salaam",
+    "UG=Africa/Kampala ZA=Africa/Johannesburg ZM=Africa/Lusaka ZW=Africa/Harare",
+    // 대서양
+    "BM=Atlantic/Bermuda CV=Atlantic/Cape_Verde FK=Atlantic/Stanley FO=Atlantic/Faroe",
+    "GS=Atlantic/South_Georgia IS=Atlantic/Reykjavik SH=Atlantic/St_Helena",
+    // 인도양
+    "CC=Indian/Cocos CX=Indian/Christmas IO=Indian/Chagos KM=Indian/Comoro MG=Indian/Antananarivo",
+    "MU=Indian/Mauritius MV=Indian/Maldives RE=Indian/Reunion SC=Indian/Mahe TF=Indian/Kerguelen",
+    "YT=Indian/Mayotte",
+    // 북극
+    "SJ=Arctic/Longyearbyen"
+};
+private static final Map<String, String> COUNTRY_ZONES = countryZones();
+
+private static Map<String, String> countryZones() {
+    Map<String, String> zones = new HashMap<>();
+    for (String line : COUNTRY_ZONE_TEXT) {
+        for (String pair : line.split(" ")) {
+            String[] parts = pair.split("=");
+            zones.put(parts[0], parts[1]);
+        }
+    }
+    return zones;
+}
+--- 사용
+String result = DateUtil.zoneOfCountry(country);
+--- 값
+"KR"
+"US"
+"de"
+"CZ"
+"IN"
+"ZZ"
+null
+
+## userZone
+> 로그인한 사용자(해외 법인 포함)의 시간대 이름. 계정에 시간대가 있으면 그것, 없으면 국가의 대표 시간대, 국가도 비었거나 모르는 코드면 한국.
+@쓰는 메서드 zoneOfCountry
+@입력 String timeZone, String country
+--- 메서드
+public static String userZone(String timeZone, String country) {
+    if (timeZone != null && !timeZone.trim().isEmpty()) {
+        return timeZone.trim();
+    }
+    String zone = zoneOfCountry(country);
+    return zone == null ? KST.getId() : zone;
+}
+--- 사용
+String result = DateUtil.userZone(timeZone, country);
+--- 값
+"America/Los_Angeles" | "US"
+null | "US"
+"" | "DE"
+null | null
+
+## utcToUser
+> DB 에 UTC 로 저장한 일시를 로그인한 사용자의 국내 · 해외 시간으로(화면에 보일 때). timeZone · country 는 사용자 계정의 시간대 · 국가 설정이고, 시간대가 비면 국가로 정한다. DB 가 한국 시간이면 convertZone(dt, "Asia/Seoul", userZone(timeZone, country)) 를 쓴다. 일시가 null 이면 null.
+@쓰는 메서드 convertZone, userZone
+@입력 LocalDateTime dt, String timeZone, String country
+--- 메서드
+public static LocalDateTime utcToUser(LocalDateTime utc, String timeZone, String country) {
+    return convertZone(utc, UTC.getId(), userZone(timeZone, country));
+}
+--- 사용
+LocalDateTime result = DateUtil.utcToUser(dt, timeZone, country);
+--- 값
+2026-12-20T00:30:00 | null | "KR"
+2026-12-20T00:30:00 | null | "US"
+2026-12-20T00:30:00 | "America/Los_Angeles" | "US"
+2026-07-20T00:30:00 | null | "DE"
+2026-12-20T00:30:00 | null | null
+null | null | "US"
+
+## userToUtc
+> 국내 · 해외 사용자가 자기 나라 시간으로 입력한 일시를 UTC 로(DB 에 저장할 때). utcToUser 의 반대. 일시가 null 이면 null.
+@쓰는 메서드 convertZone, userZone
+@입력 LocalDateTime dt, String timeZone, String country
+--- 메서드
+public static LocalDateTime userToUtc(LocalDateTime userTime, String timeZone, String country) {
+    return convertZone(userTime, userZone(timeZone, country), UTC.getId());
+}
+--- 사용
+LocalDateTime result = DateUtil.userToUtc(dt, timeZone, country);
+--- 값
+2026-12-20T09:30:00 | null | "KR"
+2026-12-20T09:30:00 | null | "US"
+2026-12-20T09:30:00 | "America/Los_Angeles" | "US"
+2026-07-20T09:30:00 | null | "DE"
+2026-12-20T09:30:00 | null | null
+null | null | "US"
+
+## userDayStartUtc
+> 국내 · 해외 사용자가 고른 날짜의 0시를 UTC 로. 기간 조회는 「일시 >= userDayStartUtc(시작) AND 일시 < userDayStartUtc(종료 + 1일)」 로 한다. 나라마다 하루가 시작하는 때가 달라 날짜만 비교하면 앞뒤 몇 시간이 빠지거나 더 들어간다. 날짜가 null 이면 null.
+@쓰는 메서드 userZone
+@입력 LocalDate d, String timeZone, String country
+--- 메서드
+public static LocalDateTime userDayStartUtc(LocalDate date, String timeZone, String country) {
+    return date == null ? null
+            : date.atStartOfDay(ZoneId.of(userZone(timeZone, country))).withZoneSameInstant(UTC).toLocalDateTime();
+}
+--- 사용
+LocalDateTime result = DateUtil.userDayStartUtc(d, timeZone, country);
+--- 값
+2026-12-20 | null | "KR"
+2026-12-20 | null | "US"
+2026-07-20 | null | "US"
+2026-12-20 | "America/Los_Angeles" | "US"
+null | null | "US"
+
+## formatUserTime
+> UTC 일시를 국내 · 해외 사용자 시간으로 바꾸고 GMT 와의 차이를 붙인 문자열로. 어느 지역 시간인지 같이 보여야 하는 메일 · 엑셀 · 이력에 쓴다. 일시가 null 이면 null.
+@쓰는 메서드 userZone
+@입력 LocalDateTime dt, String timeZone, String country
+--- 메서드
+public static String formatUserTime(LocalDateTime utc, String timeZone, String country) {
+    return utc == null ? null
+            : utc.atZone(UTC).withZoneSameInstant(ZoneId.of(userZone(timeZone, country)))
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm '(GMT'xxx')'"));
+}
+--- 사용
+String result = DateUtil.formatUserTime(dt, timeZone, country);
+--- 값
+2026-12-20T00:30:00 | null | "KR"
+2026-12-20T00:30:00 | null | "US"
+2026-07-20T00:30:00 | null | "US"
+2026-12-20T00:30:00 | null | "IN"
+2026-12-20T00:30:00 | null | "GB"
+null | null | "US"
+
 ## startOfDay
 > 그날 00:00:00. null 이면 null.
 @입력 LocalDate d
