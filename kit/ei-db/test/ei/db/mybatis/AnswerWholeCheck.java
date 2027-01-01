@@ -143,6 +143,11 @@ public final class AnswerWholeCheck {
     eq(AnswerLoss.unimported(svc, svc.replace("import java.util.List;", "import java.util.List;\nimport c.d.*;").replace("return List.of();", "Other o; return List.of();")), List.of());
 
     losses();
+    // 앞 답에서 넣은 것을 스스로 뺀 것은 짚지 않고, 원본에 있던 것이 같이 빠졌으면 그것만 짚는다. 깨진 것은 늘 짚는다.
+    eq(AnswerLoss.real(List.of("A.java 빠진 주석: 내 메모"), List.of(), Set.of()), List.of());
+    eq(AnswerLoss.real(List.of("A.java 빠진 주석: 내 메모, 재고 확인", "A.java 빠진 예외 처리: catch"), List.of("A.java 빠진 주석: 재고 확인", "B.java 빠진 예외 처리: catch"), Set.of()), List.of("A.java 빠진 주석: 재고 확인"));
+    eq(AnswerLoss.real(List.of("A.xml XML 에러: 태그"), List.of(), Set.of()), List.of("A.xml XML 에러: 태그"));
+    eq(AnswerLoss.real(List.of("A.xml 빠진 주석: 내 메모"), List.of("A.xml XML 에러: 태그", "B.xml XML 에러: 속성"), Set.of("B.xml XML 에러: 속성")), List.of("A.xml XML 에러: 태그"));
     freeze();
     nearest();
     AnswerWhole.Source file = new AnswerWhole.Source("StockMapper.xml", "/p/StockMapper.xml", MAPPER, false);

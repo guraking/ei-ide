@@ -81,7 +81,7 @@ public final class AiMemoRun {
           }
           c.left().forEach((file, why) -> out.append("\n\n[알림] 정리에 있는데 고치지 않은 파일: ").append(file).append(why.isBlank() ? "" : " - " + why));
           if (!c.half().isEmpty()) out.append("\n\n[알림] 답이 끊겨 일부만 고쳤을 수 있는 파일: ").append(String.join(", ", c.half()));
-          for (String f : hands.lost) out.append("\n\n[짚은 것] ").append(f);
+          for (String f : hands.lost(String.join("\n", hands.got))) out.append("\n\n[짚은 것] ").append(f);
           for (String f : hands.failed) out.append("\n\n[넣지 못함]\n").append(f);
           if (!c.failed().isEmpty()) out.append("\n\n[실패] ").append(c.failed());
           paper = paper.finished();
@@ -102,6 +102,7 @@ public final class AiMemoRun {
       }
       out.append("\n\n[읽은 파일 ").append(line.files().size()).append("개]");
       for (Path p : line.files()) out.append("\n- ").append(source.relative(p));
+      view(work).traced("보인 답", "", out.toString());
       write(work, n, out.toString(), from);
     }
   }
@@ -117,7 +118,7 @@ public final class AiMemoRun {
     private List<String> last = List.of();
     /** 소스에 넣은 답들. */
     private final List<String> got = new ArrayList<>();
-    /** AI 에게 고치라고 짚은 것들. */
+    /** AI 에게 고치라고 짚은 것들. 같은 것을 두 번 짚지 않는다. */
     private final Set<String> lost = new LinkedHashSet<>();
 
     Fixing(AiSource source, AiTools tools, AiMemo line, String talk) {
@@ -162,12 +163,22 @@ public final class AiMemoRun {
       }
       List<String> wrong = new ArrayList<>();
       for (int n = 0; n < was.size(); n++) for (String l : AnswerWhole.lost(n, was, is, talk + "\n" + answer)) wrong.add(was.get(n).name() + " " + l);
+      if (!wrong.isEmpty()) wrong = new ArrayList<>(AnswerLoss.real(wrong, lost(answer), lost));
       wrong.removeIf(l -> !lost.add(l) && !AnswerLoss.broken(l));
       now.putAll(made);
       now.forEach((path, t) -> tools.put(source.relative(path), path, t));
       if (!fix) failed.addAll(last);
       last = left;
       return new AiMemo.Put(new LinkedHashSet<>(now.keySet().stream().map(p -> p.toString().replace('\\', '/')).toList()), left.isEmpty() && wrong.isEmpty() ? "" : AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), wrong, left), from), "");
+    }
+
+    /** 고친 파일들이 원본과 견줘 빠뜨린 것들. */
+    private List<String> lost(String said) throws IOException {
+      List<AnswerWhole.Source> was = new ArrayList<>();
+      for (Path p : now.keySet()) was.add(new AnswerWhole.Source(p.getFileName().toString(), p.toString().replace('\\', '/'), Files.exists(p) ? AiSource.read(p) : "", false));
+      List<String> is = List.copyOf(now.values()), out = new ArrayList<>();
+      for (int n = 0; n < was.size(); n++) for (String l : AnswerWhole.lost(n, was, is, talk + "\n" + said)) out.add(was.get(n).name() + " " + l);
+      return out;
     }
 
     /** 위에 적은 경로에 파일이 없는, 통째로 적은 코드. */

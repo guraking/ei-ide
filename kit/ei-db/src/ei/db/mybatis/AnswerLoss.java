@@ -565,6 +565,29 @@ public final class AnswerLoss {
   /** 지우라고 한 일이어도 고쳐야 하는 것인가: 문법 에러 · 줄여 쓴 곳 · 끊긴 것. */
   public static boolean broken(String line) { return torn(line) || AnswerNulls.missing(line) || FrontCheck.broken(line); }
 
+  /**
+   * 방금 답에서 빠진 것들(step) 가운데 짚을 것. whole 은 원본과 견줘 빠진 것들이다.
+   * AI 가 앞 답에서 넣었다가 스스로 뺀 것은 원본에 없던 것이라 짚지 않는다. 깨진 것은 그대로 짚고,
+   * 뺀 것을 아직 쓰고 있어 원본과 견주면 새로 깨진 것도 전에 짚은 것(told)이 아니면 짚는다.
+   */
+  public static List<String> real(List<String> step, List<String> whole, Set<String> told) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String l : step) {
+      if (whole.contains(l) || broken(l)) {
+        out.add(l);
+        continue;
+      }
+      List<String> same = whole.stream().filter(w -> lead(w).equals(lead(l))).toList();
+      out.addAll(same);
+      if (same.isEmpty()) AiCuts.note("빠진 것", "원본에 없던 것이라 짚지 않음: " + l);
+    }
+    for (String w : whole) if (broken(w) && !told.contains(w)) out.add(w);
+    return List.copyOf(out);
+  }
+
+  /** 「A.java 빠진 주석: …」 의 무엇이 빠졌는지까지. */
+  private static String lead(String line) { return line.contains(": ") ? line.substring(0, line.indexOf(": ")) : line; }
+
   private static boolean torn(String line) { return line.contains("XML 에러: ") || line.contains(ELIDED) || line.endsWith("끝까지 쓰지 않았다") || line.endsWith(UNPAIRED); }
 
   /** after 가 문법이 깨졌거나 줄여 쓴 글이라 파일에 넣으면 안 되는가. */

@@ -91,7 +91,7 @@ public final class AiMd {
   private static final Pattern WAIT = Pattern.compile("(?:수정|시작|작업|코드|고치|만들|쓰|개발|적용|손대)\\S*?\\s*(?:하)?지(?:는|도)?\\s*(?:마|말)|(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|기다려|멈춰|그만)");
   private static final Pattern WONDER = Pattern.compile(WORD + "\\s*(?:할까|해도|할게|할께|해야|할지|가능|할래|하려|합니다|하나|전|은|는|\\?|해\\s*\\?|해\\s*줘\\s*\\?|$)");
   /** 진행 · 멈춤에 딸린 말들. 이것을 다 빼고 남는 것이 없으면 다른 이야기가 없는 글이다. */
-  private static final Pattern FILLER = Pattern.compile("진행|착수|수정|시작|작업|코드|개발|쓰지|고치지|만들지|하지|말아줘|말아|말고|마세요|마라|아직은|아직|잠깐만|잠깐|잠시만|잠시|보류|나중에|이따가|이따|기다려|멈춰|그만|할까요|할까|할게요|할게|할께|해도|될까요|될까|되나요|돼요|돼|되|전에|하나만|더|추천대로|이대로|그대로|정리대로|계획대로|바로|이제|그럼|그러면|그래|그냥|우선|일단|다시|좋아요|좋아|좋습니다|네|넵|예|응|어|오케이|부탁|감사합니다|감사|고마워|합시다|합니다|하자|하죠|하세요|시켜|도록|줄래|해줘|해주세요|주세요|주라|주십시오|바랍니다|고고|줘|봐|해|하|좀|은|는|을|를|요|라|마|말|지|(?i:ok)|[^가-힣a-zA-Z0-9]");
+  private static final Pattern FILLER = Pattern.compile("진행|착수|수정|시작|작업|코드|개발|쓰지|고치지|만들지|하지|말아줘|말아|말고|마세요|마라|아직은|아직|잠깐만|잠깐|잠시만|잠시|보류|나중에|이따가|이따|기다려|멈춰|그만|할까요|할까|할게요|할게|할께|해도|될까요|될까|되나요|돼요|돼|되|전에|하나만|더|(?:추천|이|그|정리|계획)\\s*대로|바로|이제|그럼|그러면|그래|그냥|우선|일단|다시|좋아요|좋아|좋습니다|네|넵|예|응|어|오케이|부탁|감사합니다|감사|고마워|합시다|합니다|하자|하죠|하세요|시켜|도록|줄래|해줘|해주세요|주세요|주라|주십시오|바랍니다|고고|줘|봐|해|하|좀|은|는|을|를|요|라|마|말|지|(?i:ok)|[^가-힣a-zA-Z0-9]");
   /** 이보다 긴 글의 끝에 「진행」 한 낱말만 있으면 제목이나 상태 이름일 수 있다. */
   private static final int LONG = 200;
 
@@ -135,6 +135,10 @@ public final class AiMd {
   private static final Pattern WHY = Pattern.compile("(?s)(.{1,40}?)\\s+[—–-]\\s+(.{12,})");
   /** 항목 하나의 한 줄에 두는 문장 수. 넘치면 아래 줄로 내린다. */
   private static final int SENTENCES = 2;
+  /** 이보다 긴 문장은 이어 적은 마디로 나눈다. */
+  private static final int LONG_SENTENCE = 120;
+  private static final int MANY_STEPS = 3;
+  private static final Pattern STEPS = Pattern.compile("(?<=[가-힣][고며],)\\s+");
   /** 정리에 남겨 두는 코드 줄 수. 넘으면 뺀다. */
   private static final int CODE_LINES = 3;
   private static final int TITLE = 40;
@@ -253,11 +257,36 @@ public final class AiMd {
   }
 
   private static void add(List<String> out, String pad, String mark, String said) {
-    List<String> all = sentences(said);
-    if (all.isEmpty()) return;
-    int first = Math.min(SENTENCES, all.size());
-    out.add(pad + mark + String.join(" ", all.subList(0, first)));
-    for (int k = first; k < all.size(); k += SENTENCES) out.add(pad + " ".repeat(mark.length()) + "- " + String.join(" ", all.subList(k, Math.min(all.size(), k + SENTENCES))));
+    List<String> all = new ArrayList<>();
+    List<String> few = new ArrayList<>();
+    for (String s : sentences(said)) {
+      List<String> steps = steps(s);
+      if (!few.isEmpty() && (steps.size() > 1 || few.size() == SENTENCES)) {
+        all.add(String.join(" ", few));
+        few.clear();
+      }
+      if (steps.size() > 1) all.addAll(steps);
+      else few.add(s);
+    }
+    if (!few.isEmpty()) all.add(String.join(" ", few));
+    for (int k = 0; k < all.size(); k++) out.add(pad + (k == 0 ? mark : " ".repeat(mark.length()) + "- ") + all.get(k));
+  }
+
+  /** 「…하고, …하며, …」 로 길게 이은 문장을 마디로 나눈 것. 짧거나 마디가 적으면 그대로. 뒤 마디에 파일이 있으면 고칠 파일로 세지 않게 나누지 않는다. */
+  private static List<String> steps(String sentence) {
+    if (sentence.length() <= LONG_SENTENCE) return List.of(sentence);
+    List<String> out = new ArrayList<>();
+    String open = "";
+    for (String one : STEPS.split(sentence)) {
+      open = open.isEmpty() ? one : open + " " + one;
+      if (quoted(open) || open.chars().filter(c -> c == '`').count() % 2 == 1 || open.chars().filter(c -> c == '(').count() > open.chars().filter(c -> c == ')').count()) continue;
+      out.add(open.strip());
+      open = "";
+    }
+    if (!open.isBlank()) out.add(open.strip());
+    if (out.size() < MANY_STEPS) return List.of(sentence);
+    for (String s : out.subList(1, out.size())) if (PATH.matcher(s).find()) return List.of(sentence);
+    return out;
   }
 
   /** 작은 제목 · 표 · 코드와 목록 사이에 빈 줄을 둔다. */
@@ -423,6 +452,8 @@ public final class AiMd {
   /** Moa 가 더한 질문의 끝. 다른 이야기를 이어 가면 맞다는 뜻이라 답이 없어도 다시 묻지 않는다. */
   private static final String MINE = "」 로 이해했습니다. 맞나요?";
 
+  /** 번호를 대고 답한 것. */
+  private static final Pattern ANSWERED = Pattern.compile("(?<![\\d.])(\\d{1,2})\\s*(?:번(?:은|도)?|[.):])(?!\\d)");
   /** 물은 것을 모두 추천대로 하라는 답. */
   private static final Pattern ALL_ADVICE = Pattern.compile("(?:모두|전부|다|나머지\\S*)\\s*추천|추천\\s*(?:대로|안대로)\\s*(?:모두|전부|다)(?![가-힣])");
 
@@ -433,6 +464,8 @@ public final class AiMd {
   public static List<String> gone(String was, String now, String answer) {
     if (alone(answer) || ALL_ADVICE.matcher(answer).find()) return List.of();
     List<List<String>> before = new ArrayList<>(questions(section(was, ASK)));
+    // 「1번 추천대로, 2번 추천대로」 처럼 번호마다 받아들인 것도 모두 받아들인 것이다.
+    if (ANSWERED.matcher(answer).results().map(r -> r.group(1)).distinct().count() >= before.size() && alone(ANSWERED.matcher(answer).replaceAll(" "))) return List.of();
     before.removeIf(q -> q.get(0).endsWith(MINE));
     int told = Math.max(0, items(settled(now)) - items(settled(was)));
     if (before.size() - told <= questions(now)) return List.of();
@@ -569,8 +602,16 @@ public final class AiMd {
 
   private static final Pattern CLAUSE = Pattern.compile("(?<=[.。;,])\\s|(?<=[가-힣][고며])\\s|(?<=지만)\\s");
 
+  /** 파일을 통째로 두겠다는 말: 「코드 변경 없이 둔다」, 「이 파일은 고치지 않는다」, 「코드는 그대로 둔다」. */
+  private static final Pattern WHOLE = Pattern.compile("(?:(?:코드|파일|소스)(?:는|은|를|을|도)?)\\s*(?:(?:변경|수정)\\s*(?:은|는|이|할\\s*것\\S*)?\\s*없|(?:고치|바꾸|건드리|손대|수정하|변경하)지\\s*않|(?:지금|기존)?\\s*그대로\\s*(?:둔|두|유지))");
+  /** 무엇을 고치겠다는 말. */
+  private static final Pattern DOES = Pattern.compile("더하|더한|추가|바꾸|바꾼|바꿔|고치|고친|고쳐|수정|변경|넣|뺀|빼|지우|지운|삭제|제거|만들|만든|옮기|옮긴|막는|막아|막고|잠그|잠근|저장한|호출한|부른|적용|붙인|붙이|등록|교체|맞춘|받는|보낸|보인|담는|숨기|숨긴|가리|가린|띄우|띄운|표시|계산|읽는|조회|구한|구하|나누|나눈|합치|합친|돌려|되돌|올리|올린|내리|내린|정렬|비우|비운|채우|채운|초기화|처리|걸러|거른|묻는|묶|늘리|늘린|줄이|줄인");
+
   /** 고치지 않겠다고 적은 항목인가. 고칠 것을 적은 뒤에 다른 것을 두겠다고 덧붙인 항목은 고치는 항목이다. */
-  private static boolean left(String line) { return keeps(CLAUSE.split(line, 2)[0]); }
+  private static boolean left(String line) {
+    if (keeps(CLAUSE.split(line, 2)[0])) return true;
+    return WHOLE.matcher(line).find() && !DOES.matcher(KEEP.matcher(WHOLE.matcher(line).replaceAll(" ")).replaceAll(" ")).find();
+  }
 
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {
@@ -614,16 +655,29 @@ public final class AiMd {
 
   /**
    * 고칠 곳 · 만들 곳의 항목 앞쪽에 확장자 없이 적은 이름을 소스의 파일 이름으로 바꾼다. stems 는 확장자를 뺀 이름 → 그 이름의 파일들.
-   * 확장자가 다른 파일이 여럿이면 all 일 때만 모두 적는다.
+   * 확장자가 다른 파일이 여럿이면 all 일 때만 모두 적는다. 파일을 적은 항목의 딸린 줄은 그 파일을 설명하는 글이라 맨 앞의 이름과 「B 에 …」 로 적은 것만 바꾼다.
    */
   static String named(String md, Function<String, Set<String>> stems, boolean all) {
     StringBuilder out = new StringBuilder();
     boolean in = false;
+    boolean filed = false;
+    int deep = 0;
     for (String l : md.split("\\n", -1)) {
       Matcher h = HEAD.matcher(l);
       if (h.matches()) in = h.group(1).equals(FIX) || h.group(1).equals(MAKE);
       else if (OTHER.matcher(l).matches()) in = false;
-      out.append(out.isEmpty() ? "" : "\n").append(in && ITEM.matcher(l).matches() && !left(l) ? line(l, stems, all) : l);
+      if (h.matches() || !in) filed = false;
+      Matcher item = ITEM.matcher(l);
+      String now = l;
+      if (in && item.matches()) {
+        boolean under = filed && item.group(1).length() > deep;
+        if (!left(l)) now = line(l, stems, all, under ? item.start(3) : -1);
+        if (!under) {
+          deep = item.group(1).length();
+          filed = PATH.matcher(now).find();
+        }
+      }
+      out.append(out.isEmpty() ? "" : "\n").append(now);
     }
     return out.toString();
   }
@@ -631,7 +685,12 @@ public final class AiMd {
   /** 파일과 할 일을 나누는 쌍점. 「백엔드: OrderService」 처럼 한 낱말로 구분만 적은 것은 아니다. */
   private static final Pattern COLON = Pattern.compile("(?<![-*•,·/.)]\\s{1,3}[가-힣]{1,8})[:：]|[:：](?!\\s*\\**(?:`[\\w$]|[A-Za-z_$][\\w$]*[a-z0-9][A-Z]))");
 
-  private static String line(String line, Function<String, Set<String>> stems, boolean all) {
+  /** 이름 뒤에 메서드를 붙여 적은 것까지 본 「B 에 …」. */
+  private static final Pattern THERE = Pattern.compile("(?:[.#][\\w$]+)?" + INTO.pattern());
+  private static final Pattern MARKS = Pattern.compile("[\\s`*]*");
+
+  /** only 가 0 이상이면 그 자리에서 시작하는 이름과 「B 에 …」 로 적은 것만 바꾼다. */
+  private static String line(String line, Function<String, Set<String>> stems, boolean all, int only) {
     Matcher p = PATH.matcher(line);
     int to = p.find() ? p.start() : line.length();
     Matcher colon = COLON.matcher(line);
@@ -639,6 +698,10 @@ public final class AiMd {
     StringBuilder out = new StringBuilder();
     int from = 0;
     for (Matcher m = BARE.matcher(line); m.find() && m.start() < to; ) {
+      // List<OrderDto> 의 것은 타입이다.
+      int type = line.lastIndexOf('<', m.start());
+      if (type > 0 && type > line.lastIndexOf('>', m.start()) && Character.isJavaIdentifierPart(line.charAt(type - 1))) continue;
+      if (only >= 0 && !MARKS.matcher(line.substring(only, m.start())).matches() && !THERE.matcher(line).region(m.end(), line.length()).lookingAt()) continue;
       Set<String> files = stems.apply(m.group());
       if (files.isEmpty() || files.size() > 1 && !all) continue;
       out.append(line, from, m.start()).append(String.join(", ", files));
