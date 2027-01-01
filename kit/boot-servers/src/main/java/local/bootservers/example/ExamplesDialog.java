@@ -255,6 +255,9 @@ final class ExamplesDialog extends DialogWrapper {
             public void keyPressed(KeyEvent e) {
                 if (e.getKeyCode() == KeyEvent.VK_ENTER && !e.isControlDown()) {
                     selectFirst();
+                    if (shown != null && selected() == shown && !picks(shown).equals(picks)) {
+                        show(shown, picks(shown), null, true);
+                    }
                     e.consume();
                 } else if (e.getKeyCode() == KeyEvent.VK_DOWN) {
                     tree.requestFocusInWindow();
