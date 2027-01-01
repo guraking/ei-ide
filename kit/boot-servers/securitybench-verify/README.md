@@ -1,4 +1,4 @@
-# 로그인 · 권한 작업대 예제 확인 (설치본에 안 들어감)
+# 「예제 찾기」 로그인 · 권한 예제 확인 (설치본에 안 들어감)
 
 `src/main/resources/securitybench/examples.txt` 의 예제를 실제 Spring Boot 3.5 · 2.7 로 컴파일하고 Tomcat 으로 띄워, 「--- 동작」 줄이 맞는지 본다.
 예제를 고치거나 더하면 두 버전 모두 돌려서 「N개 중 0개 실패」 를 확인한다. JDK 21 · Maven · Maven Central 이 필요하다(회사 PC 에서는 안 돌린다).

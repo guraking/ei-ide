@@ -15,7 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Java 문자열 · 숫자 작업대의 실행(IntelliJ 클래스 없음). 람다 작업대 실행기(LambdaBench)로 돌린다.
+ * 「예제 찾기」 문자열 · 숫자의 실행(IntelliJ 클래스 없음). 「예제 찾기」 람다 실행기(LambdaBench)로 돌린다.
  * 입력 값 한 줄마다 입력 파라미터를 그 타입으로 바꿔 코드를 한 번씩 돌리고, 결과 변수 값과 타입을 결과 테이블 한 줄로 낸다.
  * 입력 값 한 줄: 파라미터가 둘 이상이면 「 | 」 로 나눈다. null 은 null, "..." 는 따옴표 안 문자열(앞뒤 공백 · 빈 문자열 · \t \n), 그 밖은 쓴 그대로.
  */

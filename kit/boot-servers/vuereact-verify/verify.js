@@ -1,4 +1,4 @@
-// Vue · React 작업대 예제를 타입 점검하고 크롬에서 Vue · React, TypeScript · JavaScript 네 가지로 돌린 뒤 JavaScript 코드와 그림을 만든다. 쓰는 법은 README.md.
+// 「예제 찾기」 Vue · React 예제를 타입 점검하고 크롬에서 Vue · React, TypeScript · JavaScript 네 가지로 돌린 뒤 JavaScript 코드와 그림을 만든다. 쓰는 법은 README.md.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

@@ -12,8 +12,8 @@ import local.bootservers.excel.ExcelSpec.Style;
 import local.bootservers.excel.ExcelSpec.Width;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
-import local.bootservers.ui.ListTitle;
-import local.bootservers.web.JsBenchDialog;
+import local.bootservers.ui.ExampleTree;
+import local.bootservers.ui.BenchUi;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.diagnostic.Logger;
@@ -31,15 +31,11 @@ import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.util.text.HtmlChunk;
 import com.intellij.testFramework.LightVirtualFile;
-import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.EditorTextField;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.JBSplitter;
 import com.intellij.ui.OnePixelSplitter;
-import com.intellij.ui.ScrollPaneFactory;
-import com.intellij.ui.SearchTextField;
-import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.ToolbarDecorator;
 import com.intellij.ui.components.JBCheckBox;
@@ -65,7 +61,6 @@ import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
 import javax.swing.Timer;
@@ -82,7 +77,6 @@ import java.awt.event.ActionEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * 엑셀 작업대: 왼쪽 「예제」 · 「만들기」, 오른쪽 만든 코드. 예제를 고르거나 옵션을 바꾸면 바로 오른쪽 코드가 바뀐다.
@@ -113,14 +107,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
     private final Project project;
     private final @Nullable RangeMarker target;
     private final List<ExcelExamples.Example> examples;
-    private final SearchTextField search = new SearchTextField(false);
-    private final JBList<ExcelExamples.Example> list = new JBList<>() {
-        @Override
-        public boolean getScrollableTracksViewportWidth() {
-            return true;
-        }
-    };
-    private final JBTextArea description = new JBTextArea();
+    private ExampleTree<ExcelExamples.Example> tree;
     private final EditorTextField javaView;
     private final EditorTextField jsView;
     private final JPanel views = new JPanel(new CardLayout());
@@ -219,7 +206,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         if (examples.isEmpty()) {
             setStatus(BootServersBundle.message("excel.examples.failed"), true);
         } else {
-            list.setSelectedIndex(0);
+            tree.selectFirst();
         }
     }
 
@@ -297,7 +284,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
 
     @Override
     public @Nullable JComponent getPreferredFocusedComponent() {
-        return search;
+        return tree.searchField();
     }
 
     @Override
@@ -306,7 +293,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         left.add(BootServersBundle.message("excel.tab.make"), makePanel());
         left.onShow = index -> {
             if (index == 0) {
-                ExcelExamples.Example e = list.getSelectedValue();
+                ExcelExamples.Example e = tree.selected();
                 if (e != null) {
                     showExample(e);
                 }
@@ -371,74 +358,16 @@ public final class ExcelBenchDialog extends DialogWrapper {
     // ---------------------------------------------------------------- 예제
 
     private JComponent examplePanel() {
-        List<String> haystacks = new ArrayList<>(examples.size());
+        List<ExampleTree.Row<ExcelExamples.Example>> rows = new ArrayList<>();
         for (ExcelExamples.Example e : examples) {
-            haystacks.add((e.group() + " " + e.title() + " " + e.description() + " " + e.code()).toLowerCase(Locale.ROOT));
+            rows.add(new ExampleTree.Row<>(e, e.group(), e.title(), "", e.description(), e.code(), false));
         }
-        list.setListData(examples.toArray(new ExcelExamples.Example[0]));
-        list.getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setCellRenderer(new ColoredListCellRenderer<>() {
-            @Override
-            protected void customizeCellRenderer(@NotNull JList<? extends ExcelExamples.Example> l, ExcelExamples.Example e, int index,
-                                                 boolean selected, boolean focus) {
-                append(e.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(ListTitle.fit(l, this, e.title(), ""));
-                setToolTipText(e.title());
-            }
-        });
-        list.getEmptyText().setText(BootServersBundle.message("excel.examples.none"));
-        list.addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && list.getSelectedValue() != null) {
-                showExample(list.getSelectedValue());
-            }
-        });
-        search.getTextEditor().getEmptyText().setText(BootServersBundle.message("excel.examples.search"));
-        search.addDocumentListener(new DocumentAdapter() {
-            @Override
-            protected void textChanged(@NotNull DocumentEvent e) {
-                filter(haystacks);
-            }
-        });
-        description.setEditable(false);
-        description.setFont(JBFont.label());
-        description.setLineWrap(true);
-        description.setWrapStyleWord(true);
-        description.setOpaque(false);
-        description.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineTop(JBColor.border()), JBUI.Borders.empty(PADDING)));
-        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(4)));
-        panel.add(search, BorderLayout.NORTH);
-        javax.swing.JScrollPane listScroll = ScrollPaneFactory.createScrollPane(list, true);
-        listScroll.setHorizontalScrollBarPolicy(javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        panel.add(listScroll, BorderLayout.CENTER);
-        panel.add(description, BorderLayout.SOUTH);
-        panel.setBorder(JBUI.Borders.empty(PADDING));
-        return panel;
-    }
-
-    private void filter(List<String> haystacks) {
-        String[] words = search.getText().toLowerCase(Locale.ROOT).strip().split("\\s+");
-        List<ExcelExamples.Example> shown = new ArrayList<>();
-        for (int i = 0; i < examples.size(); i++) {
-            boolean all = true;
-            for (String w : words) {
-                if (!w.isEmpty() && !haystacks.get(i).contains(w)) {
-                    all = false;
-                    break;
-                }
-            }
-            if (all) {
-                shown.add(examples.get(i));
-            }
-        }
-        ExcelExamples.Example selected = list.getSelectedValue();
-        list.setListData(shown.toArray(new ExcelExamples.Example[0]));
-        if (selected != null && shown.contains(selected)) {
-            list.setSelectedValue(selected, true);
-        }
+        tree = new ExampleTree<>(rows, BootServersBundle.message("excel.examples.search"), "", BootServersBundle.message("excel.examples.none"),
+                null, this::showExample);
+        return tree;
     }
 
     private void showExample(ExcelExamples.Example e) {
-        description.setText(e.title() + "\n" + e.description());
         List<ExcelGen.GenFile> out = new ArrayList<>();
         out.add(new ExcelGen.GenFile(BootServersBundle.message(e.js() ? "excel.file.js" : "excel.file.code"), e.code()));
         if (!e.prep().isEmpty()) {
@@ -1112,7 +1041,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
 
     private EditorTextField view(String extension) {
         String name = "a." + extension;
-        FileType type = JsBenchDialog.fileType(name);
+        FileType type = BenchUi.fileType(name);
         Document document = EditorFactory.getInstance().createDocument("");
         EditorTextField field = new EditorTextField(document, project, type, true, false);
         field.setFontInheritedFromLAF(false);
@@ -1160,7 +1089,7 @@ public final class ExcelBenchDialog extends DialogWrapper {
         return label;
     }
 
-    /** 탭 대신 머리줄 라디오로 고르는 판 묶음(람다 작업대와 같은 모양). */
+    /** 탭 대신 머리줄 라디오로 고르는 판 묶음. */
     private static final class Switch {
         final List<JBRadioButton> radios = new ArrayList<>();
         final JPanel buttons = new JPanel(new GridBagLayout());

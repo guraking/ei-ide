@@ -1,5 +1,7 @@
 package local.bootservers;
 
+import local.bootservers.ui.BenchUi;
+
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.JBIntSpinner;
@@ -9,6 +11,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import local.bootservers.RegexBench.CharKind;
 import local.bootservers.RegexBench.Need;
@@ -20,6 +23,7 @@ import javax.swing.ButtonGroup;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.event.DocumentEvent;
+import java.awt.BorderLayout;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.Map;
@@ -90,7 +94,7 @@ final class RegexWizard {
         }
         problemLabel.setForeground(NamedColorUtil.getErrorForeground());
 
-        panel = FormBuilder.createFormBuilder()
+        JPanel form = FormBuilder.createFormBuilder()
                 .addLabeledComponent(BootServersBundle.message("regex.ask.where"), RegexComposer.row(wholeRadio, findRadio))
                 .addLabeledComponent(BootServersBundle.message("regex.ask.kinds"), kindsRow)
                 .addLabeledComponent(BootServersBundle.message("regex.ask.extra"), extraField)
@@ -99,6 +103,9 @@ final class RegexWizard {
                 .addLabeledComponent(needsLabel, needsRow)
                 .addComponent(problemLabel)
                 .getPanel();
+        form.setBorder(JBUI.Borders.empty(BenchUi.PADDING));
+        panel = new JPanel(new BorderLayout());
+        panel.add(form, BorderLayout.NORTH);
         showFields();
     }
 

@@ -70,12 +70,18 @@ public final class InPasteAction extends DumbAwareAction {
     });
     editor.getScrollingModel().scrollToCaret(ScrollType.MAKE_VISIBLE);
 
+    String text = message(in);
+    if (in.named() && in.blanks() == 0) Notify.info(project, text);
+    else Notify.warning(project, text);
+  }
+
+  /** 넣은 값 개수와 손으로 볼 것을 알리는 글. */
+  public static String message(InPaste.Edit in) {
     StringBuilder text = new StringBuilder(EiDbBundle.message("inpaste.done", in.count()));
     if (in.duplicates() > 0) text.append(' ').append(EiDbBundle.message("inpaste.duplicates", in.duplicates()));
     if (in.split()) text.append(' ').append(EiDbBundle.message("inpaste.split", SqlTools.ORACLE_IN_LIMIT));
     if (!in.named()) text.append(' ').append(EiDbBundle.message("inpaste.unnamed"));
     if (in.blanks() > 0) text.append(' ').append(EiDbBundle.message("inpaste.blanks", in.blanks()));
-    if (in.named() && in.blanks() == 0) Notify.info(project, text.toString());
-    else Notify.warning(project, text.toString());
+    return text.toString();
   }
 }

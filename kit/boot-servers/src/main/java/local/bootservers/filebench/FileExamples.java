@@ -9,7 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * 파일 처리 작업대 예제(jar 안 FILES 순서, IntelliJ 클래스 없음). 파일 모양(UTF-8):
+ * 「예제 찾기」 파일 처리 예제(jar 안 FILES 순서, IntelliJ 클래스 없음). 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름
  * ### 예제 제목

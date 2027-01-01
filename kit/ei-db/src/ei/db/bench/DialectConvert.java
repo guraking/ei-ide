@@ -67,7 +67,7 @@ public final class DialectConvert {
     s = rownum(s, notes);
     s = updateSetAlias(s, notes);
     String up = SqlParts.mask(s).toUpperCase(Locale.ROOT);
-    if (DICTIONARY.matcher(up).find()) notes.add("직접 확인: Oracle 데이터 사전(USER_ · ALL_ · DBA_ · V$)은 PostgreSQL 에 없습니다. information_schema · pg_catalog 로 바꿔 쓰세요(예제 모음 → 데이터 사전).");
+    if (DICTIONARY.matcher(up).find()) notes.add("직접 확인: Oracle 데이터 사전(USER_ · ALL_ · DBA_ · V$)은 PostgreSQL 에 없습니다. information_schema · pg_catalog 로 바꿔 쓰세요(쿼리 작업대 예제 → 데이터 사전).");
     if (up.contains("CONNECT BY")) notes.add("직접 확인: CONNECT BY 계층 조회는 WITH RECURSIVE 로 바꿔야 합니다(목적으로 만들기 → 계층 참고).");
     if (up.matches("(?s).*\\bMONTHS_BETWEEN\\b.*")) notes.add("직접 확인: MONTHS_BETWEEN 은 PostgreSQL 에 없습니다(AGE · EXTRACT 로).");
     if (up.matches("(?s).*\\bROWNUM\\b.*")) notes.add("직접 확인: 남은 ROWNUM 은 ROW_NUMBER() OVER () 나 LIMIT 으로 바꾸세요.");

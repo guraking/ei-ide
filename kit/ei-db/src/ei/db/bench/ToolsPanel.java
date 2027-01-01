@@ -1,18 +1,12 @@
 package ei.db.bench;
 
-import com.intellij.ui.JBColor;
 import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
-import com.intellij.ui.components.JBTabbedPane;
-import com.intellij.ui.components.JBTextArea;
-import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.FormBuilder;
-import com.intellij.util.ui.JBFont;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import ei.db.DbConfig;
-import ei.db.DbKind;
 import ei.db.console.ConsoleRun;
 
 import javax.swing.JButton;
@@ -24,30 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/**
- * 「도구」 탭: 붙여 넣은 값으로 IN 목록, DB 바꿔 쓰기, 연결 모양 바꾸기, SELECT → UPDATE · DELETE(바뀔 건수 먼저), WITH 조각 실행.
- * 바꾸는 도구는 SQL 칸의 문장을 읽고 결과를 다시 그 칸에 놓는다. 바꿀 수 없으면 까닭을 알림 줄에 보인다.
- */
+/** 「SQL 다루기」 에서 아래 영역에 펴는 도구: SELECT → UPDATE · DELETE(바뀔 건수 먼저), WITH 단계마다 실행. 바꾼 문장은 SQL 영역에 다시 놓는다. */
 final class ToolsPanel {
   private final Bench bench;
   private final Supplier<String> sql;
-  /**
-   * 안쪽 탭. 탭 줄은 스크롤 뷰포트 안에 그려지는데 그 뷰포트가 자기 바탕을 칠해 바깥 탭과 달리 띠가 생긴다.
-   * 화면 테마를 다시 깔 때마다 뷰포트를 새로 만들므로 updateUI 에서 바탕 칠하기를 끈다.
-   */
-  private final JBTabbedPane root = new JBTabbedPane() {
-    @Override
-    public void updateUI() {
-      super.updateUI();
-      for (java.awt.Component c : getComponents()) {
-        if (!(c instanceof javax.swing.JViewport v)) continue;
-        v.setOpaque(false);
-        if (v.getView() instanceof JComponent view) view.setOpaque(false);
-      }
-    }
-  };
-  private final JBTextArea pasted = new JBTextArea();
-  private final JBTextField inColumns = new JBTextField();
   private final JBLabel dmlCount = new JBLabel();
   private final JBList<SqlTools.Cte> cteList = new JBList<>();
   private final JBLabel cteStatus = new JBLabel();
@@ -59,75 +33,9 @@ final class ToolsPanel {
   ToolsPanel(Bench bench, Supplier<String> sql) {
     this.bench = bench;
     this.sql = sql;
-    root.setTabComponentInsets(JBUI.emptyInsets());
-    // 탭 줄 바탕을 아래 칸(JPanel)과 같은 색으로 직접 칠한다. 칠하지 않으면 뒤에 깔린 바깥 탭 내용 바탕이 띠로 비친다.
-    // 테마를 바꾸면 lazy 색이 새 패널 색을 다시 읽는다.
-    root.setOpaque(true);
-    root.setBackground(JBColor.lazy(UIUtil::getPanelBackground));
-    root.addTab("IN 목록 만들기", inTab());
-    root.addTab("DB 바꿔 쓰기", dialectTab());
-    root.addTab("조인 방식 바꾸기", joinTab());
-    root.addTab("SELECT → UPDATE · DELETE", dmlTab());
-    root.addTab("WITH 조각 실행", cteTab());
   }
 
-  JComponent component() { return root; }
-
-  private JComponent inTab() {
-    pasted.setFont(JBFont.label());
-    pasted.getEmptyText().setText("엑셀 · 결과 창에서 복사한 값을 붙여 넣으세요. 칼럼이 둘 이상(탭으로 나뉨)이면 (A, B) IN ((…), (…)) 로 만듭니다.");
-    inColumns.getEmptyText().setText("예: CUST_ID   또는 두 칼럼이면  PART_NO, REV");
-    JButton make = blue(new JButton("IN 만들기"));
-    make.addActionListener(e -> {
-      List<String> cols = new ArrayList<>();
-      for (String c : inColumns.getText().split(",")) if (!c.isBlank()) cols.add(c.strip());
-      try {
-        SqlTools.InResult r = SqlTools.inList(pasted.getText(), cols, bench.kind());
-        List<String> notes = new ArrayList<>();
-        notes.add(String.format(java.util.Locale.ROOT, "값 %,d개", r.count()) + (r.duplicates() > 0 ? ", 겹친 값 " + r.duplicates() + "개는 뺐습니다" : ""));
-        if (!cols.isEmpty() && cols.size() < r.width()) notes.add("붙여 넣은 값은 " + r.width() + "개 칼럼인데 칼럼 이름은 " + cols.size() + "개입니다. 이름이 없는 칼럼은 COL" + (cols.size() + 1) + " 처럼 넣었으니 수정하세요.");
-        if (cols.size() > r.width()) notes.add("붙여 넣은 값은 " + r.width() + "개 칼럼인데 칼럼 이름은 " + cols.size() + "개입니다. 남는 이름은 쓰지 않았습니다.");
-        if (bench.kind() == DbKind.ORACLE && r.count() > SqlTools.ORACLE_IN_LIMIT) notes.add("Oracle 은 IN 하나에 " + SqlTools.ORACLE_IN_LIMIT + "개까지라 OR 로 나눴습니다.");
-        bench.replace(r.sql(), notes);
-      } catch (IllegalArgumentException ex) {
-        bench.show("", List.of(ex.getMessage()));
-      }
-    });
-    JPanel form = FormBuilder.createFormBuilder()
-        .addLabeledComponent("칼럼 (쉼표로)", inColumns)
-        .addComponent(buttons(make))
-        .getPanel();
-    JPanel p = new JPanel(new BorderLayout(0, JBUI.scale(6)));
-    p.setBorder(JBUI.Borders.empty(8));
-    p.add(ScrollPaneFactory.createScrollPane(pasted), BorderLayout.CENTER);
-    p.add(form, BorderLayout.SOUTH);
-    return p;
-  }
-
-  private JComponent dialectTab() {
-    JButton toPg = new JButton("Oracle → PostgreSQL");
-    toPg.addActionListener(e -> showResult(() -> DialectConvert.convert(sql.get(), DbKind.ORACLE, DbKind.POSTGRES)));
-    JButton toOra = new JButton("PostgreSQL → Oracle");
-    toOra.addActionListener(e -> showResult(() -> DialectConvert.convert(sql.get(), DbKind.POSTGRES, DbKind.ORACLE)));
-    return page("SQL 영역의 문장을 다른 DB 문법으로 바꿉니다(NVL ↔ COALESCE, DECODE → CASE, ROWNUM ↔ LIMIT, (+) → JOIN 등). 바꾼 곳과 손으로 볼 곳은 알림 줄에 나옵니다.",
-        buttons(toPg, toOra));
-  }
-
-  private JComponent joinTab() {
-    JButton toAnsi = new JButton("옛 방식 (+) → 표준 JOIN ON");
-    toAnsi.addActionListener(e -> showResult(() -> {
-      JoinStyleConvert.Result r = JoinStyleConvert.toAnsi(sql.get());
-      return new DialectConvert.Result(r.sql(), r.notes());
-    }));
-    JButton toOld = new JButton("표준 JOIN ON → 옛 방식 (+)");
-    toOld.addActionListener(e -> showResult(() -> {
-      JoinStyleConvert.Result r = JoinStyleConvert.toOld(sql.get());
-      return new DialectConvert.Result(r.sql(), r.notes());
-    }));
-    return page("SQL 영역의 조인 방식을 바꿉니다. 옛 방식 (+) 은 Oracle 에서만 됩니다. FULL OUTER JOIN · USING 은 옛 방식으로 바꿀 수 없습니다.", buttons(toAnsi, toOld));
-  }
-
-  private JComponent dmlTab() {
+  JComponent dmlTab() {
     JButton update = new JButton("UPDATE 로");
     update.addActionListener(e -> toDml(true));
     JButton delete = new JButton("DELETE 로");
@@ -166,8 +74,8 @@ final class ToolsPanel {
     }
   }
 
-  private JComponent cteTab() {
-    JButton read = new JButton("SQL 에서 단계 읽기");
+  JComponent cteTab() {
+    JButton read = new JButton("단계 다시 읽기");
     read.addActionListener(e -> {
       List<SqlTools.Cte> list = SqlTools.ctes(sql.get());
       cteList.setListData(list.toArray(new SqlTools.Cte[0]));
@@ -198,41 +106,32 @@ final class ToolsPanel {
       }
     });
     cteList.setCellRenderer(com.intellij.ui.SimpleListCellRenderer.create("", SqlTools.Cte::name));
-    cteList.getEmptyText().setText("「SQL 에서 단계 읽기」 를 누르세요");
+    cteList.getEmptyText().setText("WITH 단계가 없습니다");
+    read.doClick();
     JPanel p = new JPanel(new BorderLayout(0, JBUI.scale(6)));
     p.setBorder(JBUI.Borders.empty(8));
     JPanel top = new JPanel(new BorderLayout());
-    top.add(new JBLabel("WITH 로 나눈 긴 쿼리를 단계마다 실행해 중간 결과를 봅니다. 어느 단계에서 건수가 틀어지는지 찾을 때 씁니다."), BorderLayout.NORTH);
+    top.add(note("WITH 로 나눈 긴 쿼리를 단계마다 실행해 중간 결과를 봅니다. 어느 단계에서 건수가 틀어지는지 찾을 때 씁니다."), BorderLayout.NORTH);
     top.add(buttons(read, run, show), BorderLayout.SOUTH);
     p.add(top, BorderLayout.NORTH);
-    p.add(ScrollPaneFactory.createScrollPane(cteList), BorderLayout.CENTER);
+    p.add(ScrollPaneFactory.createScrollPane(cteList, true), BorderLayout.CENTER);
     p.add(cteStatus, BorderLayout.SOUTH);
     return p;
   }
 
-  private interface Convert { DialectConvert.Result run(); }
-
-  private void showResult(Convert c) {
-    if (sql.get().isBlank()) {
-      bench.show("", List.of("SQL 영역에 바꿀 문장을 넣으세요."));
-      return;
-    }
-    try {
-      DialectConvert.Result r = c.run();
-      bench.replace(r.sql(), r.notes().isEmpty() ? List.of("바꿀 곳이 없었습니다.") : r.notes());
-    } catch (IllegalArgumentException ex) {
-      bench.show(sql.get(), List.of(ex.getMessage()));
-    }
-  }
-
   private static JComponent page(String text, JComponent... rows) {
-    JBLabel label = new JBLabel(text);
-    label.setAllowAutoWrapping(true);
-    FormBuilder f = FormBuilder.createFormBuilder().addComponent(label);
+    FormBuilder f = FormBuilder.createFormBuilder().addComponent(note(text));
     for (JComponent r : rows) f.addComponent(r);
     JPanel p = f.addComponentFillVertically(new JPanel(), 0).getPanel();
     p.setBorder(JBUI.Borders.empty(8));
     return p;
+  }
+
+  /** 좁으면 줄을 바꿔 다 보이는 설명. */
+  private static JComponent note(String text) {
+    JComponent label = QueryBenchDialog.sentence(text);
+    label.setBorder(JBUI.Borders.emptyBottom(4));
+    return label;
   }
 
   static JPanel buttons(JComponent... items) {

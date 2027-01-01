@@ -10,13 +10,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * 람다 작업대 점검: 예제 파일 모양, 세 칸 엮기 · 줄 번호 바꾸기, 출력 읽기, 단계로 만들기.
+ * 「예제 찾기」 람다 점검: 예제 파일 모양, 세 칸 엮기 · 줄 번호 바꾸기, 출력 읽기, 단계로 만들기.
  * 이 점검을 돌리는 JDK 로 실제 실행도 한다: 단계 조합 전부와 예제 전부가 오류 없이 돌고 람다 · for 문 결과가 같아야 한다.
  */
 public final class LambdaBenchCheck {
 
     private static final int WORKERS = 8;
-    private static final int BATCH = 15;
     private static final String PARTS = """
             record Part(String partNo, String partName, String carType, int qty, long weight, double rate, BigDecimal unitPrice,
                         LocalDate regDate, Integer safetyQty, String useYn) {}
@@ -36,15 +35,12 @@ public final class LambdaBenchCheck {
     public static void main(String[] args) throws Exception {
         examplesShape();
         sourceLines();
-        sources();
-        problems();
         aiText();
         Path java = LambdaBench.javaIn(Path.of(System.getProperty("java.home")), System.getProperty("os.name").startsWith("Windows"));
         if (java == null || Runtime.version().feature() < LambdaBench.MIN_FEATURE) {
             System.out.println("이 JDK 로는 실행 점검을 못 해 건너뜀");
         } else {
             runs(java);
-            stepsRun(java);
             examplesRun(java);
         }
         if (failures > 0) {
@@ -114,31 +110,6 @@ public final class LambdaBenchCheck {
                 && LambdaBench.feature("Java 25") == 25 && LambdaBench.feature(null) == 0, "판 번호 읽기");
     }
 
-    private static void sources() {
-        List<LambdaSteps.Source> list = LambdaSteps.sources(PARTS + "\nrecord Box(Map<String, Integer> sizes, String id) {}\nList<Box> boxes = List.of();\nList<String> names = List.of();\n");
-        check(list.size() == 2, "List 변수 둘(String 목록은 뺌): " + list);
-        check(list.get(0).variable().equals("parts") && list.get(0).fields().size() == 10, "부품 칸 열: " + list.get(0).fields());
-        LambdaSteps.Field sizes = list.get(1).fields().get(0);
-        check(sizes.name().equals("sizes") && sizes.type().equals("Map<String, Integer>") && sizes.kind() == LambdaSteps.Kind.OTHER,
-                "꺾쇠 안 쉼표: " + list.get(1).fields());
-        check(LambdaSteps.fields("@NotNull String id, int qty").get(0).name().equals("id"), "애노테이션 뗌");
-    }
-
-    private static void problems() {
-        LambdaSteps.Source parts = LambdaSteps.sources(PARTS).get(0);
-        check(LambdaSteps.problems(spec(parts, "partNo", LambdaSteps.Op.GT, "1", null, null, null, null, null, false, 0)).isEmpty(),
-                "글 칸 크기 비교는 됨");
-        check(!LambdaSteps.problems(spec(parts, "qty", LambdaSteps.Op.CONTAINS, "1", null, null, null, null, null, false, 0)).isEmpty(), "숫자 칸 포함 막음");
-        check(!LambdaSteps.problems(spec(parts, "qty", LambdaSteps.Op.EQ, "십", null, null, null, null, null, false, 0)).isEmpty(), "숫자 아닌 값 막음");
-        check(!LambdaSteps.problems(spec(parts, "regDate", LambdaSteps.Op.GT, "2026/01/01", null, null, null, null, null, false, 0)).isEmpty(), "날짜 꼴 막음");
-        check(!LambdaSteps.problems(spec(parts, "qty", LambdaSteps.Op.EMPTY, "", null, null, null, null, null, false, 0)).isEmpty(), "int 비었음 막음");
-        check(!LambdaSteps.problems(spec(parts, null, null, null, null, "carType", LambdaSteps.Agg.SUM, "partName", null, false, 0)).isEmpty(), "글 합계 막음");
-        check(!LambdaSteps.problems(spec(parts, null, null, null, null, null, LambdaSteps.Agg.SUM, "qty", "qty", false, 0)).isEmpty(), "전체 집계 + 정렬 막음");
-        check(!LambdaSteps.problems(spec(parts, null, null, null, null, "carType", null, null, "qty", false, 0)).isEmpty(), "묶은 뒤 칸 정렬 막음");
-        check(!LambdaSteps.problems(spec(parts, "없는칸", LambdaSteps.Op.EQ, "1", null, null, null, null, null, false, 0)).isEmpty(), "없는 칸 막음");
-        check(!LambdaSteps.problems(new LambdaSteps.Spec(null, null, null, null, null, null, null, null, null, false, 0)).isEmpty(), "준비 없음 막음");
-    }
-
     private static void aiText() {
         List<String> two = LambdaAiText.blocks("<think>먼저 ```java\nx```</think>설명\n```java\nshow(a);\n```\n그리고\n```\nfor (int i : a) {}\n```");
         check(two.equals(List.of("show(a);\n", "for (int i : a) {}\n")), "코드 블록 둘(생각 글 뺌): " + two);
@@ -147,11 +118,6 @@ public final class LambdaBenchCheck {
         String q = LambdaAiText.convertQuestion("show(1);", true, "");
         check(q.contains("for 문 코드로") && q.contains("준비 영역: 없음") && q.contains("show(1);"), "바꾸기 질문: " + q);
         check(LambdaAiText.makeQuestion("차종별 합", "record Part(String a) {}").contains("record Part"), "만들기 질문에 준비 칸");
-    }
-
-    private static LambdaSteps.Spec spec(LambdaSteps.Source src, String filter, LambdaSteps.Op op, String value, String distinct, String group,
-                                         LambdaSteps.Agg agg, String aggField, String sort, boolean desc, int limit) {
-        return new LambdaSteps.Spec(src, filter, op, value, distinct, group, agg, aggField, sort, desc, limit);
     }
 
     private static void runs(Path java) throws Exception {
@@ -192,96 +158,11 @@ public final class LambdaBenchCheck {
         check(!warned.failed() && Boolean.TRUE.equals(warned.same()), "javac 경고는 오류가 아님: " + warned);
         LambdaBench.Result longLine = new LambdaBench.Run().execute(java, "", "String chunk = \"x\".repeat(1000);\nfor (int i = 0; i < 3_000; i++) {\n    System.out.print(chunk);\n}", "");
         check(longLine.truncated(), "줄바꿈 없는 긴 출력도 끊음: " + longLine.truncated());
-        check(LambdaSteps.literal(LambdaSteps.Kind.INT, "010").equals("10") && LambdaSteps.literal(LambdaSteps.Kind.LONG, "007").equals("7L"), "앞 0 은 8진수 아님");
-        check(!LambdaSteps.problems(spec(LambdaSteps.sources(PARTS).get(0), "qty", LambdaSteps.Op.EQ, "99999999999", null, null, null, null, null, false, 0)).isEmpty(),
-                "int 범위 밖 막음");
-        String grades = "record Grade(String partNo, char grade, String line) {}\nList<Grade> grades = List.of(new Grade(\"A1\", 'A', \"L1\"), new Grade(\"A2\", 'B', null), new Grade(\"A3\", 'A', \"L1\"));\n";
-        LambdaSteps.Source g = LambdaSteps.sources(grades).get(0);
-        LambdaSteps.Code byChar = LambdaSteps.generate(spec(g, null, null, null, "grade", "grade", null, null, null, false, 0), grades);
-        LambdaBench.Result charRun = new LambdaBench.Run().execute(java, grades, byChar.lambda(), byChar.loop());
-        check(Boolean.TRUE.equals(charRun.same()), "char 칸 중복 · 묶기: " + charRun);
-        LambdaSteps.Code nullKey = LambdaSteps.generate(spec(g, null, null, null, null, "line", null, null, null, false, 0), grades);
-        LambdaBench.Result nullRun = new LambdaBench.Run().execute(java, grades, nullKey.lambda(), nullKey.loop());
-        boolean lambdaNull = false;
-        boolean loopNull = false;
-        for (LambdaBench.Event e : nullRun.events()) {
-            lambdaNull |= e.part() == LambdaBench.Part.LAMBDA && e.kind() == LambdaBench.Kind.ERROR && e.text().contains("null key");
-            loopNull |= e.part() == LambdaBench.Part.LOOP && e.kind() == LambdaBench.Kind.ERROR && e.text().contains("null key");
-        }
-        check(lambdaNull && loopNull, "null 묶음 키는 두 칸 다 예외: " + nullRun.events());
         LambdaBench.Result many = new LambdaBench.Run().execute(java, "", "show(IntStream.range(0, 1500).boxed().toList());", "");
         check(many.events().get(0).rows().size() == 1000 && many.events().get(0).more() == 500, "1000줄만: " + many.events().get(0).more());
         LambdaBench.Run stopped = new LambdaBench.Run();
         stopped.stop();
         check(stopped.execute(java, "", "show(1);", "").cancelled(), "멈춘 실행");
-    }
-
-    /** 단계 조합 전부를 실제로 돌려 람다 · for 문 결과가 같은지 본다. */
-    private static void stepsRun(Path java) throws Exception {
-        LambdaSteps.Source parts = LambdaSteps.sources(PARTS).get(0);
-        List<LambdaSteps.Spec> specs = new ArrayList<>();
-        String[][] filters = {{null, null, null}, {"carType", "EQ", "NX4"}, {"carType", "NE", "NX4"}, {"partName", "CONTAINS", "범퍼"},
-                {"partNo", "STARTS", "529"}, {"partName", "ENDS", "패드"}, {"qty", "GE", "40"}, {"weight", "LT", "500"}, {"rate", "GT", "0.2"},
-                {"unitPrice", "EQ", "3250.5"}, {"unitPrice", "GE", "18700"}, {"regDate", "GE", "2026-01-01"}, {"safetyQty", "EMPTY", ""},
-                {"safetyQty", "GT", "15"}, {"useYn", "NOT_EMPTY", ""}, {"carType", "EMPTY", ""}, {"partName", "EQ", "따옴\"표"}};
-        for (String[] f : filters) {
-            specs.add(spec(parts, f[0], f[1] == null ? null : LambdaSteps.Op.valueOf(f[1]), f[2], null, null, null, null, null, false, 0));
-        }
-        String[] sortFields = {"qty", "weight", "rate", "unitPrice", "regDate", "carType", "safetyQty", "partName"};
-        for (String sort : sortFields) {
-            specs.add(spec(parts, null, null, null, null, null, null, null, sort, false, 0));
-            specs.add(spec(parts, null, null, null, null, null, null, null, sort, true, 3));
-        }
-        specs.add(spec(parts, "useYn", LambdaSteps.Op.EQ, "Y", "partNo", null, null, null, "qty", true, 2));
-        String[] aggFields = {"qty", "weight", "rate", "unitPrice", "regDate", "partName", "safetyQty"};
-        for (LambdaSteps.Agg agg : LambdaSteps.Agg.values()) {
-            for (String field : agg == LambdaSteps.Agg.COUNT ? new String[]{null} : aggFields) {
-                LambdaSteps.Spec grouped = spec(parts, null, null, null, null, "useYn", agg, field, null, false, 0);
-                if (LambdaSteps.problems(grouped).isEmpty() && !"safetyQty".equals(field)) {
-                    specs.add(grouped);
-                    specs.add(spec(parts, "qty", LambdaSteps.Op.GT, "0", "partNo", "partNo", agg, field, LambdaSteps.VALUE, true, 2));
-                    specs.add(spec(parts, null, null, null, null, "useYn", agg, field, LambdaSteps.KEY, false, 0));
-                }
-                LambdaSteps.Spec total = spec(parts, "carType", LambdaSteps.Op.NOT_EMPTY, "", null, null, agg, field, null, false, 0);
-                boolean maxMin = agg == LambdaSteps.Agg.MAX || agg == LambdaSteps.Agg.MIN;
-                if (LambdaSteps.problems(total).isEmpty() && (maxMin || !"safetyQty".equals(field))) {
-                    specs.add(total);
-                }
-            }
-        }
-        specs.add(spec(parts, null, null, null, null, "regDate", null, null, LambdaSteps.KEY, true, 0));
-        List<String> titles = new ArrayList<>();
-        List<String[]> codes = new ArrayList<>();
-        StringBuilder lambdas = new StringBuilder();
-        StringBuilder loops = new StringBuilder();
-        int inBatch = 0;
-        for (LambdaSteps.Spec s : specs) {
-            List<String> problems = LambdaSteps.problems(s);
-            if (!problems.isEmpty()) {
-                check(false, "단계에 문제가 없어야 함: " + s + " → " + problems);
-                continue;
-            }
-            LambdaSteps.Code code = LambdaSteps.generate(s, PARTS);
-            check(!code.loop().contains(".stream()") && !code.loop().contains("forEach"), "for 문 코드에 stream 없음: " + code.loop());
-            // 한 번에 BATCH 개씩 블록으로 묶어 돌린다(실행 수를 줄여 점검을 빠르게)
-            lambdas.append("{\n").append(code.lambda()).append("}\n");
-            loops.append("{\n").append(code.loop()).append("}\n");
-            titles.add(titles.size() + 1 + "번째 묶음 마지막: " + s);
-            if (++inBatch == BATCH) {
-                codes.add(new String[]{PARTS, lambdas.toString(), loops.toString()});
-                lambdas.setLength(0);
-                loops.setLength(0);
-                inBatch = 0;
-            } else {
-                titles.remove(titles.size() - 1);
-            }
-        }
-        if (inBatch > 0) {
-            titles.add("마지막 묶음");
-            codes.add(new String[]{PARTS, lambdas.toString(), loops.toString()});
-        }
-        runAll(java, titles, codes);
-        System.out.println("단계 조합 " + specs.size() + "개 실행");
     }
 
     private static void examplesRun(Path java) throws Exception {

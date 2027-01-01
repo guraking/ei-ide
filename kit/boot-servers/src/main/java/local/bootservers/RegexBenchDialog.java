@@ -1,7 +1,9 @@
 package local.bootservers;
 
+import local.bootservers.ui.BenchUi;
 import local.bootservers.ui.ColumnShares;
 import local.bootservers.ui.DialogSize;
+import local.bootservers.ui.ExampleTree;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
@@ -22,7 +24,7 @@ import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.JBColor;
 import com.intellij.ui.JBSplitter;
-import com.intellij.ui.SearchTextField;
+import com.intellij.ui.OnePixelSplitter;
 import com.intellij.ui.SimpleListCellRenderer;
 import com.intellij.ui.awt.RelativePoint;
 import com.intellij.ui.components.JBCheckBox;
@@ -51,26 +53,22 @@ import javax.swing.text.DefaultHighlighter;
 import javax.swing.text.Highlighter;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
 
 /**
- * 정규식 작업대. 맨 위 「만들기」 탭(자주 쓰는 것 · 질문 따라가기 · 예시로 만들기 · 직접 만들기)에서 패턴을 만들고,
- * JavaScript(프론트) · Java(백엔드) 문법으로 시험한다. 플래그 · 그룹 표 · 바꾸기는 「자세히 보기」 를 켤 때만 보인다.
+ * 정규식 작업대. 왼쪽 「만들기」 탭(자주 쓰는 것 · 질문 따라가기 · 예시로 만들기 · 직접 만들기)에서 패턴을 만들고,
+ * 오른쪽에서 JavaScript(프론트) · Java(백엔드) 문법으로 시험한다. 플래그 · 그룹 표 · 바꾸기는 「자세히 보기」 를 켤 때만 보인다.
  * 입력이 바뀌면 DEBOUNCE_MS 뒤 풀 스레드에서 RegexBench 로 계산하고, 가장 마지막 입력의 결과만 화면에 놓는다.
  * 「확인할 글」 은 글 하나가 패턴에 통째로 맞는지 본다. 아래 「코드」 칸은 지금 패턴을 코드에 붙일 글로 보이고 「복사」 로 클립보드에 넣는다.
  * 창 글은 IDE 언어와 상관없이 한국어다(BootServersMessages).
@@ -81,8 +79,8 @@ final class RegexBenchDialog extends DialogWrapper {
     private static final int DEBOUNCE_MS = 150;
     private static final long TIMEOUT_MS = 1000;
     // 처음 열 때 창 크기: 화면의 비율(그 뒤 크기는 getDimensionServiceKey 로 기억)
-    private static final double WIDTH_SCREEN_RATIO = 0.6;
-    private static final double HEIGHT_SCREEN_RATIO = 0.8;
+    private static final double WIDTH_SCREEN_RATIO = 0.72;
+    private static final double HEIGHT_SCREEN_RATIO = 0.75;
     private static final float TEXT_TABS_SPLIT = 0.3f;
     private static final String SPLIT_KEY = "KingGura.RegexBench.textTabsSplit";
     private static final int SAMPLE_ROWS = 5;
@@ -91,9 +89,8 @@ final class RegexBenchDialog extends DialogWrapper {
     private static final int COPIED_FADE_MS = 1500;
     private static final String FLAVOR_KEY = "KingGura.RegexBench.flavor";
     private static final String DETAILS_KEY = "KingGura.RegexBench.details";
-    private static final int PRESET_COLUMNS = 3;
-    private static final int MAKE_HEIGHT = 280;
-    private static final int PRESET_DESCRIPTION_ROWS = 2;
+    private static final float MAKE_SPLIT = 0.38f;
+    private static final String MAKE_SPLIT_KEY = "KingGura.RegexBench.makeSplit";
     // 만들기 탭이 글 전체 패턴을 줄 때 켜는 플래그: 시험 글의 줄마다 따로 맞춘다
     private static final String LINE_FLAGS = "gm";
     // 그 가운데 줄마다 맞추기. 글 안에서 찾는 패턴으로 바뀌면 만들기 탭이 켠 것만 도로 끈다.
@@ -155,8 +152,7 @@ final class RegexBenchDialog extends DialogWrapper {
     // 만들기 탭이 마지막으로 채운 시험 글. 사용자가 고친 글은 다른 것을 골라도 덮지 않는다.
     private String filledSample = "";
     private final List<RegexBench.Preset> presetList = presets();
-    // 고른 프리셋의 이름 · 설명. 긴 설명은 두 줄까지 줄바꿈해 보인다.
-    private final JBTextArea presetDescription = new JBTextArea(PRESET_DESCRIPTION_ROWS, 0);
+    private final ExampleTree<RegexBench.Preset> presetTree = presetsPanel();
     // 문법 상자가 바뀌기 전 값. 바꿀 글의 이름 그룹 표기를 옮길 때 쓴다.
     private RegexBench.Flavor previousFlavor;
 
@@ -177,8 +173,8 @@ final class RegexBenchDialog extends DialogWrapper {
         init();
         flavorChanged(null);
         // 고른 문자열 없이 열면 첫 프리셋을 채워 바로 결과가 보이게 한다.
-        if (sample.isEmpty() && !presetList.isEmpty()) {
-            applyPreset(presetList.get(0));
+        if (sample.isEmpty()) {
+            presetTree.selectFirst();
         }
     }
 
@@ -202,7 +198,7 @@ final class RegexBenchDialog extends DialogWrapper {
     protected @Nullable JComponent createCenterPanel() {
         Font mono = EditorColorsManager.getInstance().getGlobalScheme().getFont(EditorFontType.PLAIN);
         flavorBox.setRenderer(SimpleListCellRenderer.create("", f -> BootServersBundle.message("regex.flavor." + f.name())));
-        makeTabs.addTab(BootServersBundle.message("regex.make.presets"), presetsPanel());
+        makeTabs.addTab(BootServersBundle.message("regex.make.presets"), presetTree);
         makeTabs.addTab(BootServersBundle.message("regex.make.ask"), wizard.component());
         makeTabs.addTab(BootServersBundle.message("regex.make.examples"), examples.component());
         makeTabs.addTab(BootServersBundle.message("regex.make.compose"), composer.component());
@@ -236,7 +232,6 @@ final class RegexBenchDialog extends DialogWrapper {
         statusRow.add(detailsBox, BorderLayout.EAST);
 
         JPanel top = FormBuilder.createFormBuilder()
-                .addComponent(makeTabs)
                 .addLabeledComponent(BootServersBundle.message("regex.flavor"), flavorBox)
                 .addLabeledComponent(BootServersBundle.message("regex.pattern"), patternField)
                 .addComponentToRightColumn(patternHint)
@@ -295,94 +290,22 @@ final class RegexBenchDialog extends DialogWrapper {
         panel.add(top, BorderLayout.NORTH);
         panel.add(split, BorderLayout.CENTER);
         panel.add(codeRow, BorderLayout.SOUTH);
-        panel.setPreferredSize(DialogSize.ofScreen(WIDTH_SCREEN_RATIO, HEIGHT_SCREEN_RATIO));
+        panel.setBorder(JBUI.Borders.empty(BenchUi.PADDING));
+        makeTabs.setTabComponentInsets(JBUI.emptyInsets());
+        OnePixelSplitter main = BenchUi.splitter(false, MAKE_SPLIT, MAKE_SPLIT_KEY, makeTabs, panel);
+        main.setPreferredSize(DialogSize.ofScreen(WIDTH_SCREEN_RATIO, HEIGHT_SCREEN_RATIO));
         showDetails();
-        return panel;
+        return main;
     }
 
-    /** 분류 하나의 화면 조각: 레이블, 단추 격자, 그 분류의 단추와 단추마다의 찾기용 소문자 문자열. */
-    private record PresetGroup(JBLabel label, JPanel grid, List<JButton> buttons, List<String> haystacks) {
-    }
-
-    /**
-     * 자주 쓰는 정규식을 분류마다 단추로. 누르면 패턴 · 플래그 · 바꿀 문자열 · 예시 문자열을 채우고 아래에 설명을 보인다.
-     * 위 찾기 필드에 단어를 치면 이름 · 패턴 · 설명 · 분류에 그 단어가 모두 든 단추만 남는다.
-     */
-    private JComponent presetsPanel() {
-        Map<String, List<RegexBench.Preset>> byCategory = new LinkedHashMap<>();
-        for (RegexBench.Preset preset : presetList) {
-            byCategory.computeIfAbsent(preset.category(), k -> new ArrayList<>()).add(preset);
+    /** 자주 쓰는 정규식. 고르면 패턴 · 플래그 · 바꿀 문자열 · 예시 문자열을 채운다. */
+    private ExampleTree<RegexBench.Preset> presetsPanel() {
+        List<ExampleTree.Row<RegexBench.Preset>> rows = new ArrayList<>();
+        for (RegexBench.Preset p : presetList) {
+            rows.add(new ExampleTree.Row<>(p, p.category(), p.name(), "", p.description(), p.pattern(), false));
         }
-        FormBuilder form = FormBuilder.createFormBuilder();
-        List<PresetGroup> groups = new ArrayList<>();
-        for (Map.Entry<String, List<RegexBench.Preset>> e : byCategory.entrySet()) {
-            JPanel grid = new JPanel(new GridLayout(0, PRESET_COLUMNS, JBUI.scale(UIUtil.DEFAULT_HGAP), JBUI.scale(UIUtil.DEFAULT_VGAP)));
-            List<JButton> buttons = new ArrayList<>();
-            List<String> haystacks = new ArrayList<>();
-            for (RegexBench.Preset preset : e.getValue()) {
-                JButton button = new JButton(preset.name());
-                button.setToolTipText(preset.name() + "  " + preset.pattern() + (preset.description().isEmpty() ? "" : "  —  " + preset.description()));
-                button.addActionListener(event -> applyPreset(preset));
-                grid.add(button);
-                buttons.add(button);
-                haystacks.add((preset.category() + " " + preset.name() + " " + preset.pattern() + " " + preset.description()).toLowerCase(Locale.ROOT));
-            }
-            JBLabel label = new JBLabel(e.getKey());
-            form.addLabeledComponent(label, grid, true);
-            groups.add(new PresetGroup(label, grid, buttons, haystacks));
-        }
-        // 높이만 정하고 폭은 창을 따른다
-        JBScrollPane scroll = new JBScrollPane(form.getPanel()) {
-            @Override
-            public Dimension getPreferredSize() {
-                return new Dimension(super.getPreferredSize().width, JBUI.scale(MAKE_HEIGHT));
-            }
-        };
-        scroll.setBorder(JBUI.Borders.empty());
-        SearchTextField search = new SearchTextField(false);
-        search.getTextEditor().getEmptyText().setText(BootServersBundle.message("regex.presets.search"));
-        search.addDocumentListener(new DocumentAdapter() {
-            @Override
-            protected void textChanged(@NotNull DocumentEvent e) {
-                filterPresets(groups, search.getText());
-            }
-        });
-        presetDescription.setText(BootServersBundle.message("regex.presets.intro", presetList.size()));
-        presetDescription.setEditable(false);
-        presetDescription.setLineWrap(true);
-        presetDescription.setWrapStyleWord(true);
-        presetDescription.setOpaque(false);
-        presetDescription.setFont(UIUtil.getLabelFont());
-        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(UIUtil.DEFAULT_VGAP)));
-        panel.add(search, BorderLayout.NORTH);
-        panel.add(scroll, BorderLayout.CENTER);
-        panel.add(presetDescription, BorderLayout.SOUTH);
-        return panel;
-    }
-
-    /** 찾는 단어(띄어 쓴 것 모두, 대소문자 무시)가 든 단추만 격자에 다시 넣고, 남는 단추가 없는 분류는 숨긴다. */
-    private static void filterPresets(List<PresetGroup> groups, String text) {
-        String[] words = text.strip().toLowerCase(Locale.ROOT).split("\\s+");
-        for (PresetGroup g : groups) {
-            g.grid().removeAll();
-            for (int i = 0; i < g.buttons().size(); i++) {
-                boolean all = true;
-                for (String w : words) {
-                    if (!w.isEmpty() && !g.haystacks().get(i).contains(w)) {
-                        all = false;
-                        break;
-                    }
-                }
-                if (all) {
-                    g.grid().add(g.buttons().get(i));
-                }
-            }
-            boolean any = g.grid().getComponentCount() > 0;
-            g.label().setVisible(any);
-            g.grid().setVisible(any);
-            g.grid().revalidate();
-            g.grid().repaint();
-        }
+        return new ExampleTree<>(rows, BootServersBundle.message("regex.presets.search"), BootServersBundle.message("regex.presets.intro", presetList.size()),
+                BootServersBundle.message("regex.presets.none"), null, this::applyPreset);
     }
 
     /** 「AI 로 만들기」: 말로 적으면 이 PC 의 AI 가 정규식을 만든다. 시험 글에서 문법 오류 · 0개면 결과를 알려 한 번 더 만들게 한다. */
@@ -545,7 +468,7 @@ final class RegexBenchDialog extends DialogWrapper {
     @Override
     protected @Nullable String getDimensionServiceKey() {
         // 판마다 기본 크기를 바꿀 때 이름을 바꿔 지난 크기 기억을 버린다
-        return "KingGura.RegexBench.4";
+        return "KingGura.RegexBench.5";
     }
 
     @Override
@@ -597,9 +520,6 @@ final class RegexBenchDialog extends DialogWrapper {
         patternField.setText(preset.pattern());
         replacementField.setText(RegexBench.convertReplacement(flavor(), preset.replacement()));
         fillSample(preset.sample());
-        String described = preset.description().isEmpty() ? preset.name() : preset.name() + "  —  " + preset.description();
-        presetDescription.setText(described);
-        presetDescription.setCaretPosition(0);
         // 바꿀 글이 있는 것은 바꾸기 결과를 보여야 뜻이 있다
         if (!preset.replacement().isEmpty()) {
             detailsBox.setSelected(true);

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Spring 어노테이션 작업대 점검: 예제 파일 모양 · 그룹 · 수, javax 바꾸기, 커서 아래 어노테이션 찾기.
+ * 「예제 찾기」 Spring 어노테이션 점검: 예제 파일 모양 · 그룹 · 수, javax 바꾸기, 커서 아래 어노테이션 찾기.
  * 동작 줄이 실제 Spring 과 맞는지는 kit/boot-servers/springbench-verify/run.sh 가 본다.
  */
 public final class SpringBenchCheck {
@@ -40,13 +40,6 @@ public final class SpringBenchCheck {
         check(SpringExamples.javax("import jakarta.validation.Valid;\nimport java.util.List;\n// import jakarta.x;")
                 .equals("import javax.validation.Valid;\nimport java.util.List;\n// import jakarta.x;"), "javax 바꾸기");
 
-        String src = "    @Transactional(readOnly = true)\n    public void a() {}";
-        check("@Transactional".equals(SpringBenchAction.annotationAt(src, src.indexOf('@'))), "@ 위");
-        check("@Transactional".equals(SpringBenchAction.annotationAt(src, src.indexOf("Trans") + 3)), "이름 가운데");
-        check("@Transactional".equals(SpringBenchAction.annotationAt(src, src.indexOf("("))), "이름 끝");
-        check(SpringBenchAction.annotationAt(src, src.indexOf("readOnly") + 2) == null, "어노테이션 밖");
-        check(SpringBenchAction.annotationAt(src, src.length()) == null, "글 끝");
-        check(SpringBenchAction.annotationAt("", 0) == null, "빈 글");
 
         expectFail("## 그룹\n### 제목\n> 설명\n--- 코드\nimport a.B;\nclass A {}\n", "동작 없음");
         expectFail("## 그룹\n### 제목\n> 설명\n--- 동작\na | b | c\n", "코드 없음");

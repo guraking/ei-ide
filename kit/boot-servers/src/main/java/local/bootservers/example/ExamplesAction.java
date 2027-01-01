@@ -1,4 +1,4 @@
-package local.bootservers.spring;
+package local.bootservers.example;
 
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
 import com.intellij.openapi.actionSystem.AnActionEvent;
@@ -9,28 +9,11 @@ import com.intellij.openapi.project.Project;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * 주 메뉴 Moa · 에디터 우클릭 Moa ▸ 의 「Spring 어노테이션 작업대…」.
- * 하위 클래스 Security 는 「로그인 · 권한 작업대…」.
- * 커서가 어노테이션 위에 있으면 그 어노테이션으로, 짧은 글을 골랐으면 그 글로 찾은 채 연다.
- */
-public class SpringBenchAction extends DumbAwareAction {
+/** 주 메뉴 Moa · 에디터 우클릭 Moa ▸ 의 「예제 찾기…」. 고른 짧은 글이나 커서 아래 어노테이션으로 찾은 채 연다. */
+public final class ExamplesAction extends DumbAwareAction {
 
-    private final SpringBenchDialog.Kind kind;
-
-    public SpringBenchAction() {
-        this(SpringBenchDialog.Kind.SPRING);
-    }
-
-    private SpringBenchAction(SpringBenchDialog.Kind kind) {
-        this.kind = kind;
-    }
-
-    public static final class Security extends SpringBenchAction {
-        public Security() {
-            super(SpringBenchDialog.Kind.SECURITY);
-        }
-    }
+    /** 이보다 길게 고른 글은 코드로 보고 찾기에 넣지 않는다. */
+    private static final int FIND_LIMIT = 40;
 
     @Override
     public void update(@NotNull AnActionEvent e) {
@@ -47,9 +30,15 @@ public class SpringBenchAction extends DumbAwareAction {
         String find = null;
         if (editor != null) {
             String selected = editor.getSelectionModel().getSelectedText();
-            find = selected != null ? selected : annotationAt(editor.getDocument().getCharsSequence(), editor.getCaretModel().getOffset());
+            find = selected != null ? shortText(selected) : annotationAt(editor.getDocument().getCharsSequence(), editor.getCaretModel().getOffset());
         }
-        SpringBenchDialog.open(project, editor, find, kind);
+        new ExamplesDialog(project, find).show();
+    }
+
+    /** 찾기에 넣을 만한 한 줄 글, 아니면 null. */
+    static @Nullable String shortText(String selected) {
+        String text = selected.strip();
+        return text.isEmpty() || text.length() > FIND_LIMIT || text.contains("\n") ? null : text;
     }
 
     /** offset 이 「@이름」 위(@ 앞 포함)에 있으면 「@이름」, 아니면 null. */

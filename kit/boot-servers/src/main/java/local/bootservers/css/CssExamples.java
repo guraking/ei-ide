@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * CSS 레이아웃 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 · 브라우저 없이 쓰도록 플러그인 안에 둔다.
+ * 「예제 찾기」 CSS 레이아웃 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 · 브라우저 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름
@@ -200,7 +200,7 @@ public final class CssExamples {
      * 커서 자리에 넣을 글. 커서 앞이 공백뿐이면 둘째 줄부터 그 공백만큼 들여쓴다(빈 줄은 그대로).
      * before 는 커서가 있는 줄의 처음부터 커서까지.
      */
-    static String indented(String code, String before) {
+    public static String indented(String code, String before) {
         return before.isBlank() && !before.isEmpty() ? code.replaceAll("\n(?!\n|$)", "\n" + before) : code;
     }
 }

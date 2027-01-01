@@ -1,6 +1,7 @@
 package local.bootservers.wordread;
 
 import local.bootservers.BootServersBundle;
+import local.bootservers.ui.BenchUi;
 import local.bootservers.wordread.WordReadPick.Found;
 import local.bootservers.wordread.WordReadPick.Mode;
 import local.bootservers.wordread.WordReadPick.Spec;
@@ -116,9 +117,9 @@ final class WordReadPickPanel {
     private final JBTextField finish = field("wordread.pick.finish.empty");
     private final Map<Mode, List<JComponent>> rows = new EnumMap<>(Mode.class);
     private final List<JComponent> endWordRow = new ArrayList<>();
-    private final JBTextArea source = WordReadBenchDialog.textArea(WordReadBenchDialog.editorFont(), true);
-    private final JBLabel sourceTitle = WordReadBenchDialog.label("");
-    private final JBTextArea result = WordReadBenchDialog.textArea(WordReadBenchDialog.editorFont(), false);
+    private final JBTextArea source = BenchUi.textArea(BenchUi.editorFont(), true);
+    private final JBLabel sourceTitle = BenchUi.label("");
+    private final JBTextArea result = BenchUi.textArea(BenchUi.editorFont(), false);
     private final JBCheckBox numbered = new JBCheckBox(BootServersBundle.message("wordread.pick.numbered"), true);
     private final EditorTextField code;
     private final JBLabel status = new JBLabel();
@@ -132,7 +133,7 @@ final class WordReadPickPanel {
     WordReadPickPanel(Project project, Disposable parent) {
         alarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD, parent);
         com.intellij.openapi.util.Disposer.register(parent, turn::incrementAndGet);
-        code = WordReadBenchDialog.javaField(project);
+        code = BenchUi.codeField(project, "java", "");
         file.addBrowseFolderListener(project, FileChooserDescriptorFactory.createSingleFileDescriptor()
                 .withTitle(BootServersBundle.message("wordread.pick.file.chooser")));
         ((JBTextField) file.getTextField()).getEmptyText().setText(BootServersBundle.message("wordread.pick.file.empty"));
@@ -177,7 +178,7 @@ final class WordReadPickPanel {
 
     void setStatus(String text, Color color) {
         status.setForeground(color);
-        status.setText(WordReadBenchDialog.wrapped(text));
+        status.setText(BenchUi.wrapped(text));
     }
 
     private JComponent build() {
@@ -202,29 +203,29 @@ final class WordReadPickPanel {
         row(form, "wordread.pick.start", start, rowsOf(Mode.SECTION));
         row(form, "wordread.pick.finish", finish, rowsOf(Mode.SECTION));
         JPanel formPanel = form.addComponentFillVertically(new JPanel(), 0).getPanel();
-        formPanel.setBorder(JBUI.Borders.empty(WordReadBenchDialog.PADDING));
+        formPanel.setBorder(JBUI.Borders.empty(BenchUi.PADDING));
         JPanel formScrollBody = new WidthPanel(formPanel);
         source.getEmptyText().setText(BootServersBundle.message("wordread.pick.source.empty"));
-        JComponent sourceColumn = WordReadBenchDialog.column(sourceTitle, null, ScrollPaneFactory.createScrollPane(source, true));
-        JComponent left = WordReadBenchDialog.splitter(true, SOURCE_SPLIT, "sourceSplit",
-                WordReadBenchDialog.column(WordReadBenchDialog.label(BootServersBundle.message("wordread.pick.title")), null,
+        JComponent sourceColumn = BenchUi.column(sourceTitle, null, ScrollPaneFactory.createScrollPane(source, true));
+        JComponent left = BenchUi.splitter(true, SOURCE_SPLIT, WordReadPickDialog.KEY + "sourceSplit",
+                BenchUi.column(BenchUi.label(BootServersBundle.message("wordread.pick.title")), null,
                         ScrollPaneFactory.createScrollPane(formScrollBody, true)), sourceColumn);
 
         result.getEmptyText().setText(BootServersBundle.message("wordread.pick.result.empty"));
-        JPanel tools = new JPanel(new BorderLayout(JBUI.scale(WordReadBenchDialog.PADDING), 0));
+        JPanel tools = new JPanel(new BorderLayout(JBUI.scale(BenchUi.PADDING), 0));
         tools.add(numbered, BorderLayout.WEST);
         tools.add(new ActionLink(BootServersBundle.message("wordread.pick.copy.result"), e -> {
             copyResult();
         }), BorderLayout.EAST);
         status.setAllowAutoWrapping(true);
-        status.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineTop(JBColor.border()), JBUI.Borders.empty(WordReadBenchDialog.PADDING)));
+        status.setBorder(JBUI.Borders.compound(JBUI.Borders.customLineTop(JBColor.border()), JBUI.Borders.empty(BenchUi.PADDING)));
         JPanel resultBody = new JPanel(new BorderLayout());
         resultBody.add(ScrollPaneFactory.createScrollPane(result, true), BorderLayout.CENTER);
         resultBody.add(status, BorderLayout.SOUTH);
-        JComponent right = WordReadBenchDialog.splitter(true, RESULT_SPLIT, "pickResultSplit",
-                WordReadBenchDialog.column(WordReadBenchDialog.label(BootServersBundle.message("wordread.result")), tools, resultBody),
-                WordReadBenchDialog.column(WordReadBenchDialog.label(BootServersBundle.message("wordread.pick.code")), null, code));
-        return WordReadBenchDialog.splitter(false, FORM_SPLIT, "pickSplit", left, right);
+        JComponent right = BenchUi.splitter(true, RESULT_SPLIT, WordReadPickDialog.KEY + "pickResultSplit",
+                BenchUi.column(BenchUi.label(BootServersBundle.message("wordread.result")), tools, resultBody),
+                BenchUi.column(BenchUi.label(BootServersBundle.message("wordread.pick.code")), null, code));
+        return BenchUi.splitter(false, FORM_SPLIT, WordReadPickDialog.KEY + "pickSplit", left, right);
     }
 
     /** 스크롤 안에서 폭은 화면에 맞추고 높이만 넘친다. */
@@ -434,17 +435,17 @@ final class WordReadPickPanel {
     private void show(Input in, Loaded loaded) {
         showSource(in, loaded.preview());
         TimeSpot spot = loaded.spot();
-        spotLabel.setText(WordReadBenchDialog.wrapped(spot == null ? BootServersBundle.message("wordread.pick.spot.none")
+        spotLabel.setText(BenchUi.wrapped(spot == null ? BootServersBundle.message("wordread.pick.spot.none")
                 : BootServersBundle.message("wordread.pick.spot", spot.format().pattern())));
         found = loaded.found();
         code.setText(loaded.code() == null ? "" : loaded.code().stripTrailing());
         showFound();
         if (loaded.error() != null) {
-            setStatus(loaded.error(), WordReadBenchDialog.ERROR_COLOR);
+            setStatus(loaded.error(), BenchUi.ERROR);
         } else if (found != null && found.more()) {
-            setStatus(BootServersBundle.message("wordread.pick.status.more", WordReadPick.MAX_LINES, found.lines()), WordReadBenchDialog.ERROR_COLOR);
+            setStatus(BootServersBundle.message("wordread.pick.status.more", WordReadPick.MAX_LINES, found.lines()), BenchUi.ERROR);
         } else if (found != null) {
-            setStatus(BootServersBundle.message("wordread.pick.status.ok", found.lines(), found.count()), WordReadBenchDialog.SUCCESS);
+            setStatus(BootServersBundle.message("wordread.pick.status.ok", found.lines(), found.count()), BenchUi.SUCCESS);
         }
     }
 
@@ -488,7 +489,7 @@ final class WordReadPickPanel {
 
     private void copyResult() {
         if (found == null || found.count() == 0) {
-            setStatus(BootServersBundle.message("wordread.pick.copy.none"), WordReadBenchDialog.ERROR_COLOR);
+            setStatus(BootServersBundle.message("wordread.pick.copy.none"), BenchUi.ERROR);
             return;
         }
         CopyPasteManager.getInstance().setContents(new StringSelection(found.text(numbered.isSelected())));

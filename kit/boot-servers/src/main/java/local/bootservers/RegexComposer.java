@@ -1,5 +1,7 @@
 package local.bootservers;
 
+import local.bootservers.ui.BenchUi;
+
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.ui.CollectionListModel;
@@ -19,6 +21,7 @@ import com.intellij.util.ui.FormBuilder;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.NamedColorUtil;
 import com.intellij.util.ui.UIUtil;
+import com.intellij.util.ui.WrapLayout;
 import local.bootservers.RegexBench.CharKind;
 import local.bootservers.RegexBench.Need;
 import local.bootservers.RegexBench.Repeat;
@@ -43,7 +46,7 @@ import java.util.Map;
 import java.util.StringJoiner;
 
 /**
- * 정규식 작업대의 「조합」: 글 모양(전체 · 찾기) · 꼭 들어갈 것 · 조각 목록(왼쪽)과 고른 줄의 설정(오른쪽).
+ * 정규식 작업대의 「조합」: 글 모양(전체 · 찾기) · 꼭 들어갈 것 · 조각 목록(위)과 고른 줄의 설정(아래).
  * 고르기만으로 RegexBench.compose 에 넘길 조합을 만든다. 무엇이든 바뀌면 onChange 를 부른다.
  * 조합에 고칠 점이 있으면 pattern() 은 null 이고 아래 안내 줄에 그 점을 보인다.
  */
@@ -51,8 +54,8 @@ final class RegexComposer {
 
     // 조각 목록이 처음 보일 줄 수. 폭은 분할선 비율을 따른다.
     private static final int LIST_ROWS = 8;
-    private static final String SPLIT_KEY = "KingGura.RegexBench.composeSplit";
-    private static final float SPLIT_DEFAULT = 0.25f;
+    private static final String SPLIT_KEY = "KingGura.RegexBench.composeSplit.2";
+    private static final float SPLIT_DEFAULT = 0.35f;
     private static final int CHILD_INDENT = 18;
     private static final int MAX_REPEAT = 999;
     private static final int DEFAULT_MIN_LENGTH = 8;
@@ -298,21 +301,23 @@ final class RegexComposer {
                 .addLabeledComponent(captureLabel, captureRow)
                 .addLabeledComponent(aroundLabel, aroundRow)
                 .getPanel();
-        detail.setBorder(JBUI.Borders.emptyLeft(UIUtil.DEFAULT_HGAP));
-
+        JPanel details = new JPanel(new BorderLayout());
+        details.add(detail, BorderLayout.NORTH);
         // 목록 · 설정 사이는 끌 수 있는 분할선이고 비율을 기억한다. 안쪽 글의 최소 폭이 비율을 이기지 않게 한다.
-        JBSplitter master = new JBSplitter(false, SPLIT_KEY, SPLIT_DEFAULT);
+        JBSplitter master = new JBSplitter(true, SPLIT_KEY, SPLIT_DEFAULT);
         master.setHonorComponentsMinimumSize(false);
         master.setFirstComponent(list);
-        master.setSecondComponent(detail);
+        master.setSecondComponent(details);
 
         problemLabel.setAllowAutoWrapping(true);
-        return FormBuilder.createFormBuilder()
+        JPanel panel = FormBuilder.createFormBuilder()
                 .addComponent(shapeRow)
                 .addComponent(needsRow)
-                .addComponent(master)
+                .addComponentFillVertically(master, 0)
                 .addComponent(problemLabel)
                 .getPanel();
+        panel.setBorder(JBUI.Borders.empty(BenchUi.PADDING));
+        return panel;
     }
 
     /** 글 칸이 남는 폭을 다 쓰는 줄: 앞 · 칸 · 뒤(없으면 null). */
@@ -335,7 +340,7 @@ final class RegexComposer {
     }
 
     static JPanel row(JComponent... components) {
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(UIUtil.DEFAULT_HGAP), 0));
+        JPanel row = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(UIUtil.DEFAULT_HGAP), 0));
         for (JComponent c : components) {
             row.add(c);
         }

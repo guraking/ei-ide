@@ -14,7 +14,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * 「Query Workbench…」: 도구 메뉴에서는 언제나, 콘솔 오른쪽 단추 메뉴(InConsole)에서는 콘솔일 때만 보인다.
- * 콘솔에서 열면 그 접속을 고르고, 선택 영역(없으면 커서가 있는 문장)을 SQL 칸에 넣어 「쉬운 설명」 탭으로 연다.
+ * 콘솔에서 열면 그 접속을 고르고, 선택 영역(없으면 커서가 있는 문장)을 SQL 영역에 넣어 쉬운 설명과 함께 연다.
  */
 public class QueryBenchAction extends DumbAwareAction {
   @Override

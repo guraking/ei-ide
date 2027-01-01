@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * JavaScript 작업대 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
+ * 「예제 찾기」 JavaScript 예제 모음(jar 안 EXAMPLES, IntelliJ 클래스 없음). 인터넷 없이 쓰도록 플러그인 안에 둔다.
  * 파일 모양(UTF-8):
  * <pre>
  * ## 묶음 이름
@@ -46,7 +46,7 @@ public final class JsExamples {
         return load(EXAMPLES, DATA);
     }
 
-    /** TypeScript 작업대 예제. 타입 에러 예제(제목이 TS 번호로 시작)는 code 가 틀린 코드, data 가 고친 코드(FIXED 아래)다. */
+    /** 「예제 찾기」 TypeScript 예제. 타입 에러 예제(제목이 TS 번호로 시작)는 code 가 틀린 코드, data 가 고친 코드(FIXED 아래)다. */
     public static List<Example> loadTypeScript() throws IOException {
         return load(TS_EXAMPLES, FIXED);
     }

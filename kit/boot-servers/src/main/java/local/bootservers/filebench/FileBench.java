@@ -10,7 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 파일 처리 작업대의 실행(IntelliJ 클래스 없음). 람다 작업대 실행기(LambdaBench)로 돌린다.
+ * 「예제 찾기」 파일 처리의 실행(IntelliJ 클래스 없음). 「예제 찾기」 람다 실행기(LambdaBench)로 돌린다.
  * 실행기가 만든 임시 폴더가 작업 폴더라서, 샘플 파일을 거기에 쓰고 준비 → 사용 코드를 돌린 뒤 폴더에 남은 파일을 함께 돌려준다.
  */
 public final class FileBench {
@@ -37,7 +37,7 @@ public final class FileBench {
     }
 
     /** 메서드 영역 맨 앞의 import 줄과 나머지. body 는 import 줄을 빈 줄로 바꿔 줄 번호가 영역과 같다. lines 는 import 가 있던 줄 번호(1부터). */
-    record Members(List<String> imports, List<Integer> lines, String body) {
+    public record Members(List<String> imports, List<Integer> lines, String body) {
     }
 
     /** 엮은 코드와, 파일 줄 번호 · 준비 영역 줄 번호를 화면 영역의 줄로 돌리는 데 쓰는 첫 줄 번호들. */
@@ -76,7 +76,7 @@ public final class FileBench {
     private FileBench() {
     }
 
-    static Members members(String text) {
+    public static Members members(String text) {
         List<String> imports = new ArrayList<>();
         List<Integer> at = new ArrayList<>();
         String[] lines = normalize(text).split("\n", -1);
@@ -209,7 +209,7 @@ public final class FileBench {
      * 에디터에 메서드를 넣을 때 파일에 없는 import 만 고른다. 같은 줄 · 같은 패키지의 * 가 있거나,
      * 같은 이름을 다른 패키지에서 이미 import 했으면(더하면 파일이 깨진다) 뺀다.
      */
-    static List<String> missingImports(String document, List<String> imports) {
+    public static List<String> missingImports(String document, List<String> imports) {
         List<String> have = new ArrayList<>();
         for (String line : normalize(document).split("\n")) {
             if (IMPORT.matcher(line.strip()).matches()) {
@@ -239,7 +239,7 @@ public final class FileBench {
     }
 
     /** import 를 넣을 자리: 마지막 import 줄 다음, 없으면 package 줄 다음, 그것도 없으면 맨 앞. document 의 줄바꿈은 \n. */
-    static int importOffset(String document) {
+    public static int importOffset(String document) {
         int offset = 0;
         int out = 0;
         for (String line : document.split("\n", -1)) {

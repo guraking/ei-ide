@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * 람다 작업대의 실행(IntelliJ 클래스 없음). 준비 · 람다 · for 문 세 칸을 한 파일(CLASS_NAME.java)의 main 으로 엮어
+ * 「예제 찾기」 람다의 실행(IntelliJ 클래스 없음). 준비 · 람다 · for 문 세 칸을 한 파일(CLASS_NAME.java)의 main 으로 엮어
  * JDK 의 소스 실행(java 파일.java)으로 돌린다. 준비 칸의 변수 · record 는 두 칸이 같이 쓰고, 두 칸은 따로 블록이라 같은 이름을 다시 써도 된다.
  * 실행기 도우미(HELPERS)의 show() 는 한 줄에 사건 하나를 MARK + JSON 으로 내보내고, MARK 없는 줄은 코드 · javac 가 직접 쓴 글로 본다.
  * 한 번 실행은 TIMEOUT_MS 안에 끝나야 하고, 출력이 OUTPUT_LIMIT 글자를 넘으면 그 자리에서 멈춘다. 임시 폴더는 끝나면 지운다.

@@ -1,4 +1,4 @@
-# Vue · React 작업대 예제 점검 · 그림 · JavaScript 코드
+# 「예제 찾기」 Vue · React 예제 점검 · 그림 · JavaScript 코드
 
 `src/main/resources/vuereact/*.txt` 의 예제를 실제 Vue 3 · React 19 로 돌려 「확인」 영역을 통과하는지 보고, 결과 그림(`vuereact/img`)과 JavaScript 코드(`vuereact/js`)를 만든다.
 예제는 TypeScript 로만 쓴다. 작업대는 브라우저를 띄우지 않고 이 그림만 보인다. 설치본에는 이 폴더가 들어가지 않는다.

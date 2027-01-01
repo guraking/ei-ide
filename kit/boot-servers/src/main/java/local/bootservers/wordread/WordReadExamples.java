@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 단어로 읽기 작업대 예제(jar 안 FILES 순서, 파일 하나에 그룹 하나, IntelliJ 클래스 없음). 파일 모양(UTF-8):
+ * 「예제 찾기」 로그 · txt 읽기 예제(jar 안 FILES 순서, 파일 하나에 그룹 하나, IntelliJ 클래스 없음). 파일 모양(UTF-8):
  * <pre>
  * ## 그룹 이름
  * --- 파일 app.log            ← 그룹 공통 샘플 파일(없어도 된다). 인코딩을 붙일 수 있다: 「--- 파일 app.log MS949」

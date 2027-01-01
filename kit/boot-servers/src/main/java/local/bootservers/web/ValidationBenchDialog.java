@@ -3,7 +3,7 @@ package local.bootservers.web;
 import local.bootservers.BootServersBundle;
 import local.bootservers.MoaAi;
 import local.bootservers.ui.DialogSize;
-import local.bootservers.ui.ListTitle;
+import local.bootservers.ui.ExampleTree;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.Disposable;
@@ -23,7 +23,6 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.SystemInfo;
 import com.intellij.testFramework.LightVirtualFile;
-import com.intellij.ui.ColoredListCellRenderer;
 import com.intellij.ui.ColoredTableCellRenderer;
 import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.DocumentAdapter;
@@ -35,7 +34,6 @@ import com.intellij.ui.SearchTextField;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBRadioButton;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
@@ -56,7 +54,6 @@ import javax.swing.ButtonGroup;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JButton;
 import javax.swing.JComponent;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTree;
@@ -158,11 +155,9 @@ public final class ValidationBenchDialog extends DialogWrapper {
     private final JBTable valueTable = new JBTable(valueModel);
     private final EditorTextField code;
     private final SearchTextField ruleSearch = new SearchTextField(false);
-    private final SearchTextField presetSearch = new SearchTextField(false);
     private final Tree ruleTree = new Tree(new DefaultMutableTreeNode());
-    private final JBList<ValidationCatalog.Preset> presetList = wideList();
+    private ExampleTree<ValidationCatalog.Preset> presetTree;
     private final JBTextArea ruleDescription = description();
-    private final JBTextArea presetDescription = description();
     private final JBTextArea aiWant = new JBTextArea(AI_ROWS, 0);
     private final JBTextArea aiStatus = description();
     private final JBLabel status = new JBLabel();
@@ -348,39 +343,13 @@ public final class ValidationBenchDialog extends DialogWrapper {
     }
 
     private JComponent presetPanel() {
-        presetList.setListData(presets.toArray(new ValidationCatalog.Preset[0]));
-        presetList.setCellRenderer(new ColoredListCellRenderer<>() {
-            @Override
-            protected void customizeCellRenderer(@NotNull JList<? extends ValidationCatalog.Preset> l, ValidationCatalog.Preset p, int index,
-                                                 boolean selected, boolean focus) {
-                append(p.group() + "  ", SimpleTextAttributes.GRAYED_ATTRIBUTES);
-                append(ListTitle.fit(l, this, p.title(), ""));
-                setToolTipText(p.title());
-            }
-        });
-        presetList.getEmptyText().setText(BootServersBundle.message("val.rules.none"));
-        presetList.addListSelectionListener((ListSelectionEvent e) -> {
-            if (!e.getValueIsAdjusting()) {
-                usePreset(presetList.getSelectedValue());
-            }
-        });
-        List<String> haystacks = new ArrayList<>();
+        List<ExampleTree.Row<ValidationCatalog.Preset>> rows = new ArrayList<>();
         for (ValidationCatalog.Preset p : presets) {
-            haystacks.add((p.group() + " " + p.title() + " " + p.description() + " " + p.field() + " " + String.join(" ", p.calls()))
-                    .toLowerCase(Locale.ROOT));
+            rows.add(new ExampleTree.Row<>(p, p.group(), p.title(), "", p.description(), p.field() + " " + String.join(" ", p.calls()), false));
         }
-        presetSearch.getTextEditor().getEmptyText().setText(BootServersBundle.message("val.presets.search"));
-        presetSearch.addDocumentListener(new DocumentAdapter() {
-            @Override
-            protected void textChanged(@NotNull DocumentEvent e) {
-                presetList.setListData(filter(presets, haystacks, presetSearch.getText()).toArray(new ValidationCatalog.Preset[0]));
-            }
-        });
-        presetDescription.setText(BootServersBundle.message("val.presets.intro", presets.size()));
-        JPanel foot = new JPanel(new BorderLayout());
-        foot.add(presetDescription, BorderLayout.CENTER);
-        foot.setBorder(JBUI.Borders.customLineTop(JBColor.border()));
-        return listPanel(presetSearch, presetList, foot);
+        presetTree = new ExampleTree<>(rows, BootServersBundle.message("val.presets.search"), BootServersBundle.message("val.presets.intro", presets.size()),
+                BootServersBundle.message("val.rules.none"), null, this::usePreset);
+        return presetTree;
     }
 
     private JComponent aiPanel() {
@@ -679,12 +648,10 @@ public final class ValidationBenchDialog extends DialogWrapper {
     }
 
     /** 실무 예제: 칸 이름 · 조건 · 다른 칸 값 · 시험 값을 모두 바꾼다(앞 상태는 되돌리기로). */
-    private void usePreset(@Nullable ValidationCatalog.Preset p) {
-        if (p == null || catalog == null) {
+    private void usePreset(ValidationCatalog.Preset p) {
+        if (catalog == null) {
             return;
         }
-        presetDescription.setText(p.title() + "\n" + p.description());
-        presetDescription.setCaretPosition(0);
         List<ValidationCatalog.Call> calls = new ArrayList<>();
         for (String c : p.calls()) {
             ValidationCatalog.Call call = ValidationCatalog.parseCall(c);
@@ -813,7 +780,7 @@ public final class ValidationBenchDialog extends DialogWrapper {
         pushUndo();
         apply(startState(null));
         // 선택이 남아 있으면 같은 프리셋을 다시 눌러도 선택 알림이 오지 않는다.
-        presetList.clearSelection();
+        presetTree.clearSelection();
         setStatus(BootServersBundle.message("val.reset.done"), false);
     }
 
@@ -1159,16 +1126,6 @@ public final class ValidationBenchDialog extends DialogWrapper {
         area.setOpaque(false);
         area.setBorder(JBUI.Borders.empty(PADDING));
         return area;
-    }
-
-    /** 칸 폭을 따라가 가로 스크롤이 생기지 않는 목록(넘친 제목은 마우스를 올리면 IntelliJ 가 펼쳐 보인다). */
-    private static <T> JBList<T> wideList() {
-        return new JBList<>() {
-            @Override
-            public boolean getScrollableTracksViewportWidth() {
-                return true;
-            }
-        };
     }
 
     private static OnePixelSplitter splitter(boolean vertical, float proportion, String key, JComponent first, JComponent second) {

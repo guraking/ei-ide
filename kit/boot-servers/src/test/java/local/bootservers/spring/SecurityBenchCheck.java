@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 로그인 · 권한 작업대 점검: 예제 파일 모양 · 그룹 · 수, Spring Boot 2.7 코드로 바꾸기, 새 영역(코드 2.7 · 동작 2.7 · 고치기 전) 읽기.
+ * 「예제 찾기」 로그인 · 권한 점검: 예제 파일 모양 · 그룹 · 수, Spring Boot 2.7 코드로 바꾸기, 새 영역(코드 2.7 · 동작 2.7 · 고치기 전) 읽기.
  * 동작 줄이 실제 Spring Boot 3 · 2.7 과 맞는지는 kit/boot-servers/securitybench-verify/run.sh 가 본다.
  */
 public final class SecurityBenchCheck {
