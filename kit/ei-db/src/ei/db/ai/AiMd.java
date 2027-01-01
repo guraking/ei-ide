@@ -449,6 +449,15 @@ public final class AiMd {
     return out.substring(0, at) + "\n## " + ASK + "\n\n1. 「" + want + MINE + "\n   - 추천: 맞으면 「진행」, 다르면 바라는 모습을 한 줄로 적어 주세요.\n";
   }
 
+  /** 모양을 잡은 정리 md 의 물을 것 끝에 질문들을 더한다. */
+  static String more(String md, List<String> questions) {
+    List<String> all = new ArrayList<>(section(md, ASK));
+    if (questions(all).isEmpty()) all.clear();
+    for (String q : questions) all.add("1. " + q);
+    int at = md.indexOf("\n## " + ASK + "\n");
+    return shaped((at < 0 ? md : md.substring(0, at)) + "\n## " + ASK + "\n\n" + String.join("\n", all) + "\n");
+  }
+
   /** Moa 가 더한 질문의 끝. 다른 이야기를 이어 가면 맞다는 뜻이라 답이 없어도 다시 묻지 않는다. */
   private static final String MINE = "」 로 이해했습니다. 맞나요?";
 
@@ -602,8 +611,16 @@ public final class AiMd {
 
   private static final Pattern CLAUSE = Pattern.compile("(?<=[.。;,])\\s|(?<=[가-힣][고며])\\s|(?<=지만)\\s");
 
+  /** 파일을 통째로 두겠다는 말: 「코드 변경 없이 둔다」, 「이 파일은 고치지 않는다」, 「코드는 그대로 둔다」. */
+  private static final Pattern WHOLE = Pattern.compile("(?:(?:코드|파일|소스)(?:는|은|를|을|도)?)\\s*(?:(?:변경|수정)\\s*(?:은|는|이|할\\s*것\\S*)?\\s*없|(?:고치|바꾸|건드리|손대|수정하|변경하)지\\s*않|(?:지금|기존)?\\s*그대로\\s*(?:둔|두|유지))");
+  /** 무엇을 고치겠다는 말. */
+  private static final Pattern DOES = Pattern.compile("더하|더한|추가|바꾸|바꾼|바꿔|고치|고친|고쳐|수정|변경|넣|뺀|빼|지우|지운|삭제|제거|만들|만든|옮기|옮긴|막는|막아|막고|잠그|잠근|저장한|호출한|부른|적용|붙인|붙이|등록|교체|맞춘|받는|보낸|보인|담는|숨기|숨긴|가리|가린|띄우|띄운|표시|계산|읽는|조회|구한|구하|나누|나눈|합치|합친|돌려|되돌|올리|올린|내리|내린|정렬|비우|비운|채우|채운|초기화|처리|걸러|거른|묻는|묶|늘리|늘린|줄이|줄인");
+
   /** 고치지 않겠다고 적은 항목인가. 고칠 것을 적은 뒤에 다른 것을 두겠다고 덧붙인 항목은 고치는 항목이다. */
-  private static boolean left(String line) { return keeps(CLAUSE.split(line, 2)[0]); }
+  private static boolean left(String line) {
+    if (keeps(CLAUSE.split(line, 2)[0])) return true;
+    return WHOLE.matcher(line).find() && !DOES.matcher(KEEP.matcher(WHOLE.matcher(line).replaceAll(" ")).replaceAll(" ")).find();
+  }
 
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {

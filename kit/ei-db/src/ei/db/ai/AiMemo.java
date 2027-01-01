@@ -108,16 +108,35 @@ public final class AiMemo {
   private static final String BLANK = "답이 비어 있다. 지금까지 읽은 것으로 답을 쓴다.";
   private static final String ENOUGH = "더 찾지 않는다. 지금까지 읽은 것으로 답을 쓴다. 확인하지 못한 것은 확인하지 못했다고 적는다.";
 
-  /** 정리를 보이기 전에 스스로 되짚게 하는 글. */
-  private static final String REVIEW = """
-      앞의 정리를 요청한 사람에게 보이기 전에 되짚는다. 빠진 것이 있다고 보고 찾는다. 코드는 쓰지 않는다.
-      1. 요청한 일이 실제로 일어나는 차례를 처음부터 끝까지 따라간다. 단계마다 들어오는 것이 없을 때, 여럿일 때, 또 올 때, 순서가 바뀌어 올 때, 받지 말아야 할 것일 때, 하다가 실패할 때, 그 대상이 다른 일에 쓰이는 중일 때 어떻게 되는지 정리만 보고 답할 수 있어야 한다.
-      2. 이 일이 넣거나 바꾸는 자료마다, 그 자료를 저장하고 지우는 기존 코드를 도구로 찾아 읽는다. 다른 화면이나 배치가 나중에 저장할 때 이 일이 넣은 것을 지우거나 덮는지 본다. 이미 있는 것을 새것으로 바꾸는 일이면 거기 딸린 자료마다 이어받는지 새로 만드는지도 본다.
-      3. 정리가 짐작으로 정한 업무 규칙을 찾는다. 소스에도 요청에도 없는 것은 정한 것이 아니다.
-      4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
-      5. 소스가 지금 하는 일을 옮겨 적는 것으로 끝내지 않는다. 1번의 경우마다 그 자료를 나중에 쓰는 코드(배치 · 다른 화면)까지 따라가 마지막에 무엇이 남는지 보고, 그것이 요청한 사람이 바랄 결과인지 따진다. 아니면 문제다. 생각하다가 「잘못될 수 있다」 고 본 것도 문제다.
-      소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 문제로 본 것과 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
-      더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
+  /** 정리를 보이기 전에 잘못될 수 있는 경우만 적게 하는 글. */
+  private static final String CASES = """
+      앞의 정리를 요청한 사람에게 보이기 전에, 이대로 만들면 잘못될 수 있는 경우를 찾는다. 이번에는 경우만 적는다. 정리도 코드도 쓰지 않는다.
+      떠오르는 것을 적는 것이 아니라 길을 하나씩 따라가며 찾는다. 무엇을 볼지는 이 요청과 소스에서 정한다.
+      1. 요청한 일이 실제로 일어나는 차례를 처음부터 끝까지 단계로 나눈다. 단계마다 들어오는 것이 없을 때, 여럿일 때, 또 올 때, 순서가 바뀌어 올 때, 받지 말아야 할 것일 때, 하다가 실패할 때, 그 대상이 다른 일에 쓰이는 중일 때 어떻게 되는지 본다.
+      2. 이 일이 넣거나 바꾸는 자료마다, 그 자료를 나중에 읽고 · 저장하고 · 지우는 기존 코드(배치 · 다른 화면)를 도구로 찾아 읽는다. 그 코드가 값에 따라 갈라지는 곳마다 이 일이 넣은 자료가 어느 쪽으로 가는지, 나중에 지워지거나 덮이는지 본다.
+      3. 정리에 적은 말을 그대로 믿지 않는다. 「기존과 같다」 · 「이미 있다」 처럼 적은 것은 그 코드를 읽어 맞는지 보고, 소스에도 요청에도 없이 짐작으로 정한 업무 규칙도 경우로 적는다.
+      4. 실패하거나 빠진 것을 누가 어떻게 알게 되는지 본다. 아무도 모르게 지나가면 그것도 경우다.
+      경우마다 마지막에 무엇이 남는지까지 따라간다. 거기까지 읽지 않았으면 도구로 더 읽는다.
+
+      한 줄에 경우 하나를 이 꼴로만 쓴다. 다른 글은 쓰지 않는다.
+      경우 | 지금 정리대로면 마지막에 남는 것과 그렇게 보는 코드 | 괜찮음 또는 문제
+
+      요청한 사람이 바랄 결과가 아닌 것, 끝까지 따라가도 알 수 없는 것, 생각하다가 「잘못될 수 있다」 고 본 것은 모두 문제다. 따라가 보니 괜찮은 것도 적는다.
+      이미 「정해진 것」 대로 되는 것은 괜찮음이다. 「확인이 필요한 것」 에서 이미 묻고 있는 것과 요청에 상관없는 것은 적지 않는다.""";
+  /** 정리를 두고 이야기하는 중에 더하는 글. */
+  private static final String CASES_AGAIN = "\n앞에서 적은 경우는 이번 답으로 결과가 달라진 것만 다시 적고, 이번 답 때문에 새로 생긴 것과 앞에서 보지 못한 것을 적는다.";
+  /** 꼴대로 적지 않은 경우를 다시 적게 하는 글. */
+  private static final String CASES_FORM = "앞의 답은 꼴이 다르다. 찾은 경우를 한 줄에 하나씩 이 꼴로만 쓴다.\n경우 | 지금 정리대로면 마지막에 남는 것과 그렇게 보는 코드 | 괜찮음 또는 문제";
+  private static final String CASES_BLANK = "마지막에 남는 것이나 괜찮음 · 문제를 적지 않은 줄이 있다. 필요하면 도구로 더 읽고, 이 줄들만 같은 꼴(경우 | 마지막에 남는 것 | 괜찮음 또는 문제)로 다시 쓴다. 끝까지 따라가도 알 수 없으면 문제다.\n\n";
+  /** 문제로 적은 경우를 정리에 옮기게 하는 글. 앞에 경우들을 늘어놓는다. */
+  private static final String MOVE = """
+      문제로 적은 경우들이다. 하나도 빠뜨리지 말고 정리에 옮긴다.
+
+      %s
+
+      소스나 요청으로 답이 정해지는 것은 고칠 곳 · 만들 곳에 어떻게 할지 적고, 요청한 사람이 정해야 하는 것은 「확인이 필요한 것」 에 그 경우와 지금대로면 어떻게 되는지를 적어 묻는다. 한 번의 답으로 같이 정해지는 것은 한 줄로 묶는다.
+      옮긴 줄이나 질문의 끝에 [경우 1] 처럼 번호를 붙인다. 묶었으면 [경우 1, 3] 처럼 모두 적는다.
+      앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.""";
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
       정리에 적은 파일을 다 썼다. 끝내기 전에 지금까지 쓴 코드를 모두 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
@@ -129,6 +148,8 @@ public final class AiMemo {
   private static final String FILELESS = "고칠 파일을 적지 않은 줄이 있다.";
   /** 되짚다가 빠뜨린 질문을 다시 적게 하는 글의 앞머리. */
   private static final String MISSED = "앞의 정리에서 물은 것이 빠졌다.";
+  /** 문제로 적고 정리에 옮기지 않은 경우를 다시 옮기게 하는 글의 앞머리. */
+  private static final String UNMOVED = "문제로 적은 경우가 정리에 없다.";
   /** 되짚어도 고칠 것이 없다는 답. */
   private static final Pattern SAME = Pattern.compile("[\\s「\"'*`]*그대로[\\s\\S]{0,80}");
 
@@ -391,49 +412,87 @@ public final class AiMemo {
     return new Settled(md, new Said(md, false), notices);
   }
 
-  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
+  /**
+   * 정리는 보이기 전에 한 번 되짚는다: 잘못될 수 있는 경우를 먼저 따로 적게 하고, 문제로 적은 것을 정리에 옮기게 한다.
+   * 옮기지 않은 것과 빠진 것은 한 번 바로잡게 하고, 그래도 옮기지 않은 경우는 Moa 가 물을 것에 더한다. 새로 쓴 정리가 온전하지 않으면 앞의 것을 쓴다.
+   */
   private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
-    String md = AiMd.shaped(AiMd.bare(r.text()).text());
-    if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
+    String md = draft(r.text());
     int size = msgs.size();
-    view.again("더 물을 것이 없는지 소스를 다시 보는 중…");
-    Said s = second(REVIEW);
-    String why = s == null ? "답을 받지 못함"
-                 : s.stopped() ? "끝까지 받지 못함"
-                 : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
-                 : !AiMd.is(s.text()) ? "정리를 쓰지 않음" : "";
+    view.again("잘못될 수 있는 경우를 소스에서 찾는 중…");
+    Said s = second(was != null && AiMd.same(was, md) ? CASES + CASES_AGAIN : CASES);
+    List<AiCases.Row> bad = List.of();
+    String why = s == null ? "답을 받지 못함" : stop.get() ? "멈춤" : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함" : "";
+    if (why.isEmpty() && AiMd.is(s.text())) AiCuts.note("경우", "경우를 적지 않고 정리를 바로 씀");
+    else if (why.isEmpty()) {
+      List<AiCases.Row> rows = cases(s);
+      bad = rows.stream().filter(AiCases.Row::bad).distinct().toList();
+      if (stop.get()) why = "멈춤";
+      else if (rows.isEmpty()) why = "경우를 적지 않음";
+      else if (bad.isEmpty()) why = "경우 " + rows.size() + "개가 모두 괜찮다고 함";
+      else {
+        AiCuts.note("경우", rows.size() + "개 가운데 문제 " + bad.size() + "개: " + String.join(" / ", bad.stream().map(AiCases.Row::when).toList()));
+        view.again("정리를 쓰는 중…");
+        s = second(MOVE.formatted(AiCases.listed(bad, bad)));
+      }
+    }
+    if (why.isEmpty()) why = s == null ? "답을 받지 못함" : s.stopped() ? "끝까지 받지 못함" : !AiMd.is(s.text()) ? "정리를 쓰지 않음" : "";
+    // 경우 번호가 붙은 글. 보이는 글에서는 뺀다.
+    String marked = r.text();
     if (why.isEmpty()) {
+      marked = s.text();
       List<String> held = wrong(r.text(), question, was, wants);
-      List<String> lost = lost(md, held, s.text(), question, was, wants);
+      List<String> lost = lost(md, held, marked, question, was, wants, bad);
       if (!lost.isEmpty()) {
         AiCuts.note("정리 되짚기", "바로잡게 함: " + String.join(" / ", lost));
         int kept = msgs.size();
-        Said t = second("되짚어 쓴 정리에 바로잡을 것이 있다.\n\n- " + String.join("\n- ", lost) + "\n\n이것만 바로잡고 나머지 내용과 질문은 그대로 두어 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
-        List<String> still = t == null || t.stopped() || !AiMd.is(t.text()) ? null : lost(md, held, t.text(), question, was, wants);
-        if (still != null && still.size() <= lost.size() && AiMd.gone(AiMd.shaped(AiMd.bare(s.text()).text()), AiMd.shaped(AiMd.bare(t.text()).text()), REVIEW).isEmpty()) {
-          s = t;
+        Said t = second("되짚어 쓴 정리에 바로잡을 것이 있다.\n\n- " + String.join("\n- ", lost) + "\n\n이것만 바로잡고 나머지 내용과 질문, 줄 끝의 [경우] 번호는 그대로 두어 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
+        List<String> still = t == null || t.stopped() || !AiMd.is(t.text()) ? null : lost(md, held, t.text(), question, was, wants, bad);
+        boolean fewer = still != null && still.size() <= lost.size() && AiCases.missing(bad, t.text()).size() <= AiCases.missing(bad, marked).size();
+        if (fewer && AiMd.gone(draft(marked), draft(t.text()), CASES).isEmpty()) {
+          marked = t.text();
           lost = still;
         }
         else AiCuts.note("정리 되짚기", "바로잡은 글을 쓰지 않음: " + (still == null ? "온전한 정리가 아님" : "질문이 빠졌거나 바로잡을 것이 늘어남"));
-        back(kept, s.text());
-        // 파일을 적지 않은 줄은 설명일 수 있다. 그것만 남았으면 더 살핀 정리를 쓴다.
-        lost = lost.stream().filter(l -> !l.startsWith(FILELESS)).toList();
+        back(kept, marked);
+        // 파일을 적지 않은 줄은 설명일 수 있고, 옮기지 않은 경우는 아래에서 더한다. 그것만 남았으면 더 살핀 정리를 쓴다.
+        lost = lost.stream().filter(l -> !l.startsWith(FILELESS) && !l.startsWith(UNMOVED)).toList();
         boolean more = lost.size() > held.stream().filter(l -> !l.startsWith(FILELESS)).count();
         if (more || lost.stream().anyMatch(l -> l.startsWith(MISSED))) why = "바로잡지 못함(" + String.join(" / ", lost) + ")";
       }
     }
-    AiCuts.note("정리 되짚기", why.isEmpty() ? "질문 " + AiMd.questions(md) + "개 → " + AiMd.questions(AiMd.shaped(AiMd.bare(s.text()).text())) + "개" : why + ". 앞의 정리를 씀");
-    if (why.isEmpty()) return s;
-    back(size, r.text());
-    return r;
+    AiCuts.note("정리 되짚기", why.isEmpty() ? "질문 " + AiMd.questions(md) + "개 → " + AiMd.questions(draft(marked)) + "개" : why + ". 앞의 정리를 씀");
+    if (!why.isEmpty()) {
+      back(size, r.text());
+      marked = r.text();
+    }
+    List<AiCases.Row> left = stop.get() ? List.of() : AiCases.missing(bad, marked);
+    if (left.isEmpty()) return why.isEmpty() ? new Said(AiCases.bare(marked), false) : r;
+    AiCuts.note("경우", "정리에 옮기지 않아 Moa 가 물을 것에 더함: " + String.join(" / ", left.stream().map(AiCases.Row::toString).toList()));
+    return new Said(AiMd.more(draft(marked), AiCases.asked(left)), false);
   }
 
-  /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것과, 앞의 정리의 것(held)보다 늘어난 잘못. 없으면 빈 목록. */
-  private List<String> lost(String md, List<String> held, String said, String question, @Nullable String was, boolean wants) {
-    List<String> out = new ArrayList<>(wrong(said, question, was, wants));
+  /** 답 s 에 적은 경우들. 꼴이 다르거나 빈 칸이 있으면 한 번 다시 적게 한다. */
+  private List<AiCases.Row> cases(Said s) throws InterruptedException {
+    List<AiCases.Row> rows = AiCases.rows(s.text());
+    List<AiCases.Row> blank = rows.stream().filter(AiCases.Row::blank).toList();
+    if (!rows.isEmpty() && blank.isEmpty()) return rows;
+    AiCuts.note("경우", rows.isEmpty() ? "꼴이 달라 다시 적게 함" : "빈 칸이 있어 다시 적게 함: " + String.join(" / ", blank.stream().map(AiCases.Row::when).toList()));
+    Said t = second(rows.isEmpty() ? CASES_FORM : CASES_BLANK + String.join("\n", blank.stream().map(AiCases.Row::when).toList()));
+    return AiCases.filled(rows, t == null ? List.of() : AiCases.rows(t.text()));
+  }
+
+  /** 경우 번호와 코드를 빼고 모양을 잡은 정리. */
+  private static String draft(String text) { return AiMd.shaped(AiMd.bare(AiCases.bare(text)).text()); }
+
+  /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것, 앞의 정리의 것(held)보다 늘어난 잘못, 옮기지 않은 경우. 없으면 빈 목록. */
+  private List<String> lost(String md, List<String> held, String said, String question, @Nullable String was, boolean wants, List<AiCases.Row> bad) {
+    List<String> out = new ArrayList<>(wrong(AiCases.bare(said), question, was, wants));
     if (out.size() <= held.size()) out.clear();
-    List<String> gone = AiMd.gone(md, AiMd.shaped(AiMd.bare(said).text()), REVIEW);
+    List<String> gone = AiMd.gone(md, draft(said), CASES);
     if (!gone.isEmpty()) out.add(MISSED + " 「확인이 필요한 것」 에 다시 적는다: " + String.join(" / ", gone));
+    List<AiCases.Row> left = AiCases.missing(bad, said);
+    if (!left.isEmpty()) out.add(UNMOVED + " 옮기고 줄 끝에 번호를 붙인다. 이미 적었으면 그 줄 끝에 번호만 붙인다:\n" + AiCases.listed(left, bad));
     return out;
   }
 

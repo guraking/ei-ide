@@ -94,7 +94,7 @@ public final class AiMemoCheck {
     has(s.md(), "# 주문 저장 오류", "1. 저장 중에 버튼을 잠글까요?\n   - 추천: 잠근다\n\n2. 이미");
     eq(s.notices(), List.of());
     eq(m.files().size(), 1);
-    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]", "다시: 더 물을 것이 없는지 소스를 다시 보는 중…"));
+    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]", "다시: 잘못될 수 있는 경우를 소스에서 찾는 중…"));
     has(GOT.get(2), "\"role\":\"tool\"", "\"tool_calls\"", "void save() {}");
     eq(m.msgs().getLast().content(), s.md());
 
@@ -282,7 +282,7 @@ public final class AiMemoCheck {
     m = memo(tools, asked, MD, "read {\"path\":\"src/OrderService.java\"}", three);
     s = m.settle(asked, true, null);
     eq(AiMd.questions(s.md()), 3);
-    has(GOT.getLast(), "되짚는다");
+    has(GOT.getLast(), "이번에는 경우만 적는다");
     eq(m.msgs().getLast().content(), s.md());
     eq(AiMd.questions(memo(tools, asked, MD, "그대로").settle(asked, true, null).md()), 2);
     // 되짚다가 질문을 빠뜨리거나 엔진이 끊겨도 앞의 정리는 남는다.
@@ -313,9 +313,43 @@ public final class AiMemoCheck {
     s = memo(tools, asked, MD, absent, absent).settle(asked, true, null);
     eq(AiMd.questions(s.md()), 2);
     no(s.md(), "src/views/Order.vue");
-    // 답을 받아 고친 정리에 아직 물을 것이 있으면 되짚지 않는다.
-    memo(tools, "1번은 잠가 주세요", kept, "그대로").settle("1번은 잠가 주세요", true, p);
-    eq(GOT.size(), 1);
+    // 경우를 먼저 적게 하고, 문제로 적은 것을 정리에 옮기게 한다. 번호는 보이지 않는다.
+    String cases = "경우 | 남는 것 | 판단\n저장에 실패한다 | 버튼이 잠긴 채 남는다 | 문제\n한 번만 누른다 | 한 건 | 괜찮음\n목록에서 지운다 | 지운 것이 다시 보인다 | 문제\n";
+    String moved = three.replace("푼다\n", "푼다 [경우 1]\n") + "4. 지운 주문은 목록에서 뺄까요? [경우 2]\n";
+    m = memo(tools, asked, MD, cases, moved);
+    s = m.settle(asked, true, null);
+    eq(GOT.size(), 3);
+    has(GOT.getLast(), "[경우 1] 저장에 실패한다 → 버튼이 잠긴 채 남는다", "[경우 2] 목록에서 지운다");
+    no(GOT.getLast(), "[경우 3]", "] 한 번만 누른다");
+    eq(AiMd.questions(s.md()), 4);
+    no(s.md(), "[경우");
+    eq(m.msgs().getLast().content(), s.md());
+    eq(s.notices(), List.of());
+    // 옮기지 않은 것은 그것만 다시 시키고, 그래도 없거나 정리를 다시 쓰지 못하면 Moa 가 묻는다.
+    String one1 = three.replace("푼다\n", "푼다 [경우 1]\n");
+    s = memo(tools, asked, MD, cases, one1, moved).settle(asked, true, null);
+    has(GOT.getLast(), "문제로 적은 경우가 정리에 없다", "[경우 2] 목록에서 지운다");
+    eq(AiMd.questions(s.md()), 4);
+    s = memo(tools, asked, MD, cases, one1, one1).settle(asked, true, null);
+    has(s.md(), "\n4. 목록에서 지운다: 지운 것이 다시 보인다. 이대로 두어도 되나요?");
+    eq(GOT.size(), 4);
+    eq(AiMd.questions(memo(tools, asked, MD, cases, "OVER", "OVER").settle(asked, true, null).md()), 4);
+    eq(AiMd.questions(memo(tools, asked, MD, cases, "고치겠습니다.").settle(asked, true, null).md()), 4);
+    // 빈 칸이 있는 줄만 다시 적게 한다. 모두 괜찮으면 정리를 다시 쓰지 않는다.
+    memo(tools, asked, MD, cases.replace("지운 것이 다시 보인다 | 문제", " | "), "목록에서 지운다 | 지운 것이 다시 보인다 | 문제", moved).settle(asked, true, null);
+    has(GOT.get(2), "이 줄들만", "목록에서 지운다");
+    eq(GOT.size(), 4);
+    m = memo(tools, asked, MD, cases.replace("문제", "괜찮음"));
+    eq(m.settle(asked, true, null).md(), AiMd.shaped(MD));
+    eq(GOT.size(), 2);
+    no(m.msgs().toString(), "이번에는 경우만");
+    memo(tools, asked, MD, "더 볼 것이 없습니다.", "없습니다.").settle(asked, true, null);
+    has(GOT.getLast(), "앞의 답은 꼴이 다르다");
+    eq(GOT.size(), 3);
+    // 답을 받아 고친 정리에 아직 물을 것이 있어도 되짚는다.
+    s = memo(tools, "1번은 잠가 주세요", kept, cases, kept + "2. 실패하면 풀까요? [경우 1]\n3. 지운 것은 뺄까요? [경우 2]\n").settle("1번은 잠가 주세요", true, p);
+    has(GOT.get(1), "이번 답으로 결과가 달라진 것만");
+    eq(AiMd.questions(s.md()), 3);
     String none = one.replace("잠근다\n", "잠근다\n- 이미 두 번 들어간 주문은 그대로 둔다\n");
     s = memo(tools, "모두 추천대로", none, none.replace("- 없음", "1. 저장에 실패하면 버튼을 다시 풀까요?")).settle("모두 추천대로", true, p);
     eq(GOT.size(), 2);
