@@ -16,6 +16,7 @@ import org.jetbrains.annotations.NotNull;
 import javax.swing.JWindow;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.event.AncestorEvent;
 import javax.swing.event.AncestorListener;
@@ -187,16 +188,17 @@ final class PickField {
       popup = new JWindow(owner);
       popup.setType(Window.Type.POPUP);
       popup.setFocusableWindowState(false);
-      popup.setContentPane(ScrollPaneFactory.createScrollPane(list));
+      popup.setContentPane(ScrollPaneFactory.createScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER));
     }
     popup.pack();
     // 빈 목록은 까닭 글 한 줄이 들어갈 만큼만(칸 높이의 두 배).
-    Dimension size = new Dimension(field.getWidth(), items.isEmpty() ? 2 * field.getHeight() : popup.getHeight());
+    Dimension size = new Dimension(Math.max(field.getWidth(), popup.getWidth()), items.isEmpty() ? 2 * field.getHeight() : popup.getHeight());
     Point at = field.getLocationOnScreen();
     Rectangle screen = field.getGraphicsConfiguration().getBounds();
     // 아래에 자리가 모자라면 칸 위에 편다.
     int y = at.y + field.getHeight() + size.height <= screen.y + screen.height ? at.y + field.getHeight() : at.y - size.height;
-    popup.setBounds(at.x, y, size.width, size.height);
+    int x = Math.max(screen.x, Math.min(at.x, screen.x + screen.width - size.width));
+    popup.setBounds(x, y, size.width, size.height);
     popup.setVisible(true);
   }
 

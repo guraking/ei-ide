@@ -181,4 +181,23 @@ public final class SqlExplain {
   private static String nz(String s) {
     return s == null ? "" : s;
   }
+
+  /** 점검에 걸리는 것을 맨 위에, 그 아래 절마다 쉬운 말로 푼 글. */
+  public static String text(String s) {
+    StringBuilder sb = new StringBuilder();
+    List<SqlLint.Issue> issues = SqlLint.check(s);
+    if (!issues.isEmpty()) {
+      sb.append("■ 확인할 것\n");
+      for (SqlLint.Issue i : issues) sb.append("  · ").append(i.title()).append(": ").append(i.detail()).append('\n');
+      sb.append('\n');
+    }
+    for (Step step : explain(s)) {
+      sb.append("■ ").append(step.part());
+      if (!step.sql().isEmpty()) sb.append("   ").append(step.sql());
+      sb.append('\n');
+      for (String line : step.lines()) sb.append("  · ").append(line).append('\n');
+      sb.append('\n');
+    }
+    return sb.toString().stripTrailing();
+  }
 }

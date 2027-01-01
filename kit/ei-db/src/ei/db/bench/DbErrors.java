@@ -111,7 +111,7 @@ public final class DbErrors {
     }
     List<String> hints = hints(kind, sql == null ? "" : sql);
     if (e == null && hints.isEmpty()) return null;
-    if (e == null) e = new Entry("다른 DB 문법을 썼을 수 있습니다", "이 DB 에서 다르게 쓰는 문법이 보입니다.", "아래 「DB별 문법 차이」 를 보세요. 도구 → DB 바꿔 쓰기가 바꿔 줍니다.");
+    if (e == null) e = new Entry("다른 DB 문법을 썼을 수 있습니다", "이 DB 에서 다르게 쓰는 문법이 보입니다.", "아래 「DB별 문법 차이」 를 보세요. 쿼리 작업대의 「SQL 다루기」 가 바꿔 줍니다.");
     Matcher p = POSITION.matcher(msg);
     int position = p.find() ? Integer.parseInt(p.group(1)) - 1 : -1;
     Matcher q = QUOTED.matcher(msg);
