@@ -567,15 +567,20 @@ public final class AiMd {
   /** 고치지 않겠다는 줄인가. */
   static boolean keeps(String line) { return KEEP.matcher(line).find(); }
 
+  private static final Pattern CLAUSE = Pattern.compile("(?<=[.。;,])\\s|(?<=[가-힣][고며])\\s|(?<=지만)\\s");
+
+  /** 고치지 않겠다고 적은 항목인가. 고칠 것을 적은 뒤에 다른 것을 두겠다고 덧붙인 항목은 고치는 항목이다. */
+  private static boolean left(String line) { return keeps(CLAUSE.split(line, 2)[0]); }
+
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {
     Set<String> out = new LinkedHashSet<>();
-    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find()) out.addAll(heads(l));
+    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) if (ITEM.matcher(l).matches() && !left(l)) out.addAll(heads(l));
     return out;
   }
 
-  /** 나란히 적은 파일 사이의 글. */
-  private static final Pattern LIST = Pattern.compile("[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*");
+  /** 나란히 적은 파일 사이의 글. 뒤의 파일 앞에 「프론트」 처럼 짧은 말이 붙어도 된다. */
+  private static final Pattern LIST = Pattern.compile("[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*(?:[가-힣A-Za-z]+\\s*[:：]?[\\s`*]+){0,2}");
 
   /** 항목이 다루는 파일들: 맨 앞의 것과 거기에 나란히 적은 것. 뒤에 적은 파일은 거기서 부르는 것일 수 있어 세지 않는다. */
   private static List<String> heads(String line) {
@@ -599,15 +604,18 @@ public final class AiMd {
       Matcher h = HEAD.matcher(l);
       if (h.matches()) in = h.group(1).equals(FIX) || h.group(1).equals(MAKE);
       else if (OTHER.matcher(l).matches()) in = false;
-      out.append(out.isEmpty() ? "" : "\n").append(in && ITEM.matcher(l).matches() && !KEEP.matcher(l).find() ? line(l, stems, all) : l);
+      out.append(out.isEmpty() ? "" : "\n").append(in && ITEM.matcher(l).matches() && !left(l) ? line(l, stems, all) : l);
     }
     return out.toString();
   }
 
+  /** 파일과 할 일을 나누는 쌍점. 「백엔드: OrderService」 처럼 한 낱말로 구분만 적은 것은 아니다. */
+  private static final Pattern COLON = Pattern.compile("(?<![-*•,·/.)]\\s{1,3}[가-힣]{1,8})[:：]|[:：](?!\\s*\\**(?:`[\\w$]|[A-Za-z_$][\\w$]*[a-z0-9][A-Z]))");
+
   private static String line(String line, Function<String, Set<String>> stems, boolean all) {
     Matcher p = PATH.matcher(line);
     int to = p.find() ? p.start() : line.length();
-    Matcher colon = Pattern.compile("[:：]").matcher(line);
+    Matcher colon = COLON.matcher(line);
     if (colon.find()) to = Math.min(to, colon.start());
     StringBuilder out = new StringBuilder();
     int from = 0;
@@ -618,7 +626,7 @@ public final class AiMd {
       from = m.end();
       // OrderService.save · OrderService#save: 뒤의 것은 메서드다.
       if (from + 1 < line.length() && ".#".indexOf(line.charAt(from)) >= 0 && Character.isJavaIdentifierStart(line.charAt(from + 1))) {
-        out.append(' ');
+        out.append(m.start() > 0 && line.charAt(m.start() - 1) == '`' ? "` `" : " ");
         from++;
       }
     }
@@ -641,7 +649,7 @@ public final class AiMd {
           deep = m.group(1).length();
           item = m.group(3).strip();
         }
-        if (item != null && (PATH.matcher(l).find() || top && (KEEP.matcher(l).find() || DB.matcher(l).find() || NOTHING.matcher(item).matches()))) item = "";
+        if (item != null && (PATH.matcher(l).find() || top && (left(l) || DB.matcher(l).find() || NOTHING.matcher(item).matches()))) item = "";
       }
       if (item != null && !item.isEmpty()) out.add(item);
     }
@@ -667,7 +675,7 @@ public final class AiMd {
   public static Set<String> paths(String md) {
     Set<String> out = new LinkedHashSet<>();
     for (String l : section(md, FIX)) {
-      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find()) out.addAll(heads(l));
+      if (ITEM.matcher(l).matches() && !left(l) && !FRESH.matcher(l).find()) out.addAll(heads(l));
     }
     return out;
   }
