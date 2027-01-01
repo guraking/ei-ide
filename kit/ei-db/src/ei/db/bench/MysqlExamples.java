@@ -1813,9 +1813,9 @@ final class MysqlExamples {
                , LENGTH(p.PART_NAME) AS BYTE_SIZE
             FROM PART p
            WHERE p.PART_NO = :partNo"""),
-      Map.entry("FROM_TZ · SYS_EXTRACT_UTC (시간대 바꾸기)",
+      Map.entry("FROM_TZ · SYS_EXTRACT_UTC (타임존 바꾸기)",
           """
-          -- 시간대 이름(Asia/Seoul)은 MySQL 시간대 표가 채워져 있어야 합니다. 비어 있으면 '+09:00' · '+00:00' 꼴로 씁니다
+          -- 타임존 이름(Asia/Seoul)은 MySQL 타임존 표가 채워져 있어야 합니다. 비어 있으면 '+09:00' · '+00:00' 꼴로 씁니다
           SELECT
                  CONVERT_TZ(NOW(), '+09:00', '+00:00') AS UTC_AT
                , UTC_TIMESTAMP() AS UTC_NOW"""),
@@ -2321,7 +2321,7 @@ final class MysqlExamples {
 
   /** MySQL 로 보일 SQL. 따로 쓴 글이 없으면 PostgreSQL 글을 바꾼다. */
   static String sql(String title, String postgres) {
-    String own = BY_TITLE.getOrDefault(title, StatExamples.MYSQL.getOrDefault(title, BasicExamples.MYSQL.get(title)));
+    String own = BY_TITLE.getOrDefault(title, StatExamples.MYSQL.getOrDefault(title, BasicExamples.MYSQL.getOrDefault(title, ZoneExamples.MYSQL.get(title))));
     return own != null ? own : MysqlConvert.convert(postgres);
   }
 }

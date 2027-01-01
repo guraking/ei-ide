@@ -1,0 +1,658 @@
+## 공통 조작
+
+### 상자 끌어 옮기기
+상자를 끌면 맨 앞으로 오면서 움직입니다. 누른 상자만 고르고, Delete 로 지웁니다.
+---
+const COLORS = ['#4f8df7', '#f2994a', '#27ae60', '#eb5757', '#9b51e0'];
+const boxes = [];
+let picked = null;
+
+function add() {
+  const n = boxes.length;
+  picked = { x: 40 + n * 46 % 300, y: 40 + n * 38 % 240, w: 120, h: 80, color: COLORS[n % COLORS.length], name: '상자 ' + (n + 1) };
+  boxes.push(picked);
+}
+add();
+add();
+add();
+
+function remove() {
+  if (picked) {
+    boxes.splice(boxes.indexOf(picked), 1);
+    picked = null;
+  }
+}
+
+// 뒤에서부터 보면 눈에 보이는 맨 앞 상자가 먼저 걸린다
+function pick(x, y, hover) {
+  const found = boxes.findLast((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null;
+  if (!hover) {
+    picked = found;
+    if (found) {
+      boxes.splice(boxes.indexOf(found), 1);
+      boxes.push(found);
+    }
+  }
+  return found;
+}
+
+onDrag(pick, (b, x, y) => {
+  b.x = Math.min(width - b.w, Math.max(0, x));
+  b.y = Math.min(height - b.h, Math.max(0, y));
+});
+addButton('+ 상자', add);
+addButton('지우기', remove);
+onKey((key) => key === 'Delete' && (remove(), true));
+
+function draw() {
+  clear('#fbfbfa');
+  for (const b of boxes) {
+    box(b.x, b.y, b.w, b.h, b.color, 8);
+    write(b.name, b.x + b.w / 2, b.y + b.h / 2, '#fff', 15, 'center');
+    if (b === picked) {
+      ctx.strokeStyle = '#1f2933';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+### 휠로 확대하고 끌어서 움직이기
+마우스가 있는 자리를 중심으로 확대합니다. 큰 도면 · 지도 · 배치도에 그대로 씁니다.
+---
+const CELL = 50;
+let ready = false;
+
+function layout() {
+  if (!ready) {
+    view.fit(800, 500);
+    ready = true;
+  }
+}
+dragView();
+addButton('크게', () => zoomAt(1.25));
+addButton('작게', () => zoomAt(0.8));
+addButton('화면에 맞추기', () => view.fit(800, 500));
+
+function zoomAt(rate) {
+  view.x = width / 2 - (width / 2 - view.x) * rate;
+  view.y = height / 2 - (height / 2 - view.y) * rate;
+  view.zoom *= rate;
+}
+
+function draw() {
+  clear('#eef1f5');
+  view.start();
+  box(0, 0, 800, 500, '#fff');
+  for (let x = 0; x <= 800; x += CELL) {
+    line(x, 0, x, 500, '#d9dee6', 1 / view.zoom);      // 확대해도 선 굵기는 그대로
+  }
+  for (let y = 0; y <= 500; y += CELL) {
+    line(0, y, 800, y, '#d9dee6', 1 / view.zoom);
+  }
+  box(100, 100, 200, 150, '#bfe3ff', 8);
+  write('100, 100', 110, 118);
+  box(450, 250, 250, 180, '#ffe28a', 8);
+  write('450, 250', 460, 268);
+  view.end();
+  write('확대 ' + Math.round(view.zoom * 100) + '%', 14, 20, '#26303d', 15);
+}
+
+### 네모로 끌어 여러 개 고르기
+빈 곳을 끌면 네모 안에 든 것을 모두 고릅니다. Shift 를 누르면 고른 것에 더하고, 고른 것은 같이 움직입니다.
+---
+const items = [];
+for (let i = 0; i < 24; i++) {
+  items.push({ x: 60 + i % 6 * 90, y: 70 + Math.floor(i / 6) * 80, on: false });
+}
+let area = null;      // 고르는 네모
+let last2 = null;     // 같이 옮길 때 바로 앞 마우스 자리
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const hit = items.find((i) => Math.hypot(i.x - e.offsetX, i.y - e.offsetY) < 24);
+  if (hit) {
+    if (!hit.on && !e.shiftKey) {
+      pickNone();
+    }
+    hit.on = true;
+    last2 = { x: e.offsetX, y: e.offsetY };
+  } else {
+    if (!e.shiftKey) {
+      pickNone();
+    }
+    area = { x1: e.offsetX, y1: e.offsetY, x2: e.offsetX, y2: e.offsetY, before: items.filter((i) => i.on) };
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (last2) {
+    for (const i of items) {
+      if (i.on) {
+        i.x += e.offsetX - last2.x;
+        i.y += e.offsetY - last2.y;
+      }
+    }
+    last2 = { x: e.offsetX, y: e.offsetY };
+  } else if (area) {
+    area.x2 = e.offsetX;
+    area.y2 = e.offsetY;
+    const [left, right] = [Math.min(area.x1, area.x2), Math.max(area.x1, area.x2)];
+    const [top, bottom] = [Math.min(area.y1, area.y2), Math.max(area.y1, area.y2)];
+    for (const i of items) {
+      i.on = area.before.includes(i) || (i.x > left && i.x < right && i.y > top && i.y < bottom);
+    }
+  }
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  canvas.addEventListener(type, () => {
+    area = null;
+    last2 = null;
+  });
+}
+
+function pickNone() {
+  for (const i of items) {
+    i.on = false;
+  }
+}
+
+function draw() {
+  clear('#fbfbfa');
+  for (const i of items) {
+    dot(i.x, i.y, 22, i.on ? '#2f6fed' : '#c9d3e0');
+  }
+  if (area) {
+    ctx.fillStyle = 'rgba(47,111,237,.12)';
+    ctx.strokeStyle = '#2f6fed';
+    ctx.lineWidth = 1;
+    ctx.fillRect(area.x1, area.y1, area.x2 - area.x1, area.y2 - area.y1);
+    ctx.strokeRect(area.x1, area.y1, area.x2 - area.x1, area.y2 - area.y1);
+  }
+  write(items.filter((i) => i.on).length + '개 고름', 14, 20, '#26303d', 15);
+}
+
+### 손잡이로 크기 바꾸고 돌리기
+모서리 · 변의 손잡이 8개로 크기를, 위의 둥근 손잡이로 각도를 바꿉니다. 돌린 상태에서도 반대쪽 모서리는 그대로 있습니다.
+@range step 0 45 5 각도 맞춤 (0 = 끔)
+---
+const option = { step: 15 };
+
+const shape = { x: 300, y: 220, w: 200, h: 120, angle: 0.3 };     // x, y 는 가운데
+const HANDLES = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
+let held = null;
+
+// 도형 안 좌표(가운데가 0) ↔ 화면 좌표
+function toScreen(x, y) {
+  const [c, s] = [Math.cos(shape.angle), Math.sin(shape.angle)];
+  return { x: shape.x + x * c - y * s, y: shape.y + x * s + y * c };
+}
+
+function toShape(px, py) {
+  const [c, s] = [Math.cos(shape.angle), Math.sin(shape.angle)];
+  const [dx, dy] = [px - shape.x, py - shape.y];
+  return { x: dx * c + dy * s, y: -dx * s + dy * c };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const near = (p) => Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 12;
+  const handle = HANDLES.find(([hx, hy]) => near(toScreen(hx * shape.w / 2, hy * shape.h / 2)));
+  const p = toShape(e.offsetX, e.offsetY);
+  if (near(toScreen(0, -shape.h / 2 - 34))) {
+    held = { rotate: true };
+  } else if (handle) {
+    held = { handle };
+  } else if (Math.abs(p.x) < shape.w / 2 && Math.abs(p.y) < shape.h / 2) {
+    held = { dx: e.offsetX - shape.x, dy: e.offsetY - shape.y };
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!held) {
+    return;
+  }
+  if (held.rotate) {
+    const angle = Math.atan2(e.offsetY - shape.y, e.offsetX - shape.x) + Math.PI / 2;
+    const step = option.step * Math.PI / 180;
+    shape.angle = step ? Math.round(angle / step) * step : angle;
+  } else if (held.handle) {
+    const [hx, hy] = held.handle;
+    const p = toShape(e.offsetX, e.offsetY);
+    const w = hx ? Math.max(30, hx * p.x + shape.w / 2) : shape.w;
+    const h = hy ? Math.max(30, hy * p.y + shape.h / 2) : shape.h;
+    const middle = toScreen(hx * (w - shape.w) / 2, hy * (h - shape.h) / 2);
+    Object.assign(shape, { w, h, x: middle.x, y: middle.y });
+  } else {
+    shape.x = e.offsetX - held.dx;
+    shape.y = e.offsetY - held.dy;
+  }
+});
+canvas.addEventListener('pointerup', () => { held = null; });
+canvas.addEventListener('pointercancel', () => { held = null; });
+
+function draw() {
+  clear('#fbfbfa');
+  const [w, h] = [shape.w / 2, shape.h / 2];
+  poly([toScreen(-w, -h), toScreen(w, -h), toScreen(w, h), toScreen(-w, h)], '#bfe3ff', '#2f6fed', 2);
+  const top = toScreen(0, -h);
+  const turn = toScreen(0, -h - 34);
+  line(top.x, top.y, turn.x, turn.y, '#2f6fed', 1.5);
+  dot(turn.x, turn.y, 8, '#2f6fed');
+  for (const [hx, hy] of HANDLES) {
+    const p = toScreen(hx * w, hy * h);
+    dot(p.x, p.y, 7, '#2f6fed');
+    dot(p.x, p.y, 4.5, '#fff');
+  }
+  const degree = Math.round(shape.angle * 180 / Math.PI);
+  write(Math.round(shape.w) + ' × ' + Math.round(shape.h) + ', ' + (degree % 360 + 360) % 360 + '°', shape.x, shape.y, '#26303d', 15, 'center');
+}
+
+### 격자 · 줄 맞춤
+끌면 격자에 붙고, 다른 상자의 변이나 가운데와 맞으면 안내선이 나옵니다.
+@range grid 0 60 5 격자 크기 (0 = 끔)
+@range reach 0 20 1 안내선에 붙는 거리
+---
+const option = { grid: 0, reach: 8 };
+
+const boxes = [
+  { x: 80, y: 60, w: 160, h: 90, color: '#bfe3ff' },
+  { x: 330, y: 130, w: 120, h: 140, color: '#ffe28a' },
+  { x: 120, y: 260, w: 140, h: 70, color: '#c9efc4' }
+];
+let guides = [];
+
+onDrag((x, y) => boxes.findLast((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h), (b, x, y) => {
+  b.x = option.grid ? Math.round(x / option.grid) * option.grid : x;
+  b.y = option.grid ? Math.round(y / option.grid) * option.grid : y;
+  guides = [];
+  for (const [pos, size] of [['x', 'w'], ['y', 'h']]) {
+    let best = null;
+    for (const other of boxes) {
+      for (const mine of [0, 0.5, 1]) {
+        for (const theirs of [0, 0.5, 1]) {
+          const at = other[pos] + other[size] * theirs;
+          const gap = at - b[pos] - b[size] * mine;
+          if (other !== b && Math.abs(gap) <= option.reach && (!best || Math.abs(gap) < Math.abs(best.gap))) {
+            best = { gap, at };
+          }
+        }
+      }
+    }
+    if (best) {
+      b[pos] += best.gap;
+      guides.push({ pos, at: best.at });
+    }
+  }
+}, () => { guides = []; });
+addButton('+ 상자', () => boxes.push({ x: random(20, width - 140), y: random(20, height - 90), w: 120, h: 70, color: '#e2d2ff' }));
+
+function draw() {
+  clear('#fbfbfa');
+  if (option.grid >= 5) {
+    for (let x = 0; x < width; x += option.grid) {
+      line(x, 0, x, height, '#e6eaf0');
+    }
+    for (let y = 0; y < height; y += option.grid) {
+      line(0, y, width, y, '#e6eaf0');
+    }
+  }
+  for (const b of boxes) {
+    box(b.x, b.y, b.w, b.h, b.color, 4);
+  }
+  for (const g of guides) {
+    line(g.pos === 'x' ? g.at : 0, g.pos === 'x' ? 0 : g.at, g.pos === 'x' ? g.at : width, g.pos === 'x' ? height : g.at, '#ff4d6d');
+  }
+}
+
+### 선 그리고 점 옮기기
+빈 곳을 누르면 점이 이어지고, 점은 끌어 옮깁니다. 선 위를 누르면 그 사이에 점이 들어가고, 더블 클릭은 점 지우기입니다.
+---
+const points = [{ x: 90, y: 200 }, { x: 220, y: 110 }, { x: 360, y: 240 }, { x: 500, y: 130 }];
+let closed = false;
+
+// 점 p 에서 선분 ab 까지 가장 가까운 거리
+function distance(p, a, b) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}
+
+function pick(x, y, hover) {
+  const found = points.find((p) => Math.hypot(p.x - x, p.y - y) < 14);
+  if (found || hover) {
+    return found;
+  }
+  const made = { x, y };
+  const sides = points.length - (closed ? 0 : 1);
+  for (let i = 0; i < sides; i++) {
+    if (distance(made, points[i], points[(i + 1) % points.length]) < 8) {
+      points.splice(i + 1, 0, made);
+      return made;
+    }
+  }
+  points.push(made);
+  return made;
+}
+
+onDrag(pick, (p, x, y) => {
+  p.x = x;
+  p.y = y;
+});
+canvas.addEventListener('dblclick', (e) => {
+  const i = points.findIndex((p) => Math.hypot(p.x - e.offsetX, p.y - e.offsetY) < 14);
+  if (i >= 0) {
+    points.splice(i, 1);
+  }
+});
+addButton('닫기 · 열기', () => { closed = !closed; });
+addButton('모두 지우기', () => { points.length = 0; });
+
+function draw() {
+  clear('#fbfbfa');
+  ctx.beginPath();
+  for (const p of points) {
+    ctx.lineTo(p.x, p.y);
+  }
+  if (closed) {
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(47,111,237,.12)';
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#2f6fed';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  points.forEach((p, i) => {
+    dot(p.x, p.y, 8, '#2f6fed');
+    dot(p.x, p.y, 5, '#fff');
+    write(i + 1, p.x + 12, p.y - 12, '#5b6b80', 13);
+  });
+  const long = points.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0), 0);
+  write('점 ' + points.length + '개, 길이 ' + Math.round(long), 14, 20, '#26303d', 15);
+}
+
+### 되돌리기 · 다시 하기
+바뀌기 바로 전 모습을 쌓아 두었다가 돌아갑니다. Ctrl+Z, Ctrl+Y 도 됩니다.
+---
+let dots = [];
+const undos = [];
+const redos = [];
+
+// 바꾸기 전에 반드시 부른다
+function remember() {
+  undos.push(JSON.stringify(dots));
+  redos.length = 0;
+  if (undos.length > 100) {
+    undos.shift();
+  }
+}
+
+function travel(from, to) {
+  if (from.length) {
+    to.push(JSON.stringify(dots));
+    dots = JSON.parse(from.pop());
+  }
+}
+
+canvas.addEventListener('click', (e) => {
+  remember();
+  dots.push({ x: e.offsetX, y: e.offsetY, r: random(10, 34), color: 'hsl(' + Math.round(random(0, 360)) + ' 70% 60%)' });
+});
+onKey((key, e) => {
+  if (!e.ctrlKey && !e.metaKey) {
+    return false;
+  }
+  if (key === 'z') {
+    travel(undos, redos);
+  } else if (key === 'y') {
+    travel(redos, undos);
+  }
+  return key === 'z' || key === 'y';
+});
+addButton('되돌리기', () => travel(undos, redos));
+addButton('다시 하기', () => travel(redos, undos));
+addButton('모두 지우기', () => {
+  remember();
+  dots = [];
+});
+
+function draw() {
+  clear('#fbfbfa');
+  for (const d of dots) {
+    dot(d.x, d.y, d.r, d.color);
+  }
+  write(dots.length ? '되돌리기 ' + undos.length + '번, 다시 하기 ' + redos.length + '번 가능' : '아무 곳이나 눌러 보세요', 14, 20, '#26303d', 15);
+}
+
+### 오른쪽 클릭 메뉴
+도형 위와 빈 곳에서 서로 다른 메뉴가 나옵니다. 화면 밖으로 나가지 않게 자리를 잡습니다.
+---
+const shapes = [{ x: 150, y: 150, color: '#4f8df7' }, { x: 320, y: 220, color: '#27ae60' }];
+const ROW = 30;
+const MENU_W = 150;
+let menu = null;
+
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const at = { x: e.offsetX, y: e.offsetY };
+  const shape = shapes.findLast((s) => Math.hypot(s.x - at.x, s.y - at.y) < 40);
+  const rows = shape
+    ? [['빨강으로', () => { shape.color = '#eb5757'; }], ['복사하기', () => shapes.push({ ...shape, x: shape.x + 30, y: shape.y + 30 })],
+      ['지우기', () => shapes.splice(shapes.indexOf(shape), 1)]]
+    : [['여기에 넣기', () => shapes.push({ ...at, color: '#f2994a' })], ['모두 지우기', () => { shapes.length = 0; }]];
+  menu = { x: Math.min(at.x, width - MENU_W - 4), y: Math.min(at.y, height - rows.length * ROW - 12), rows };
+});
+
+function rowAt(x, y) {
+  const inside = menu && x > menu.x && x < menu.x + MENU_W;
+  return inside ? Math.floor((y - menu.y - 4) / ROW) : -1;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (menu && e.button === 0) {
+    const row = menu.rows[rowAt(e.offsetX, e.offsetY)];
+    menu = null;
+    if (row) {
+      row[1]();
+    }
+  }
+});
+
+function draw() {
+  clear('#fbfbfa');
+  for (const s of shapes) {
+    dot(s.x, s.y, 40, s.color);
+  }
+  write('오른쪽 버튼을 눌러 보세요', 14, 20, '#26303d', 15);
+  if (menu) {
+    ctx.shadowColor = 'rgba(0,0,0,.25)';
+    ctx.shadowBlur = 12;
+    box(menu.x, menu.y, MENU_W, menu.rows.length * ROW + 8, '#fff', 6);
+    ctx.shadowColor = 'transparent';
+    menu.rows.forEach(([name], i) => {
+      if (rowAt(mouse.x, mouse.y) === i) {
+        box(menu.x + 4, menu.y + 4 + i * ROW, MENU_W - 8, ROW, '#d6e4ff', 4);
+      }
+      write(name, menu.x + 14, menu.y + 4 + i * ROW + ROW / 2);
+    });
+  }
+}
+
+### 키보드로 움직이기
+방향키로 움직이고 Shift 로 빨라집니다. 누르고 있는 키를 기억해 대각선도 됩니다.
+@range speed 50 600 10 속도
+---
+const option = { speed: 220 };
+
+const me = { x: 200, y: 200 };
+const keys = new Set();
+canvas.tabIndex = 0;
+canvas.style.outline = 'none';
+canvas.addEventListener('pointerdown', () => canvas.focus());
+canvas.addEventListener('keydown', (e) => {
+  if (e.key.startsWith('Arrow') || e.key === 'Shift') {
+    keys.add(e.key);
+    e.preventDefault();
+  }
+});
+canvas.addEventListener('keyup', (e) => keys.delete(e.key));
+canvas.addEventListener('blur', () => keys.clear());      // 다른 창으로 가면 키를 뗀 것으로 본다
+canvas.focus();
+
+function draw(dt) {
+  let dx = keys.has('ArrowRight') - keys.has('ArrowLeft');
+  let dy = keys.has('ArrowDown') - keys.has('ArrowUp');
+  const long = Math.hypot(dx, dy) || 1;                   // 대각선이 더 빠르지 않게 나눈다
+  const go = option.speed * dt * (keys.has('Shift') ? 2 : 1) / long;
+  me.x = Math.min(width - 20, Math.max(20, me.x + dx * go));
+  me.y = Math.min(height - 20, Math.max(20, me.y + dy * go));
+  clear('#1f2937');
+  dot(me.x, me.y, 20, '#fbbf24');
+  write('화면을 한 번 누른 뒤 방향키를 쓰세요', 14, 20, '#cbd5e1', 15);
+}
+
+### 도형 모양대로 눌렀는지 알기
+별 · 하트 · 고리처럼 네모가 아닌 모양도 그린 모양 그대로 눌러집니다. isPointInPath 를 씁니다.
+---
+function star(x, y, r) {
+  const path = new Path2D();
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5 - Math.PI / 2;
+    const d = i % 2 ? r * 0.45 : r;
+    path.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  path.closePath();
+  return path;
+}
+
+function heart(x, y, r) {
+  const path = new Path2D();
+  path.moveTo(x, y + r);
+  path.bezierCurveTo(x - r * 1.6, y, x - r * 0.9, y - r * 1.1, x, y - r * 0.35);
+  path.bezierCurveTo(x + r * 0.9, y - r * 1.1, x + r * 1.6, y, x, y + r);
+  return path;
+}
+
+function ring(x, y, r) {
+  const path = new Path2D();
+  path.arc(x, y, r, 0, Math.PI * 2);
+  path.moveTo(x + r * 0.55, y);
+  path.arc(x, y, r * 0.55, 0, Math.PI * 2);
+  return path;
+}
+
+const shapes = [
+  { name: '별', path: star(130, 170, 80), count: 0 }, { name: '하트', path: heart(330, 170, 70), count: 0 }, { name: '고리', path: ring(530, 170, 75), count: 0 }
+];
+
+// isPointInPath 는 확대 비율을 따르지 않으므로 화면 픽셀로 바꿔 묻는다. 고리의 구멍은 evenodd 로 비운다.
+function hit(shape, x, y) {
+  const ratio = canvas.width / width;
+  return ctx.isPointInPath(shape.path, x * ratio, y * ratio, 'evenodd');
+}
+
+canvas.addEventListener('click', (e) => {
+  for (const s of shapes) {
+    if (hit(s, e.offsetX, e.offsetY)) {
+      s.count++;
+    }
+  }
+});
+
+function draw() {
+  clear('#fbfbfa');
+  for (const s of shapes) {
+    ctx.fillStyle = mouse.over && hit(s, mouse.x, mouse.y) ? '#eb5757' : '#9db4d4';
+    ctx.fill(s.path, 'evenodd');
+  }
+  write(shapes.map((s) => s.name + ' ' + s.count + '번').join(', '), 14, 20, '#26303d', 15);
+}
+
+### 도움말 풍선 띄우기
+점에 마우스를 올리면 값이 나옵니다. 오른쪽 끝에서는 왼쪽으로 뒤집혀 잘리지 않습니다.
+---
+const rows = [['1월', 42], ['2월', 55], ['3월', 48], ['4월', 71], ['5월', 66], ['6월', 90], ['7월', 84]];
+
+function place(i) {
+  return { x: 60 + i * (width - 120) / (rows.length - 1), y: height - 60 - rows[i][1] / 100 * (height - 120) };
+}
+
+function bubble(x, y, texts) {
+  ctx.font = '14px sans-serif';
+  const w = Math.max(...texts.map((t) => ctx.measureText(t).width)) + 24;
+  const h = texts.length * 22 + 14;
+  const left = x + 14 + w > width ? x - 14 - w : x + 14;
+  const top = Math.min(height - h - 4, Math.max(4, y - h / 2));
+  ctx.shadowColor = 'rgba(0,0,0,.25)';
+  ctx.shadowBlur = 10;
+  box(left, top, w, h, '#1f2937', 6);
+  ctx.shadowColor = 'transparent';
+  texts.forEach((t, i) => write(t, left + 12, top + 18 + i * 22, '#fff'));
+}
+
+function draw() {
+  clear('#fff');
+  rows.forEach((r, i) => {
+    const p = place(i);
+    if (i) {
+      const before = place(i - 1);
+      line(before.x, before.y, p.x, p.y, '#4f8df7', 3);
+    }
+    write(r[0], p.x, height - 30, '#5b6b80', 13, 'center');
+  });
+  rows.forEach((r, i) => dot(place(i).x, place(i).y, 5, '#4f8df7'));
+  const near = rows.findIndex((r, i) => mouse.over && Math.hypot(place(i).x - mouse.x, place(i).y - mouse.y) < 20);
+  if (near >= 0) {
+    const p = place(near);
+    dot(p.x, p.y, 9, '#eb5757');
+    bubble(p.x, p.y, [rows[near][0], '판매 ' + rows[near][1] + '만 원']);
+  }
+}
+
+### 점 사이를 부드럽게 오가기
+빠르게 · 천천히 · 튕기며 움직이는 열 가지 방법을 나란히 봅니다. 화면을 누르면 반대로 갑니다.
+@range seconds 0.2 4 0.1 걸리는 시간 (초)
+---
+const option = { seconds: 1.4 };
+
+const c = 1.70158;
+const EASES = {
+  '일정하게': (t) => t,
+  '천천히 시작': (t) => t ** 3,
+  '천천히 끝': (t) => 1 - (1 - t) ** 3,
+  '양쪽 천천히': (t) => t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2,
+  '사인': (t) => (1 - Math.cos(Math.PI * t)) / 2,
+  '급하게 끝': (t) => t >= 1 ? 1 : 1 - 2 ** (-10 * t),
+  '살짝 지나치기': (t) => 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2,
+  '물러났다 가기': (t) => (c + 1) * t ** 3 - c * t ** 2,
+  '고무줄': (t) => t <= 0 || t >= 1 ? t : 2 ** (-10 * t) * Math.sin((t * 10 - 0.75) * 2 * Math.PI / 3) + 1,
+  '통통': bounce
+};
+
+function bounce(t) {
+  for (const [until, from, add] of [[1 / 2.75, 0, 0], [2 / 2.75, 1.5 / 2.75, 0.75], [2.5 / 2.75, 2.25 / 2.75, 0.9375], [9, 2.625 / 2.75, 0.984375]]) {
+    if (t < until) {
+      return 7.5625 * (t - from) ** 2 + add;
+    }
+  }
+}
+
+let t = 0;
+let way = 1;
+canvas.addEventListener('click', () => { way = -way; });
+addButton('다시', () => {
+  t = 0;
+  way = 1;
+});
+
+function draw(dt) {
+  t = Math.min(1, Math.max(0, t + way * dt / option.seconds));
+  clear('#fbfbfa');
+  const names = Object.keys(EASES);
+  const row = (height - 20) / names.length;
+  names.forEach((name, i) => {
+    const y = 10 + row * (i + 0.5);
+    const [from, to] = [150, width - 50];
+    line(from, y, to, y, '#dfe4ec', 2);
+    write(name, 14, y);
+    dot(from + (to - from) * EASES[name](t), y, Math.min(13, row * 0.35), 'hsl(' + i * 36 + ' 70% 55%)');
+  });
+}

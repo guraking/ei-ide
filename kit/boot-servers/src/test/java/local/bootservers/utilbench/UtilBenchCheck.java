@@ -41,6 +41,7 @@ public final class UtilBenchCheck {
 
     public static void main(String[] args) throws Exception {
         shapes();
+        zones();
         String only = args.length > 0 ? args[0] : "";
         List<UtilCatalog.UtilClass> all = only.isEmpty() ? UtilCatalog.load() : one(only);
         int methods = 0;
@@ -120,6 +121,37 @@ public final class UtilBenchCheck {
         failsParse("# A\n## a\n@입력 String v\n--- 메서드\nx\n--- 사용\nString result = v;\n", "값 없는 메서드");
         failsParse("# A\n## a\n--- 사용\nString result = \"\";\n", "메서드 영역 없음");
         failsParse("# A\n@모름 x\n## a\n--- 메서드\nx\n--- 사용\nString result = \"\";\n", "모르는 머리 줄");
+    }
+
+    /** 지역 목록의 타임존이 모두 있는 이름이고, 나라마다 첫 줄이 DateUtil.zoneOfCountry 의 테이블과 같다. 고를 자리도 맞게 찾는다. */
+    private static void zones() throws Exception {
+        List<ZonePick.Zone> zones = ZonePick.load();
+        Set<String> expected = new java.util.TreeSet<>();
+        Set<String> seen = new java.util.HashSet<>();
+        for (ZonePick.Zone z : zones) {
+            java.time.ZoneId.of(z.id());
+            check(seen.add(z.country() + z.id()), "지역이 겹침: " + z);
+        }
+        List<ZonePick.Zone> countries = ZonePick.countries(zones);
+        for (ZonePick.Zone z : countries) {
+            check(z.hasCountry() && expected.add(z.country() + "=" + z.id()), "나라 줄이 이어지지 않음: " + z);
+        }
+        Set<String> table = new java.util.TreeSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[A-Z]{2}=[A-Z][A-Za-z_]+(?:/[A-Za-z_-]+)+")
+                .matcher(one("DateUtil").get(0).method("zoneOfCountry").body());
+        while (m.find()) {
+            table.add(m.group());
+        }
+        check(table.size() > 200 && table.equals(expected), "zones.tsv 와 DateUtil.zoneOfCountry 가 다름");
+
+        List<TextNumBench.Param> params = TextNumBench.params("LocalDateTime dt, String timeZone, String country");
+        String values = "null | null | \"US\"\n2026-12-20T00:30 | \"UTC\" | null";
+        check(ZonePick.pickable(params) && !ZonePick.pickable(TextNumBench.params("String v, LocalDateTime zone")), "고를 수 있는 파라미터");
+        check(ZonePick.spot(params, values, 0).equals(new ZonePick.Spot(7, 11, "timeZone", false)), "커서가 일시에 있으면 그 줄의 첫 자리");
+        check(ZonePick.spot(params, values, 16).equals(new ZonePick.Spot(14, 18, "country", true)), "커서가 국가에 있으면 국가");
+        ZonePick.Spot second = ZonePick.spot(params, values, values.indexOf("UTC"));
+        check(values.substring(second.start(), second.end()).equals("\"UTC\""), "둘째 줄 타임존: " + second);
+        check(ZonePick.spot(params, "null | null", 0) == null, "값 수가 다른 줄");
     }
 
     /** 클래스마다 javac 한 번: 전체 코드 + 메서드 하나씩(쓰는 메서드 포함)을 다른 패키지로 함께 컴파일한다. */

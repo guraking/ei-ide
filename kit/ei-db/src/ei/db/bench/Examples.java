@@ -15420,7 +15420,7 @@ public final class Examples {
                  r.ROLE_ID
                , CASE WHEN (8 & 4) = 4 THEN 'Y' ELSE 'N' END AS HAS_FLAG_4
             FROM ROLE_USER r"""),
-      new Example("Oracle 펑션", "FROM_TZ · SYS_EXTRACT_UTC (시간대 바꾸기)", "한국 시각 ↔ 세계 표준시. 해외 법인 · 인터페이스 시각 맞출 때.",
+      new Example("Oracle 펑션", "FROM_TZ · SYS_EXTRACT_UTC (타임존 바꾸기)", "한국 시각 ↔ 세계 표준시. 해외 법인 · 인터페이스 시각 맞출 때.",
           """
           SELECT
                  FROM_TZ(CAST(SYSDATE AS TIMESTAMP), 'Asia/Seoul') AT TIME ZONE 'UTC' AS UTC_TIME
@@ -17037,6 +17037,6 @@ public final class Examples {
           SELECT
                  'PostgreSQL 은 객체를 바꾼 시각을 남기지 않습니다. DDL 이벤트 트리거로 따로 기록해야 합니다.' AS NOTE"""));
 
-  /** 예제 전체: 기본 예제(BasicExamples)를 맨 앞에 두고, 위 예제 뒤에 통계 · 대시보드 예제(StatExamples)를 붙인다. */
-  public static final List<Example> ALL = Stream.of(BasicExamples.ALL, BASE, StatExamples.ALL).flatMap(List::stream).toList();
+  /** 예제 전체: 기본 예제(BasicExamples) · 해외 시간(ZoneExamples)을 맨 앞에 두고, 위 예제 뒤에 통계 · 대시보드 예제(StatExamples)를 붙인다. */
+  public static final List<Example> ALL = Stream.of(BasicExamples.ALL, ZoneExamples.ALL, BASE, StatExamples.ALL).flatMap(List::stream).toList();
 }

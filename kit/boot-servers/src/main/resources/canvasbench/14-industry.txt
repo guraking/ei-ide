@@ -1,0 +1,657 @@
+## 산업 · 설비
+
+### 줄이 밀리는 곳 찾기 (병목)
+단계마다 처리 시간이 다를 때 어디에 쌓이는지 봅니다. 단계를 눌러 사람(기계)을 늘리고, 오른쪽 버튼으로 줄입니다.
+@range every 0.2 3 0.1 들어오는 간격 (초)
+@range fast 1 10 1 빨리 감기
+---
+const option = { every: 0.7, fast: 2 };
+
+const SETS = {
+  '카페': [['주문', 0.6, 1], ['만들기', 2.4, 2], ['건네기', 0.4, 1]],
+  '공항': [['발권', 1.2, 2], ['짐 검사', 1.9, 2], ['출국 심사', 1.1, 2], ['탑승', 0.5, 1]],
+  '조립': [['부품 넣기', 0.5, 1], ['붙이기', 1.8, 2], ['굳히기', 2.6, 4], ['검사', 0.9, 1]],
+  '서버 요청': [['접속', 0.2, 1], ['서버', 0.9, 2], ['DB', 1.6, 2], ['응답', 0.2, 1]]
+};
+let steps = [];
+let items = [];
+let wait = 0;
+let time = 0;
+let out = [];
+function load(name) {
+  steps = SETS[name].map(([text, each, people]) => ({ text, each, people, line: [], busy: [], used: 0 }));
+  [items, wait, time, out] = [[], 0, 0, []];
+}
+load('카페');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+const wide = () => width / steps.length;
+canvas.addEventListener('click', (e) => { steps[Math.min(steps.length - 1, Math.floor(e.offsetX / wide()))].people++; });
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const s = steps[Math.min(steps.length - 1, Math.floor(e.offsetX / wide()))];
+  s.people = Math.max(1, s.people - 1);
+});
+
+function step(dt) {
+  time += dt;
+  wait -= dt;
+  if (wait <= 0 && items.length < 400) {
+    wait = option.every * random(0.6, 1.4);
+    const item = { born: time, x: -10, y: height * 0.5, hue: random(0, 360) };
+    items.push(item);
+    steps[0].line.push(item);
+  }
+  steps.forEach((s, i) => {
+    for (const b of s.busy) {
+      b.left -= dt;
+      s.used += dt;
+      if (b.left <= 0) {
+        if (steps[i + 1]) {
+          steps[i + 1].line.push(b.item);
+        } else {
+          out.push({ at: time, took: time - b.item.born });
+          items = items.filter((o) => o !== b.item);
+        }
+      }
+    }
+    s.busy = s.busy.filter((b) => b.left > 0);
+    while (s.busy.length < s.people && s.line.length) {
+      s.busy.push({ item: s.line.shift(), left: s.each * random(0.8, 1.2) });
+    }
+  });
+  out = out.filter((o) => o.at > time - 20);
+}
+
+function draw(dt) {
+  for (let i = 0; i < option.fast; i++) {
+    step(dt);
+  }
+  clear('#f6f8fb');
+  const worst = [...steps].sort((a, b) => b.line.length - a.line.length)[0];
+  steps.forEach((s, i) => {
+    const [x, w] = [i * wide(), wide()];
+    const bad = s === worst && s.line.length > 4;
+    box(x + 6, 54, w - 12, height - 64, bad ? '#ffe3e3' : '#fff', 10);
+    write(s.text, x + w / 2, 76, bad ? '#c92a2a' : '#26303d', 16, 'center');
+    write('한 번에 ' + s.each + '초 · ' + s.people + '명', x + w / 2, 97, '#5b6776', 12, 'center');
+    const load = s.each / s.people / option.every;                    // 1 을 넘으면 끝없이 쌓인다
+    box(x + 20, 112, w - 40, 8, '#e6ebf1', 4);
+    box(x + 20, 112, (w - 40) * Math.min(1, load), 8, load > 1 ? '#e03131' : load > 0.8 ? '#f08c00' : '#40c057', 4);
+    write('바쁜 정도 ' + Math.round(load * 100) + '%', x + w / 2, 132, '#5b6776', 11, 'center');
+    const cols = Math.max(1, Math.floor((w - 30) / 16));
+    s.line.forEach((item, k) => {
+      item.goX = x + w - 22 - k % cols * 16;
+      item.goY = 156 + Math.floor(k / cols) * 16;
+    });
+    s.busy.forEach((b, k) => {
+      b.item.goX = x + w / 2 + (k - (s.people - 1) / 2) * 26;
+      b.item.goY = height - 40;
+    });
+    for (let k = 0; k < s.people; k++) {
+      box(x + w / 2 + (k - (s.people - 1) / 2) * 26 - 11, height - 51, 22, 22, '#dbe4f0', 5);
+    }
+    write('줄 ' + s.line.length, x + w / 2, height - 66, bad ? '#c92a2a' : '#5b6776', 13, 'center');
+  });
+  for (const item of items) {
+    item.x += (item.goX - item.x) * Math.min(1, dt * 8);
+    item.y += (item.goY - item.y) * Math.min(1, dt * 8);
+    dot(item.x, item.y, 6, 'hsl(' + item.hue + ' 60% 55%)');
+  }
+  const mean = out.length ? out.reduce((s, o) => s + o.took, 0) / out.length : 0;
+  write('1분에 ' + (out.length / Math.min(20, Math.max(1, time)) * 60).toFixed(0) + '개,  평균 ' + mean.toFixed(1) + '초' + (worst.line.length > 4 ? ',  「' + worst.text + '」에서 밀립니다' : ''), 14, 26, '#26303d', 15);
+}
+
+### 컨베이어와 분류기
+상자가 흘러가다 색에 맞는 길로 갈라집니다. 분류기를 누르면 가는 색이 바뀝니다.
+@range speed 40 300 5 벨트 빠르기
+@range every 0.3 3 0.1 상자 간격 (초)
+---
+const option = { speed: 120, every: 0.9 };
+
+const COLORS = ['#e03131', '#1971c2', '#2f9e44', '#f08c00'];
+let gates = [{ at: 0.3, color: 0 }, { at: 0.5, color: 1 }, { at: 0.7, color: 2 }].map((g) => ({ ...g, count: 0, push: 0 }));
+let boxes = [];
+let wait = 0;
+let missed = 0;
+let run = true;
+addButton('멈춤 · 계속', () => { run = !run; });
+addButton('+ 분류기', () => gates.length < 6 && gates.push({ at: 0, color: gates.length % 4, count: 0, push: 0 }) && spread());
+addButton('- 분류기', () => gates.length > 1 && gates.pop() && spread());
+const spread = () => gates.forEach((g, i) => { g.at = 0.18 + 0.62 * (i + 0.5) / gates.length; });
+canvas.addEventListener('click', (e) => {
+  const g = gates.find((o) => Math.abs(o.at * width - e.offsetX) < 40);
+  if (g) {
+    g.color = (g.color + 1) % COLORS.length;
+  }
+});
+
+function belt(x, y, w, h, move, down) {
+  box(x, y, w, h, '#4a5260', 5);
+  ctx.strokeStyle = '#6b7482';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = move % 22; i < (down ? h : w); i += 22) {
+    if (i > 2) {
+      ctx.moveTo(down ? x + 3 : x + i, down ? y + i : y + 3);
+      ctx.lineTo(down ? x + w - 3 : x + i, down ? y + i : y + h - 3);
+    }
+  }
+  ctx.stroke();
+}
+let moved = 0;
+function draw(dt) {
+  const go = run ? option.speed * dt : 0;
+  moved += go;
+  wait -= run ? dt : 0;
+  if (wait <= 0) {
+    wait = option.every;
+    boxes.push({ x: -20, y: 0, color: Math.floor(random(0, COLORS.length)), gate: null });
+  }
+  clear('#eef1f5');
+  const y = height * 0.3;
+  belt(0, y - 24, width, 48, moved);
+  for (const g of gates) {
+    belt(g.at * width - 24, y + 24, 48, height - y - 60, moved, true);
+    g.push = Math.max(0, g.push - dt * 3);
+  }
+  for (const b of boxes) {
+    if (b.gate) {
+      b.y += go;
+    } else {
+      const g = gates.find((o) => o.color === b.color && b.x < o.at * width && b.x + go >= o.at * width);
+      b.x += go;
+      if (g) {
+        b.gate = g;
+        b.x = g.at * width;
+        g.push = 1;
+        g.count++;
+      }
+    }
+    b.done = b.gate ? b.y > height - y - 50 : b.x > width + 20;
+    missed += b.done && !b.gate;
+    const x = b.gate ? b.gate.at * width : b.x;
+    box(x - 15, y + b.y - 15, 30, 30, COLORS[b.color], 4);
+    line(x - 15, y + b.y, x + 15, y + b.y, 'rgba(255,255,255,.6)', 3);
+  }
+  boxes = boxes.filter((b) => !b.done);
+  for (const g of gates) {
+    const x = g.at * width;
+    box(x - 8, y - 56 + g.push * 22, 16, 34, COLORS[g.color], 4);
+    box(x - 22, y - 62, 44, 10, '#343c49', 3);
+    box(x - 34, height - 38, 68, 30, COLORS[g.color], 6);
+    write(g.count, x, height - 23, '#fff', 15, 'center');
+  }
+  write('분류하지 못한 상자 ' + missed, width - 14, 24, missed ? '#c92a2a' : '#5b6776', 14, 'right');
+}
+
+### 길을 따라 다니는 운반차
+정해진 길을 도는 운반차들이 앞차와 간격을 지킵니다. 「일 만들기」 를 누르면 가장 가까운 빈 차가 갑니다.
+@range cars 1 12 1 차 수
+@range speed 30 250 5 빠르기
+---
+const option = { cars: 5, speed: 110 };
+
+const STOPS = [['입고', 0.06], ['A 창고', 0.24], ['B 창고', 0.42], ['포장', 0.62], ['출고', 0.82]];
+let cars = [];
+let jobs = [];
+let done = 0;
+let wait = 0;
+addButton('일 만들기', () => add());
+addButton('막힘 만들기', () => { blocked = blocked ? null : { at: 0.5 }; });
+let blocked = null;
+const add = () => {
+  const a = Math.floor(random(0, STOPS.length));
+  const b = (a + 1 + Math.floor(random(0, STOPS.length - 1))) % STOPS.length;
+  jobs.push({ from: a, to: b, car: null, got: false });
+};
+// 모서리가 둥근 고리 길. t 는 0 ~ 1
+function at(t) {
+  const [x, y, w, h] = [78, 70, Math.max(10, width - 156), Math.max(10, height - 130)];
+  const r = Math.min(60, w / 2, h / 2);
+  const parts = [[w - 2 * r, (d) => [x + r + d, y, 0]], [Math.PI * r / 2, (d) => arc(x + w - r, y + r, d, -Math.PI / 2)], [h - 2 * r, (d) => [x + w, y + r + d, Math.PI / 2]], [Math.PI * r / 2, (d) => arc(x + w - r, y + h - r, d, 0)], [w - 2 * r, (d) => [x + w - r - d, y + h, Math.PI]], [Math.PI * r / 2, (d) => arc(x + r, y + h - r, d, Math.PI / 2)], [h - 2 * r, (d) => [x, y + h - r - d, -Math.PI / 2]], [Math.PI * r / 2, (d) => arc(x + r, y + r, d, Math.PI)]];
+  const arc = (cx, cy, d, from) => [cx + Math.cos(from + d / r) * r, cy + Math.sin(from + d / r) * r, from + d / r + Math.PI / 2];
+  const all = parts.reduce((s, p) => s + p[0], 0);
+  let d = ((t % 1) + 1) % 1 * all;
+  for (const [long, fn] of parts) {
+    if (d <= long) {
+      return [...fn(d), all];
+    }
+    d -= long;
+  }
+  return [x + r, y, 0, all];
+}
+const ahead = (a, b) => ((b - a) % 1 + 1) % 1;
+
+function draw(dt) {
+  while (cars.length < option.cars) {
+    cars.push({ t: cars.length / option.cars, job: null, rest: 0, full: false });
+  }
+  cars.length = option.cars;
+  wait -= dt;
+  if (wait < 0 && jobs.length < 8) {
+    add();
+    wait = random(1.5, 4);
+  }
+  const all = at(0)[3];
+  for (const j of jobs.filter((o) => !o.car)) {
+    const free = cars.filter((c) => !c.job).sort((a, b) => ahead(a.t, STOPS[j.from][1]) - ahead(b.t, STOPS[j.from][1]))[0];
+    if (free) {
+      j.car = free;
+      free.job = j;
+    }
+  }
+  for (const c of cars) {
+    c.rest = Math.max(0, c.rest - dt);
+    const room = Math.min(1, ...cars.filter((o) => o !== c).map((o) => ahead(c.t, o.t)), blocked ? ahead(c.t, blocked.at) : 1) * all;
+    const go = c.rest || room < 46 ? 0 : Math.min(option.speed * dt, room - 44) / all;
+    c.wait = room < 46;
+    if (c.job) {
+      const goal = STOPS[c.job.got ? c.job.to : c.job.from][1];
+      if (ahead(c.t, goal) <= go + 1e-6) {
+        c.t = goal;
+        c.rest = 0.8;
+        if (c.job.got) {
+          jobs = jobs.filter((o) => o !== c.job);
+          c.job = null;
+          done++;
+        } else {
+          c.job.got = true;
+        }
+        continue;
+      }
+    }
+    c.t += go;
+  }
+  clear('#f3f5f8');
+  ctx.strokeStyle = '#c9d1db';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  for (let t = 0; t <= 1.001; t += 0.004) {
+    const [x, y] = at(t);
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  for (const [name, t] of STOPS) {
+    const [x, y, turn] = at(t);
+    const [nx, ny] = [x - Math.sin(turn) * -34, y + Math.cos(turn) * -34];
+    box(nx - 28, ny - 13, 56, 26, '#3b4a63', 6);
+    write(name, nx, ny, '#fff', 12, 'center');
+  }
+  if (blocked) {
+    const [x, y] = at(blocked.at);
+    write('⚠', x, y, '#e03131', 28, 'center');
+  }
+  cars.forEach((c, i) => {
+    const [x, y, turn] = at(c.t);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    box(-17, -12, 34, 24, c.wait ? '#e03131' : c.job ? '#f08c00' : '#40c057', 5);
+    if (c.job?.got) {
+      box(-9, -8, 18, 16, '#fff3bf', 2);
+    }
+    ctx.restore();
+    write(i + 1, x, y, '#26303d', 12, 'center');
+  });
+  write('끝낸 일 ' + done + ',  기다리는 일 ' + jobs.filter((j) => !j.got).length, width / 2, height / 2 - 10, '#26303d', 18, 'center');
+  write('초록 빈 차 · 주황 일하는 차 · 빨강 기다리는 차', width / 2, height / 2 + 18, '#5b6776', 13, 'center');
+}
+
+### 웨이퍼 맵 (칩마다 합격 · 불합격)
+둥근 판 위의 칩을 등급 색으로 칠하고 수율을 셉니다. 누르거나 문지르면 등급이 바뀝니다. 과녁 · 밀집도에도 씁니다.
+@range size 8 40 1 칩 크기
+@range edge 0 60 1 가장자리 버리는 폭
+---
+const option = { size: 18, edge: 12 };
+
+const GRADES = [['합격', '#40c057'], ['재검사', '#fab005'], ['불합격', '#e03131']];
+const PATTERNS = {
+  '고르게': () => 0.06,
+  '가장자리': (r) => r ** 7 * 0.8,
+  '긁힘': (r, x, y) => Math.abs(y - x * 0.7 - 0.1) < 0.045 ? 0.9 : 0.03,
+  '뭉침': (r, x, y) => Math.exp(-((x - 0.35) ** 2 + (y + 0.3) ** 2) / 0.03) * 0.95 + 0.02
+};
+let chips = new Map();
+let pattern = '뭉침';
+let made = '';
+for (const name of Object.keys(PATTERNS)) {
+  addButton(name, () => {
+    pattern = name;
+    made = '';
+  });
+}
+const R = () => Math.max(10, Math.min(width * 0.6, height - 40) / 2);
+const mid = () => ({ x: width * 0.36, y: height / 2 });
+const key = (x, y) => Math.floor((x - mid().x) / option.size) + ',' + Math.floor((y - mid().y) / option.size);
+
+function make() {
+  chips = new Map();
+  const n = Math.ceil(R() / option.size);
+  for (let c = -n; c < n; c++) {
+    for (let r = -n; r < n; r++) {
+      // 네 모서리가 모두 쓸 수 있는 원 안에 있는 칩만
+      const far = Math.hypot(Math.max(Math.abs(c), Math.abs(c + 1)), Math.max(Math.abs(r), Math.abs(r + 1))) * option.size;
+      if (far <= R() - option.edge) {
+        const [x, y] = [(c + 0.5) * option.size / R(), (r + 0.5) * option.size / R()];
+        const bad = Math.random() < PATTERNS[pattern](Math.hypot(x, y), x, y);
+        chips.set(c + ',' + r, { c, r, grade: bad ? (Math.random() < 0.3 ? 1 : 2) : 0 });
+      }
+    }
+  }
+}
+let paint = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  const chip = chips.get(key(e.offsetX, e.offsetY));
+  paint = chip ? (chip.grade + 1) % 3 : 0;
+  rub(e);
+});
+canvas.addEventListener('pointermove', (e) => e.buttons && rub(e));
+function rub(e) {
+  const chip = chips.get(key(e.offsetX, e.offsetY));
+  if (chip) {
+    chip.grade = paint;
+  }
+}
+
+function draw() {
+  const now = [option.size, option.edge, width, height, pattern].join();
+  if (now !== made) {
+    made = now;
+    make();
+  }
+  clear('#f4f6f9');
+  const m = mid();
+  dot(m.x, m.y, R(), '#cfd6df');
+  poly([{ x: m.x - 8, y: m.y + R() + 1 }, { x: m.x, y: m.y + R() - 9 }, { x: m.x + 8, y: m.y + R() + 1 }], '#f4f6f9');      // 방향을 알려 주는 홈
+  for (const c of chips.values()) {
+    box(m.x + c.c * option.size + 0.5, m.y + c.r * option.size + 0.5, option.size - 1, option.size - 1, GRADES[c.grade][1], 1);
+  }
+  const x = width * 0.72;
+  const all = Math.max(1, chips.size);
+  GRADES.forEach(([name, color], i) => {
+    const count = [...chips.values()].filter((c) => c.grade === i).length;
+    dot(x + 6, 60 + i * 30, 7, color);
+    write(name + '  ' + count + ' (' + (count / all * 100).toFixed(1) + '%)', x + 22, 60 + i * 30, '#26303d', 14);
+  });
+  write('칩 ' + chips.size + '개', x, 28, '#26303d', 16);
+  const over = mouse.over && chips.get(key(mouse.x, mouse.y));
+  if (over) {
+    write('열 ' + over.c + ', 행 ' + over.r, x, 160, '#5b6776', 14);
+  }
+}
+
+### 신호 타이밍도
+여러 신호의 켜짐 · 꺼짐을 시간에 따라 그립니다. 누르면 그 자리에서 뒤집히고, 두 곳을 재면 사이 시간을 알려 줍니다.
+@range unit 8 50 1 한 칸 폭
+---
+const option = { unit: 28 };
+
+const SETS = {
+  '통신 (SPI)': { CS: '1100000000000000000011', CLK: '0001010101010101010000', MOSI: '0011000011110000110000', MISO: '0000001100001111000000' },
+  '신호등': { 빨강: '1111110000000000001111', 노랑: '0000000000000011110000', 초록: '0000001111111100000000', 보행: '0111100000000000000111' },
+  '자동문': { 센서: '0011000000010000000000', 열림: '0001111111111111110000', 모터: '0001100000000000011000', 잠금: '1100000000000000000011' }
+};
+let rows = [];
+let marks = [];
+const load = (name) => {
+  rows = Object.entries(SETS[name]).map(([text, v]) => ({ text, v: [...v].map(Number) }));
+  marks = [];
+};
+load('통신 (SPI)');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+addButton('+ 신호', () => rows.push({ text: '신호 ' + (rows.length + 1), v: rows[0].v.map(() => (Math.random() < 0.5 ? 1 : 0)) }));
+addButton('- 신호', () => rows.length > 1 && rows.pop());
+const LEFT = 80;
+const tall = () => Math.min(80, (height - 70) / rows.length);
+canvas.addEventListener('click', (e) => {
+  const t = Math.floor((e.offsetX - LEFT) / option.unit);
+  const row = rows[Math.floor((e.offsetY - 50) / tall())];
+  if (e.offsetY < 50) {
+    marks = [...marks, Math.round((e.offsetX - LEFT) / option.unit)].slice(-2);
+  } else if (row && t >= 0 && t < row.v.length) {
+    row.v[t] = 1 - row.v[t];
+  }
+});
+
+function draw() {
+  clear('#0e141b');
+  const count = rows[0].v.length;
+  for (let t = 0; t <= count; t++) {
+    line(LEFT + t * option.unit, 44, LEFT + t * option.unit, height - 16, '#1f2a36');
+    if (t % 5 === 0) {
+      write(t, LEFT + t * option.unit, 34, '#6b7d92', 11, 'center');
+    }
+  }
+  rows.forEach((row, i) => {
+    const [low, high] = [50 + (i + 0.82) * tall(), 50 + (i + 0.2) * tall()];
+    const color = 'hsl(' + (150 + i * 55) + ' 75% 60%)';
+    write(row.text, LEFT - 12, (low + high) / 2, color, 14, 'right');
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    row.v.forEach((v, t) => {
+      ctx.lineTo(LEFT + t * option.unit, v ? high : low);
+      ctx.lineTo(LEFT + (t + 1) * option.unit, v ? high : low);
+      if (v) {
+        box2(LEFT + t * option.unit, high, option.unit, low - high, color);
+      }
+    });
+    ctx.stroke();
+  });
+  for (const t of marks) {
+    line(LEFT + t * option.unit, 20, LEFT + t * option.unit, height - 10, '#ffd43b', 1.5);
+  }
+  write(marks.length === 2 ? '사이 ' + Math.abs(marks[1] - marks[0]) + '칸' : '위쪽 눈금을 두 번 누르면 사이를 잽니다', 14, 14, '#ffd43b', 13);
+}
+function box2(x, y, w, h, color) {
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
+}
+
+### 탱크 · 밸브 · 펌프
+밸브를 누르면 열리고 닫힙니다. 물 높이가 차이 나는 만큼 흐르고, 넘치거나 비면 알려 줍니다.
+@range pump 0 100 1 펌프 세기 (%)
+---
+const option = { pump: 45 };
+
+let tanks = [{ name: '원수', level: 0.8, u: 0.14, v: 0.3 }, { name: '섞는 통', level: 0.35, u: 0.5, v: 0.42 }, { name: '완성품', level: 0.1, u: 0.84, v: 0.55 }];
+let pipes = [{ a: 0, b: 1, open: true, flow: 0 }, { a: 1, b: 2, open: false, flow: 0 }, { a: 2, b: -1, open: true, flow: 0 }];
+let moved = 0;
+addButton('모두 열기', () => pipes.forEach((p) => { p.open = true; }));
+addButton('모두 닫기', () => pipes.forEach((p) => { p.open = false; }));
+const size = () => ({ w: Math.min(120, width * 0.2), h: Math.min(170, height * 0.42) });
+const place = (t) => ({ x: t.u * width - size().w / 2, y: t.v * height - size().h / 2 });
+const ends = (p) => {
+  const [a, b] = [tanks[p.a], tanks[p.b]];
+  const from = { x: place(a).x + size().w, y: place(a).y + size().h - 16 };
+  return [from, b ? { x: place(b).x, y: place(b).y + 24 } : { x: width, y: from.y }];
+};
+const valve = (p) => {
+  const [a, b] = ends(p);
+  return { x: (a.x + b.x) / 2, y: a.y };
+};
+canvas.addEventListener('click', (e) => {
+  for (const p of pipes) {
+    if (Math.hypot(valve(p).x - e.offsetX, valve(p).y - e.offsetY) < 22) {
+      p.open = !p.open;
+    }
+  }
+});
+
+function draw(dt, time) {
+  moved += dt;
+  tanks[0].level = Math.min(1.02, tanks[0].level + option.pump / 100 * 0.06 * dt);
+  for (const p of pipes) {
+    p.flow = p.open ? Math.sqrt(Math.max(0, tanks[p.a].level)) * 0.06 : 0;         // 물이 높을수록 빨리 나간다
+    const go = Math.min(tanks[p.a].level, p.flow * dt);
+    tanks[p.a].level -= go;
+    if (tanks[p.b]) {
+      tanks[p.b].level = Math.min(1.02, tanks[p.b].level + go);
+    }
+  }
+  clear('#eef2f6');
+  for (const p of pipes) {
+    const [a, b] = ends(p);
+    const v = valve(p);
+    for (const [color, thick, dash] of [['#93a1b2', 14, null], [p.flow ? '#74c0fc' : '#cfd8e2', 8, null], ['#1c7ed6', 3, p.flow ? [8, 14] : null]]) {
+      if (thick === 3 && !dash) {
+        continue;
+      }
+      ctx.setLineDash(dash || []);
+      ctx.lineDashOffset = -moved * 50;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = thick;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(v.x, a.y);
+      ctx.lineTo(v.x, b.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    poly([{ x: v.x - 15, y: a.y - 11 }, { x: v.x + 15, y: a.y + 11 }, { x: v.x + 15, y: a.y - 11 }, { x: v.x - 15, y: a.y + 11 }], p.open ? '#40c057' : '#e03131', '#26303d');
+    write(p.open ? '열림' : '닫힘', v.x, a.y + 24, '#26303d', 12, 'center');
+  }
+  for (const t of tanks) {
+    const [p, { w, h }] = [place(t), size()];
+    const level = Math.min(1, t.level);
+    box(p.x, p.y, w, h, '#fff', 10);
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#4dabf7';
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y + h);
+    for (let x = 0; x <= w; x += 4) {
+      ctx.lineTo(p.x + x, p.y + h * (1 - level) + Math.sin(x / 11 + time * 3) * 2.5);
+    }
+    ctx.lineTo(p.x + w, p.y + h);
+    ctx.fill();
+    ctx.restore();
+    const warn = t.level > 0.95 ? '넘침!' : t.level < 0.05 ? '비었음' : '';
+    box(p.x, p.y, w, h, 'rgba(0,0,0,0)', 10);
+    ctx.strokeStyle = warn && time % 1 < 0.5 ? '#e03131' : '#5b6776';
+    ctx.lineWidth = warn ? 4 : 2.5;
+    ctx.stroke();
+    write(t.name, p.x + w / 2, p.y - 14, '#26303d', 15, 'center');
+    write(Math.round(level * 100) + '%', p.x + w / 2, p.y + h / 2, '#26303d', 20, 'center');
+    write(warn, p.x + w / 2, p.y + h + 16, '#e03131', 13, 'center');
+  }
+  const first = place(tanks[0]);
+  arrow(first.x + 24, 8, first.x + 24, first.y - 2, option.pump ? '#1c7ed6' : '#adb5bd', 2 + option.pump / 20);
+}
+
+### 움직임 기록해 두고 다시 보기
+시간 · 위치가 적힌 기록을 다시 돌려 봅니다. 아래 막대를 끌어 원하는 때로 갑니다. 배송 · 반송차 · 선수 움직임에 씁니다.
+@range speed 0.5 16 0.5 빠르기 (배)
+@range tail 0 60 1 꼬리 길이 (초)
+---
+const option = { speed: 4, tail: 20 };
+
+const LONG = 240;
+let things = [];
+let now = 60;
+let play = true;
+let grab = false;
+// 기록 모양: [{ t: 초, x, y }]. 서버에서 받은 것도 이 모양으로 바꾸면 그대로 돈다
+function record(name, hue) {
+  const spots = Array.from({ length: 9 }, () => ({ x: random(0.08, 0.92), y: random(0.12, 0.78) }));
+  const log = [];
+  for (let t = 0; t <= LONG; t += 2) {
+    const k = t / LONG * (spots.length - 1);
+    const [a, b] = [spots[Math.floor(k)], spots[Math.min(spots.length - 1, Math.floor(k) + 1)]];
+    const go = Math.min(1, (k % 1) * 1.4);                 // 도착하면 잠깐 머문다
+    log.push({ t, x: a.x + (b.x - a.x) * go, y: a.y + (b.y - a.y) * go });
+  }
+  things.push({ name, hue, log });
+}
+['가', '나', '다', '라'].forEach((n, i) => record(n, i * 85 + 10));
+addButton('재생 · 멈춤', () => { play = !play; });
+addButton('+ 하나 더', () => things.length < 12 && record('가나다라마바사아자차카타'[things.length], things.length * 85 + 10));
+addButton('가까이 지나간 때로', () => {
+  const near = meets().find((m) => m > now + 1) ?? meets()[0];
+  now = near ?? now;
+});
+
+// 기록 사이의 때는 앞뒤 두 줄을 이어 구한다
+function at(log, t) {
+  let [low, high] = [0, log.length - 1];
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    [low, high] = log[mid].t <= t ? [mid, high] : [low, mid];
+  }
+  const [a, b] = [log[low], log[high]];
+  const k = Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t || 1)));
+  return { x: (a.x + (b.x - a.x) * k) * width, y: (a.y + (b.y - a.y) * k) * height };
+}
+function meets() {
+  const out = [];
+  for (let t = 0; t <= LONG; t += 2) {
+    const all = things.map((o) => at(o.log, t));
+    if (all.some((p, i) => all.some((q, j) => j > i && Math.hypot(p.x - q.x, p.y - q.y) < 26)) && t - (out[out.length - 1] ?? -99) > 6) {
+      out.push(t);
+    }
+  }
+  return out;
+}
+const seek = (e) => { now = Math.min(LONG, Math.max(0, (e.offsetX - 20) / Math.max(1, width - 40) * LONG)); };
+canvas.addEventListener('pointerdown', (e) => {
+  grab = e.offsetY > height - 44;
+  if (grab) {
+    canvas.setPointerCapture(e.pointerId);
+    seek(e);
+  }
+});
+canvas.addEventListener('pointermove', (e) => grab && seek(e));
+canvas.addEventListener('pointerup', () => { grab = false; });
+canvas.addEventListener('pointercancel', () => { grab = false; });
+
+let met = [];
+let made = '';
+function draw(dt) {
+  if (play && !grab) {
+    now = (now + dt * option.speed) % LONG;
+  }
+  const key = [things.length, width, height].join();
+  if (key !== made) {
+    made = key;
+    met = meets();
+  }
+  clear('#f5f7fa');
+  for (let x = 0; x < width; x += 50) {
+    line(x, 0, x, height - 50, '#e8edf3');
+  }
+  for (let y = 0; y < height - 50; y += 50) {
+    line(0, y, width, y, '#e8edf3');
+  }
+  const places = things.map((o) => at(o.log, now));
+  things.forEach((o, i) => {
+    let before = null;
+    for (let t = Math.max(0, now - option.tail); t < now; t += 0.5) {
+      const p = at(o.log, t);
+      if (before) {
+        line(before.x, before.y, p.x, p.y, 'hsl(' + o.hue + ' 65% 55% / ' + (1 - (now - t) / option.tail) * 0.7 + ')', 4);
+      }
+      before = p;
+    }
+    const p = places[i];
+    const close = places.some((q, k) => k !== i && Math.hypot(p.x - q.x, p.y - q.y) < 26);
+    dot(p.x, p.y, 13, close ? '#e03131' : 'hsl(' + o.hue + ' 65% 50%)');
+    write(o.name, p.x, p.y, '#fff', 13, 'center');
+  });
+  const x = (t) => 20 + t / LONG * (width - 40);
+  box(0, height - 46, width, 46, '#fff');
+  box(20, height - 26, Math.max(0, width - 40), 6, '#d5dce5', 3);
+  box(20, height - 26, Math.max(0, x(now) - 20), 6, '#3b73d9', 3);
+  for (const t of met) {
+    box(x(t) - 1.5, height - 32, 3, 18, '#e03131');
+  }
+  dot(x(now), height - 23, 9, '#3b73d9');
+  const clock = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  write(clock(now) + ' / ' + clock(LONG) + '   빨간 줄 = 가까이 지나간 때', 16, 20, '#26303d', 14);
+}

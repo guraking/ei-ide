@@ -28,6 +28,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.TextFieldWithBrowseButton;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.HtmlChunk;
 import com.intellij.openapi.vfs.ReadonlyStatusHandler;
@@ -85,6 +86,8 @@ import java.awt.Dimension;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -115,6 +118,8 @@ public final class UtilBenchDialog extends DialogWrapper {
     private static final String RUN_SHORTCUT = "control ENTER";
     /** 메서드를 고른 뒤 이만큼 기다렸다가 실행한다. 그 사이 체크 상자를 누른 것이면 실행하지 않는다. */
     private static final int RUN_DELAY_MS = 300;
+    /** 타임존을 받는 메서드는 테스트 값을 고치고 이만큼 멈추면 다시 실행한다. */
+    private static final int VALUES_DELAY_MS = 700;
     /** 이 패키지로 시작하는 import 는 JDK 에 있어 프로젝트에서 찾지 않는다. */
     private static final String JDK_PACKAGE = "java.";
     private static final Color ERROR_COLOR = JBColor.namedColor("Label.errorForeground", new JBColor(0xC7222D, 0xFF5261));
@@ -144,6 +149,10 @@ public final class UtilBenchDialog extends DialogWrapper {
     private final JBTextField params = new JBTextField();
     private final JBTextField results = new JBTextField();
     private final JBTextArea values = new JBTextArea();
+    private final ActionLink zoneLink = new ActionLink(BootServersBundle.message("utilbench.zone.pick"), e -> {
+        pickZone();
+    });
+    private @Nullable List<ZonePick.Zone> zones;
     private final DefaultTableModel tableModel = new DefaultTableModel() {
         @Override
         public boolean isCellEditable(int row, int column) {
@@ -395,7 +404,17 @@ public final class UtilBenchDialog extends DialogWrapper {
         values.setBorder(JBUI.Borders.empty(PADDING));
         values.getEmptyText().setFont(JBFont.label());
         values.getEmptyText().setText(BootServersBundle.message("utilbench.values.empty"));
-        JComponent valuesColumn = column(label(BootServersBundle.message("utilbench.values")), null,
+        values.getDocument().addDocumentListener(new DocumentAdapter() {
+            @Override
+            protected void textChanged(@NotNull DocumentEvent e) {
+                if (!filling && zoneLink.isVisible() && notRunnable() == null) {
+                    runAlarm.cancelAllRequests();
+                    runAlarm.addRequest(UtilBenchDialog.this::run, VALUES_DELAY_MS);
+                }
+            }
+        });
+        zoneLink.setVisible(false);
+        JComponent valuesColumn = column(label(BootServersBundle.message("utilbench.values")), zoneLink,
                 ScrollPaneFactory.createScrollPane(values, true));
         JBTable table = new JBTable(tableModel);
         this.table = table;
@@ -666,11 +685,66 @@ public final class UtilBenchDialog extends DialogWrapper {
     }
 
     private void fill(String newParams, String newResults, String newUsage, String newValues) {
-        params.setText(newParams);
-        results.setText(newResults);
-        usage.setText(newUsage);
-        values.setText(newValues);
-        values.setCaretPosition(0);
+        filling = true;
+        try {
+            params.setText(newParams);
+            results.setText(newResults);
+            usage.setText(newUsage);
+            values.setText(newValues);
+            values.setCaretPosition(0);
+        } finally {
+            filling = false;
+        }
+        zoneLink.setVisible(ZonePick.pickable(TextNumBench.params(newParams)));
+    }
+
+    /** 커서가 있는 줄의 타임존 · 국가 자리를 전 세계 지역 목록에서 찾아 바꾼다. 나라 · 도시 · 타임존 이름으로 찾는다. */
+    private void pickZone() {
+        ZonePick.Spot spot;
+        try {
+            if (zones == null) {
+                zones = ZonePick.load();
+            }
+            spot = ZonePick.spot(TextNumBench.params(params.getText()), values.getText(), values.getCaretPosition());
+        } catch (IOException | IllegalArgumentException e) {
+            LOG.warn(e);
+            setStatus(e.getMessage(), true);
+            return;
+        }
+        if (spot == null) {
+            setStatus(BootServersBundle.message("utilbench.zone.line"), true);
+            return;
+        }
+        String before = values.getText();
+        Instant now = Instant.now();
+        JBPopupFactory.getInstance().createPopupChooserBuilder(spot.country() ? ZonePick.countries(zones) : zones)
+                .setTitle(BootServersBundle.message("utilbench.zone.title", spot.param()))
+                .setRenderer(new ColoredListCellRenderer<ZonePick.Zone>() {
+                    @Override
+                    protected void customizeCellRenderer(@NotNull JList<? extends ZonePick.Zone> l, ZonePick.Zone z, int index,
+                                                         boolean selected, boolean focus) {
+                        append(z.countryName() + (spot.country() ? "" : " · " + z.city()));
+                        append("  " + (spot.country() ? z.country() + " · " : "") + z.id() + " · " + offset(z, now),
+                                SimpleTextAttributes.GRAYED_ATTRIBUTES);
+                    }
+                })
+                .setNamerForFiltering(z -> z.countryName() + " " + z.city() + " " + z.country() + " " + z.id())
+                .setItemChosenCallback(z -> {
+                    if (isDisposed() || !values.getText().equals(before)) {
+                        return;
+                    }
+                    values.replaceRange("\"" + (spot.country() ? z.country() : z.id()) + "\"", spot.start(), spot.end());
+                    values.setCaretPosition(spot.start());
+                    run();
+                })
+                .createPopup()
+                .showUnderneathOf(zoneLink);
+    }
+
+    /** 지금 GMT 와의 차이(서머타임 중이면 그 값). */
+    private static String offset(ZonePick.Zone z, Instant now) {
+        String offset = ZoneId.of(z.id()).getRules().getOffset(now).getId();
+        return "GMT" + (offset.equals("Z") ? "" : offset);
     }
 
     /** 풀 스레드에서 돌리고 결과를 창에 놓는다. 돌고 있으면 끊고 끝난 뒤 다시 돌린다. 창을 닫으면 stop() 이 끊는다. */

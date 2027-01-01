@@ -10,6 +10,9 @@ import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.projectRoots.JavaSdk;
+import com.intellij.openapi.projectRoots.JavaSdkVersion;
+import com.intellij.openapi.projectRoots.ProjectJdkTable;
 import com.intellij.openapi.projectRoots.Sdk;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.roots.OrderEnumerator;
@@ -24,6 +27,7 @@ import com.intellij.psi.search.PsiSearchHelper;
 import com.intellij.psi.search.UsageSearchContext;
 import com.intellij.util.PathsList;
 import ei.db.EiDbBundle;
+import ei.db.ai.AiCuts;
 import ei.db.front.JavacErrors;
 import ei.db.front.TestErrors;
 import org.jetbrains.annotations.Nullable;
@@ -225,18 +229,41 @@ final class TryCompile {
     }
   }
 
+  private static Path javac(String home) { return Path.of(home, "bin", SystemInfo.isWindows ? "javac.exe" : "javac"); }
+
+  /** IDE 에 등록된 JDK 가운데 level 을 컴파일할 수 있는 가장 낮은 판의 폴더. 없으면 null. */
+  private static @Nullable String fit(LanguageLevel level) {
+    String best = null;
+    JavaSdkVersion low = null;
+    for (Sdk s : ProjectJdkTable.getInstance().getSdksOfType(JavaSdk.getInstance())) {
+      JavaSdkVersion v = JavaSdk.getInstance().getVersion(s);
+      String home = s.getHomePath();
+      if (v == null || home == null || !v.getMaxLanguageLevel().isAtLeast(level) || low != null && v.compareTo(low) >= 0 || !Files.isRegularFile(javac(home))) continue;
+      best = home;
+      low = v;
+    }
+    return best;
+  }
+
   private static @Nullable String unit(Part p, Map<String, String> files, List<Unit> units) {
     Sdk sdk = ModuleRootManager.getInstance(p.module()).getSdk();
     String home = sdk == null ? null : sdk.getHomePath();
     if (home == null) return EiDbBundle.message("ai.act.compile.nosdk", p.module().getName());
-    Path javac = Path.of(home, "bin", SystemInfo.isWindows ? "javac.exe" : "javac");
+    LanguageLevel level = LanguageLevelUtil.getEffectiveLanguageLevel(p.module());
+    // 모듈의 JDK 가 소스의 자바 판보다 낮으면 그 javac 는 시작도 못 한다. IDE 에 등록된 것 가운데 되는 것을 쓴다.
+    if (!level.isPreview() && JavaSdk.getInstance().getVersion(sdk) instanceof JavaSdkVersion own && !own.getMaxLanguageLevel().isAtLeast(level)) {
+      String fit = fit(level);
+      if (fit == null) return EiDbBundle.message("ai.act.compile.oldjdk", p.module().getName(), level.feature(), own.getDescription());
+      AiCuts.note("컴파일", p.module().getName() + " 의 JDK " + own.getDescription() + " 로는 자바 " + level.feature() + " 을 컴파일할 수 없어 대신 씀: " + fit);
+      home = fit;
+    }
+    Path javac = javac(home);
     if (!Files.isRegularFile(javac)) return EiDbBundle.message("ai.act.compile.nojavac", home);
     OrderEnumerator entries = OrderEnumerator.orderEntries(p.module()).recursively().exportedOnly().withoutSdk();
     if (!p.tests()) entries = entries.compileOnly().productionOnly();
     PathsList paths = entries.classes().usingCache().getPathsList();
     List<String> processors = new ArrayList<>();
     for (String jar : paths.getPathList()) if (new File(jar).getName().toLowerCase(Locale.ROOT).matches("lombok-?\\d.*\\.jar|lombok\\.jar")) processors.add(jar);
-    LanguageLevel level = LanguageLevelUtil.getEffectiveLanguageLevel(p.module());
     List<String> runtime = p.tests() ? OrderEnumerator.orderEntries(p.module()).recursively().withoutSdk().classes().usingCache().getPathsList().getPathList() : List.of();
     units.add(new Unit(p, javac, level.isPreview() ? "" : String.valueOf(level.feature()), paths.getPathList(), runtime, processors, files));
     return null;

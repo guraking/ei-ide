@@ -1381,13 +1381,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
     int room = (int)(AiTools.full(limit) * AiTools.PER_TOKEN / 2);
     AiParts.Fitted files = AiParts.fit(parts, AiSource.names(a.question()), a.question(), room);
     if (!files.cut().isEmpty() || !files.dropped().isEmpty()) AiCuts.note("보내는 길이 " + room + "자", "일부만 보냄: " + String.join(", ", files.cut()) + " / 보내지 못함: " + String.join(", ", files.dropped()));
-    b.append(files.text()).append(AiParts.left(files)).append(x.state()).append(x.real());
+    b.append(files.text()).append(AiParts.left(files));
+    // 앞의 글이 대화에 남아 있으면 같은 에러를 되풀이해 보내지 않는다.
+    String state = x.state().toString();
+    boolean told = !state.isEmpty() && a.live().stream().anyMatch(m -> m.content().contains(state));
+    if (told) AiCuts.note("에디터 에러", "앞에서 보낸 것과 같아 다시 보내지 않음");
+    else b.append(state);
+    b.append(x.real());
     PullChanges.Shared pulled = a.given() == null && PullLog.about(a.question()) ? pulled(a.question(), parts, current) : new PullChanges.Shared("", List.of());
     b.append(pulled.text());
     if (a.given() != null) b.append(a.given()).append('\n');
     if (tools == null && a.db() != null && a.aboutDb()) b.append(tables(a.db(), a.question(), a.given(), parts));
     List<String> sent = new ArrayList<>(AiParts.labels(files.sent()));
-    sent.addAll(x.sent());
+    if (!told) sent.addAll(x.sent());
     sent.addAll(pulled.sent());
     List<String> cut = new ArrayList<>(files.cut());
     cut.addAll(files.dropped());
@@ -2281,7 +2287,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     }
     if (errors.size() >= STATE_ERRORS) AiCuts.note("에디터 에러 " + STATE_ERRORS + "개", current.getName() + " 의 에러를 여기까지만 보냄");
     if (!errors.isEmpty()) {
-      out.state().append("\n[에디터에 표시된 에러: ").append(current.getName()).append("]\n").append(String.join("\n", errors)).append('\n');
+      out.state().append("\n[에디터에 표시된 에러: ").append(current.getName()).append(". 참고로 같이 보낸다. 요청에서 말하지 않았으면 고칠 곳에 넣지 않는다]\n").append(String.join("\n", errors)).append('\n');
       out.sent().add(EiDbBundle.message("ai.sent.errors", current.getName(), errors.size()));
     }
   }
