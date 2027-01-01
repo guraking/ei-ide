@@ -222,6 +222,38 @@ public final class AiMemoCheck {
     eq(memo(tools, "a", "OVER", "b").say().text(), "b");
     fails(() -> memo(tools, "a", "OVER", "OVER").say(), "길이를 넘었습니다");
 
+    // 글로 찍힌 도구 호출은 답이 아니다. 돌리지 않고 도구로 다시 부르게 한다.
+    String typed = "찾아보겠습니다.\n<tool_call>\n<function=search>\n<parameter=pattern>\nsave\n</tool_call>";
+    AiCuts.drain();
+    m = memo(tools, "a", typed, "search {\"pattern\":\"save\"}", typed, "b");
+    eq(m.say().text(), "b");
+    has(GOT.get(1), "글로 찍혀 돌지 않았다", "\"tool_choice\"");
+    no(GOT.get(1), "<function=");
+    // 도구를 제대로 부른 뒤에 또 찍으면 다시 한 번 기회를 준다.
+    has(GOT.getLast(), "\"tool_choice\"");
+    has(AiCuts.drain().toString(), "돌리지 않고 뺌. 받은 글: 찾아보겠습니다. <tool_call> <function=search>", "도구로 다시 부르게 함");
+    // 잇달아 찍으면 지금까지 읽은 것으로 답하게 하고, 그래도 찍으면 그것만 빼고 보인다.
+    eq(memo(tools, "a", typed, typed, "b").say().text(), "b");
+    has(GOT.getLast(), "더 찾지 않는다");
+    no(GOT.getLast(), "\"tool_choice\"");
+    eq(memo(tools, "a", typed, typed, typed).say().text(), "찾아보겠습니다.");
+    String only = typed.substring(typed.indexOf('<'));
+    fails(() -> memo(tools, "a", only, only, only, only).say(), "빈 답");
+    // 생각 글에 찍고 답이 비어도 같다.
+    eq(memo(tools, "a", "THINK " + typed, "b").say().text(), "b");
+    has(GOT.getLast(), "글로 찍혀 돌지 않았다");
+    // 끊긴 답 · 도구 없는 차례 · 코드 블록 안의 보기.
+    eq(memo(tools, "a", "CUT " + only, "b").say(), new AiMemo.Said("b", false));
+    no(memo(tools, "a", "CUT " + typed).say().text(), "<function=");
+    eq(memo(null, "a", only, "b").say().text(), "b");
+    has(GOT.getLast(), "더 찾지 않는다");
+    String shown = "이렇게 적습니다.\n```\n" + only + "\n```";
+    eq(memo(tools, "a", shown).say().text(), shown);
+    // 정리를 쓰다 찍어도 찾은 뒤에 정리를 받는다.
+    s = memo(tools, asked, typed, "search {\"pattern\":\"save\"}", MD, "그대로").settle(asked, true, null);
+    eq(AiMd.questions(s.md()), 2);
+    eq(s.notices(), List.of());
+
     // 같은 호출만 되풀이하면 그만 찾게 한다.
     String same = "read {\"path\":\"src/OrderService.java\"}";
     eq(memo(tools, "a", same, same, same, same, "b").say().text(), "b");
@@ -260,10 +292,11 @@ public final class AiMemoCheck {
 
   private static String stream(String say) {
     boolean cut = say.startsWith("CUT ");
-    String text = cut ? say.substring(4) : say;
+    boolean think = say.startsWith("THINK ");
+    String text = cut ? say.substring(4) : think ? say.substring(6) : say;
     String delta = text.matches("(?s)[a-z]+ \\{.*")
                    ? "\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"" + text.substring(0, text.indexOf(' ')) + "\",\"arguments\":" + Json.quote(text.substring(text.indexOf(' ') + 1)) + "}}]"
-                   : "\"content\":" + Json.quote(text);
+                   : (think ? "\"reasoning_content\":" : "\"content\":") + Json.quote(text);
     return "data: {\"choices\":[{\"index\":0,\"delta\":{" + delta + "}}]}\n\n"
            + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" + (cut ? "length" : "stop") + "\"}]}\n\ndata: [DONE]\n\n";
   }

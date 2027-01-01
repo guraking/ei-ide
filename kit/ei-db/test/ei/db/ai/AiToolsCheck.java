@@ -30,6 +30,13 @@ public final class AiToolsCheck {
     has(t.run(call("search", "{\"pattern\":\"<select[\\\\s\\\\S]*?FROM\"}")), "1건", "2: <select");
     has(t.run(call("search", "{\"pattern\":\"row\"}")), "1500건 가운데 100건만", "web/many.js 1400건", "100: row 100\n");
     eq(t.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다.");
+    // 읽지 못한 파일이 있으면 맞은 것이 있든 없든 AI 에게도 알린다.
+    Map<String, Path> broken = new HashMap<>(FILES);
+    broken.put("api/src/main/Gone.xml", root.resolve("api/src/main/Gone.xml"));
+    AiTools part = new AiTools(broken, Map.of(), null, 0, () -> false);
+    has(part.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다.\n읽지 못한 파일 1개", "없다고 할 수 없다: api/src/main/Gone.xml");
+    has(part.run(call("search", "{\"pattern\":\"void save\"}")), "1개 파일, 1건\n읽지 못한 파일 1개", "Gone.xml\n── api/src/main/OrderService.java\n");
+    eq(part.run(call("search", "{\"pattern\":\"없는말\",\"path\":\"web\"}")), "찾은 것이 없다.");
     List<String> rest = new ArrayList<>();
     for (int k = 0; k < 45; k++) rest.add((k < 30 ? "a/x/F" : k < 44 ? "b/F" : "F") + k + ".xml 1건");
     eq(AiTools.less(rest.subList(0, 2)), "a/x/F0.xml 1건, a/x/F1.xml 1건");
@@ -87,8 +94,26 @@ public final class AiToolsCheck {
     eq(AiTools.match("a/b/C.java", "a/*.java"), false);
     eq(AiTools.match("a/b/C.java", "**/b/*.java"), true);
 
+    typed();
     room();
     System.out.println("AiToolsCheck 통과");
+  }
+
+  /** 글로 찍힌 도구 호출만 빼고, 보기로 적은 것과 소스는 남긴다. */
+  private static void typed() {
+    for (String t : List.of("<function=search>\n<parameter=pattern>\nsave\n</parameter>\n</function>",
+                            "<tool_call>\n<function=read>\n<parameter=path>a</parameter>\n</function>\n</tool_call>",
+                            "<tool_call>\n<function=read>\n<parameter=path>\na/B.java",
+                            "<tool_call>\n{\"name\": \"glob\", \"arguments\": {\"pattern\": \"*.xml\"}}\n</tool_call>",
+                            "{\"name\":\"table\",\"arguments\":{\"name\":\"TB_ORDER\"}}",
+                            "<atem:function_calls>\n<atem:invoke name=\"search\">\n<atem:parameter name=\"pattern\">a</atem:parameter>\n</atem:invoke>\n</atem:function_calls>")) {
+      eq(AiTools.untyped(t), "");
+      eq(AiTools.untyped("저장하는 곳을 찾겠습니다. " + t), "저장하는 곳을 찾겠습니다.");
+      String shown = "이렇게 적습니다.\n```\n" + t + "\n```\n끝";
+      eq(AiTools.untyped(shown), shown);
+    }
+    eq(AiTools.untyped("앞\n<function=search></function>\n<function=read></function>\n뒤"), "앞\n\n뒤");
+    for (String t : List.of("", "`<function=search>` 는 호출이다.", "<function=save>", "{\"name\":\"read\",\"type\":\"Y\"}", "<select id=\"read\">\nSELECT 1\n</select>", "const search = function() {}")) eq(AiTools.untyped(t), t);
   }
 
   /** 오래된 도구 결과부터 비우고, 새것과 대화 글은 남긴다. */

@@ -50,6 +50,14 @@ public final class AiTools {
   public static final double PER_TOKEN = 2.5;
 
   private static final Set<String> KNOWN = Set.of("search", "glob", "read", "table");
+  /** 도구로 불리지 않고 글로 찍힌 호출의 시작: {@code <function=search>} · {@code <atem:invoke name="read">} · {@code {"name":"glob","arguments":}. */
+  private static final Pattern TYPED;
+  static {
+    String name = "(?:" + String.join("|", KNOWN) + ")";
+    TYPED = Pattern.compile("(?:<[\\w:]*(?:tool|function)_calls?>\\s*)*(?:<function=" + name + "\\b|<[\\w:]*invoke\\s+name=[\"']?" + name + "\\b"
+                            + "|\\{\\s*\"name\"\\s*:\\s*\"" + name + "\"\\s*,\\s*\"(?:arguments|parameters)\")");
+  }
+  private static final Pattern TYPED_END = Pattern.compile("</(?:function|[\\w:]*invoke|[\\w:]*(?:tool|function)_calls?)>");
 
   private final Map<String, Path> files;
   private final Map<Path, String> open;
@@ -108,6 +116,20 @@ public final class AiTools {
       case "read" -> read(string(c, "path", "file_path", "name"), integer(c, "start", 1), integer(c, "lines", LINES));
       default -> table(string(c, "name", "path", "pattern", "query"));
     };
+  }
+
+  /** 글로 찍힌 도구 호출을 뺀 글. 닫히지 않은 호출은 끝까지 뺀다. 코드 블록과 백틱 안의 것은 보기로 적은 것이라 둔다. */
+  static String untyped(String text) {
+    Matcher m = TYPED.matcher(text);
+    while (m.find()) {
+      String before = text.substring(0, m.start());
+      String line = before.substring(before.lastIndexOf('\n') + 1);
+      if (before.lines().filter(l -> l.stripLeading().startsWith("```")).count() % 2 == 1 || line.chars().filter(c -> c == '`').count() % 2 == 1) continue;
+      int end = -1;
+      for (Matcher e = TYPED_END.matcher(text).region(m.end(), text.length()); e.find(); ) end = e.end();
+      return (before.stripTrailing() + "\n\n" + (end < 0 ? "" : text.substring(end).strip())).strip();
+    }
+    return text;
   }
 
   /** 방금 돌린 도구를 화면에 보일 한 줄. 못 찾았으면 빈 글. */
@@ -173,7 +195,8 @@ public final class AiTools {
     }
     int total = 0;
     for (List<Integer> l : found.values()) total += l.size();
-    if (total == 0) return "찾은 것이 없다.";
+    String unread = failed.isEmpty() ? "" : "\n읽지 못한 파일 " + failed.size() + "개는 찾아보지 못했다. 거기에 없다고 할 수 없다: " + less(failed);
+    if (total == 0) return "찾은 것이 없다." + unread;
     StringBuilder b = new StringBuilder();
     int shown = 0;
     int cut = 0;
@@ -217,7 +240,7 @@ public final class AiTools {
     }
     if (cut > 0) AiCuts.note("검색 한 줄 " + HIT_WIDE + "자", "「" + pattern + "」 긴 줄 " + cut + "개를 줄이고 AI 에게 줄인 길이를 알림");
     label = "검색 「" + pattern + "」";
-    return head + "\n" + b;
+    return head + unread + "\n" + b;
   }
 
   /** 덜 보인 파일들: 앞의 것은 이름으로, 나머지는 폴더마다 몇 개인지. */

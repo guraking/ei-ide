@@ -76,6 +76,8 @@ public final class AiMemo {
   private static final String CUT = "(끊긴 답이라 버렸다.)";
   private static final String SHORTER = "앞의 답은 길이 한도에서 끊겨 버렸다. 길게 되짚지 말고, 더 볼 것이 있으면 필요한 도구만 부르고 다 보았으면 답을 쓴다.";
   private static final String LOOPED = "앞의 답은 같은 글을 되풀이해서 끊었다. 되풀이한 글은 다시 쓰지 않는다. 더 볼 것이 있으면 도구를 부르고 다 보았으면 답을 쓴다.";
+  private static final String TYPED = "방금 쓴 도구 호출은 글로 찍혀 돌지 않았다. 더 볼 것이 있으면 글로 적지 말고 도구를 부르고, 다 보았으면 답을 처음부터 쓴다.";
+  private static final String UNTYPED = "(글로 찍힌 도구 호출이라 버렸다.)";
   private static final String BLANK = "답이 비어 있다. 지금까지 읽은 것으로 답을 쓴다.";
   private static final String ENOUGH = "더 찾지 않는다. 지금까지 읽은 것으로 답을 쓴다. 확인하지 못한 것은 확인하지 못했다고 적는다.";
 
@@ -160,6 +162,8 @@ public final class AiMemo {
     boolean last = tools == null;
     boolean again = false;
     boolean over = false;
+    boolean typed = false;
+    boolean warned = false;
     int repeats = 0;
     int sent = msgs.size() - 1;
     used = AiTools.forget(msgs, 1, used, limit);
@@ -178,8 +182,9 @@ public final class AiMemo {
       }
       catch (AiChat.Cut e) {
         trace(sent, "끊긴 답: " + e.getMessage() + "\n" + e.text, thought.toString());
-        if (again || !e.looped && !e.text.isBlank()) {
-          String text = (e.text + "\n\n" + e.getMessage()).strip();
+        String got = untyped(e.text);
+        if (again || !e.looped && !got.isBlank()) {
+          String text = (got + "\n\n" + e.getMessage()).strip();
           add(AiChat.Message.assistant(text));
           return new Said(text, true);
         }
@@ -201,19 +206,34 @@ public final class AiMemo {
       trace(sent, a.text() + calls(a.calls()), a.thought());
       sent = msgs.size() + 1;
       if (stop.get()) {
-        String text = a.text().strip();
+        String text = untyped(a.text()).strip();
         add(AiChat.Message.assistant(text.isEmpty() ? STOPPED : text + "\n\n" + STOPPED));
         return new Said(text, true);
       }
-      msgs.add(AiChat.Message.answer(a));
       if (a.calls().isEmpty()) {
-        if (!a.text().isBlank()) return new Said(a.text(), false);
+        String text = untyped(a.text());
+        String thinking = a.text().isBlank() ? untyped(a.thought()) : a.thought();
+        boolean leaked = !text.equals(a.text()) || !thinking.equals(a.thought());
+        msgs.add(AiChat.Message.assistant(leaked && text.isBlank() ? UNTYPED : text).thought(thinking));
+        if (leaked && !warned) {
+          // 다시 시켜도 또 글로 찍으면 지금까지 읽은 것으로 답하게 한다.
+          warned = last || typed;
+          last |= typed;
+          typed = true;
+          AiCuts.note("글로 찍힌 도구 호출", warned ? "그만 찾고 답을 쓰게 함" : "도구로 다시 부르게 함");
+          add(AiChat.Message.more(warned ? ENOUGH : TYPED));
+          view.again("소스를 다시 찾는 중…");
+          continue;
+        }
+        if (!text.isBlank()) return new Said(text, false);
         if (again) throw new IOException("모델이 빈 답을 보냈습니다. 다시 보내거나 생각 단계 · 모델을 바꿔 보세요.");
         again = true;
         AiCuts.note("빈 답", "한 번 다시 받음");
         add(AiChat.Message.more(BLANK));
         continue;
       }
+      msgs.add(AiChat.Message.answer(a));
+      typed = false;
       List<String> labels = new ArrayList<>();
       boolean fresh = false;
       int done = 0;
@@ -246,6 +266,13 @@ public final class AiMemo {
         last = true;
       }
     }
+  }
+
+  /** 글로 찍힌 도구 호출을 빼고, 무엇을 뺐는지 기록한다. */
+  private static String untyped(String text) {
+    String out = AiTools.untyped(text);
+    if (!out.equals(text)) AiCuts.note("글로 찍힌 도구 호출", "돌리지 않고 뺌. 받은 글: " + text);
+    return out;
   }
 
   private static String calls(List<AiChat.Call> calls) {
