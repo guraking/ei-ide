@@ -1,0 +1,779 @@
+## 차트 · 계기
+
+### 흐르는 센서 그래프
+값이 계속 들어오는 그래프입니다. 기준선을 끌어 옮기면 넘은 구간이 빨갛게 바뀌고, 멈추면 지나간 값을 봅니다.
+@range speed 5 120 1 1초에 들어오는 값
+@range keep 100 2000 50 보일 개수
+---
+const option = { speed: 40, keep: 500 };
+
+let lines = [
+  { name: '온도', color: '#1971c2', value: 50, list: [] },
+  { name: '압력', color: '#2f9e44', value: 35, list: [] }
+];
+const limit = { x: 0, y: 0, v: 72 };
+let play = true;
+let wait = 0;
+let number = 0;
+addButton('멈춤 · 계속', () => { play = !play; });
+addButton('+ 센서', () => lines.length < 6 && lines.push({ name: '센서 ' + (lines.length + 1), color: 'hsl(' + lines.length * 83 + ' 65% 45%)', value: random(20, 70), list: new Array(lines[0].list.length).fill(null) }));
+addButton('- 센서', () => lines.length > 1 && lines.pop());
+addButton('값 튀게 하기', () => { lines[0].value = 92; });
+const y = (v) => 40 + (100 - v) / 100 * Math.max(1, height - 70);
+onDrag((px, py) => Math.abs(py - y(limit.v)) < 8 ? { y: y(limit.v) } : null, (item, px, py) => {
+  limit.v = Math.round(Math.min(100, Math.max(0, 100 - (py - 40) / Math.max(1, height - 70) * 100)));
+});
+
+function add() {
+  number++;
+  lines.forEach((l, i) => {
+    l.value += (50 - i * 12 - l.value) * 0.02 + random(-2, 2) + Math.sin(number / 40 + i) * 0.8;
+    l.list.push(Math.min(100, Math.max(0, l.value)));
+  });
+}
+for (let i = 0; i < 400; i++) {
+  add();
+}
+
+function draw(dt) {
+  wait += play ? dt * option.speed : 0;
+  for (; wait >= 1; wait--) {
+    add();
+  }
+  for (const l of lines) {
+    l.list.splice(0, Math.max(0, l.list.length - option.keep));
+  }
+  clear('#fff');
+  const right = width - 14;
+  const step = (right - 44) / Math.max(1, option.keep - 1);
+  for (let v = 0; v <= 100; v += 20) {
+    line(44, y(v), right, y(v), '#edf0f4');
+    write(v, 36, y(v), '#8893a2', 12, 'right');
+  }
+  for (const l of lines) {
+    const x = (i) => right - (l.list.length - 1 - i) * step;
+    ctx.lineWidth = 2;
+    for (const over of [false, true]) {
+      ctx.save();
+      ctx.beginPath();                              // 기준선 위쪽만 빨갛게: 같은 선을 잘라 두 번 그린다
+      ctx.rect(44, over ? 0 : y(limit.v), right, over ? y(limit.v) : height);
+      ctx.clip();
+      ctx.strokeStyle = over ? '#e03131' : l.color;
+      ctx.beginPath();
+      l.list.forEach((v, i) => v !== null && ctx.lineTo(x(i), y(v)));
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.setLineDash([6, 5]);
+  line(44, y(limit.v), right, y(limit.v), '#e03131', 1.5);
+  ctx.setLineDash([]);
+  write('기준 ' + limit.v, right, y(limit.v) - 10, '#e03131', 12, 'right');
+  let left = 46;
+  for (const l of lines) {
+    const text = l.name + ' ' + (l.list[l.list.length - 1] ?? 0).toFixed(1);
+    dot(left + 5, 20, 5, l.color);
+    write(text, left + 15, 20, '#26303d', 13);
+    left += ctx.measureText(text).width + 34;
+  }
+  if (mouse.over && mouse.x > 44 && mouse.x < right) {
+    line(mouse.x, 36, mouse.x, height - 26, '#9aa7b5');
+    for (const l of lines) {
+      const v = l.list[l.list.length - 1 - Math.round((right - mouse.x) / step)];
+      if (v !== undefined && v !== null) {
+        dot(mouse.x, y(v), 4, l.color);
+        write(v.toFixed(1), mouse.x + 8, y(v) - 9, l.color, 12);
+      }
+    }
+  }
+}
+
+### 계기판 바늘
+바늘이 부드럽게 따라 움직입니다. 구간마다 색을 달리해 위험한 값을 바로 봅니다.
+@range value 0 180 1 값
+@range max 60 300 10 최댓값
+@text unit 단위
+---
+const option = { value: 72, max: 180, unit: 'km/h' };
+
+let shown = 0;
+let speed = 0;
+addButton('아무 값', () => { option.value = Math.round(random(0, option.max)); });
+addButton('0 으로', () => { option.value = 0; });
+const START = Math.PI * 0.8;
+const SWEEP = Math.PI * 1.4;
+const ZONES = [[0, 0.6, '#40c057'], [0.6, 0.85, '#fab005'], [0.85, 1, '#fa5252']];
+
+function draw(dt) {
+  speed += ((option.value - shown) * 60 - speed * 11) * dt;         // 용수철처럼 조금 지나쳤다 돌아온다
+  shown += speed * dt;
+  clear('#15181f');
+  const r = Math.max(1, Math.min(width / 2, height / 1.75) - 20);
+  const [cx, cy] = [width / 2, height / 2 + r * 0.14];
+  const at = (t, far) => [cx + Math.cos(START + t * SWEEP) * far, cy + Math.sin(START + t * SWEEP) * far];
+  ctx.lineWidth = r * 0.07;
+  for (const [a, b, color] of ZONES) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.93, START + a * SWEEP, START + b * SWEEP);
+    ctx.stroke();
+  }
+  const step = option.max / 9;
+  for (let i = 0; i <= 45; i++) {
+    const big = i % 5 === 0;
+    line(...at(i / 45, r * 0.86), ...at(i / 45, r * (big ? 0.74 : 0.8)), '#dfe6ee', big ? 3 : 1);
+    if (big) {
+      write(Math.round(i / 5 * step), ...at(i / 45, r * 0.62), '#dfe6ee', r * 0.085, 'center');
+    }
+  }
+  const t = Math.min(1.03, Math.max(-0.03, shown / option.max));
+  const angle = START + t * SWEEP;
+  poly([
+    { x: cx + Math.cos(angle) * r * 0.78, y: cy + Math.sin(angle) * r * 0.78 },
+    { x: cx + Math.cos(angle + 1.57) * r * 0.035, y: cy + Math.sin(angle + 1.57) * r * 0.035 },
+    { x: cx - Math.cos(angle) * r * 0.15, y: cy - Math.sin(angle) * r * 0.15 },
+    { x: cx + Math.cos(angle - 1.57) * r * 0.035, y: cy + Math.sin(angle - 1.57) * r * 0.035 }
+  ], '#ff6b6b');
+  dot(cx, cy, r * 0.07, '#f1f3f5');
+  write(Math.max(0, Math.round(shown)), cx, cy + r * 0.38, '#fff', r * 0.24, 'center');
+  write(option.unit, cx, cy + r * 0.56, '#8fa0b5', r * 0.1, 'center');
+}
+
+### 달력 색칠 (하루에 얼마나)
+날마다 한 칸씩 1년을 봅니다. 커밋 · 출근 · 운동 · 오류 수처럼 날짜별 수를 볼 때 씁니다.
+---
+const DAY = 86400000;
+const SETS = [['커밋', '번', 145, 9], ['방문자', '명', 210, 900], ['오류', '건', 8, 30], ['걸음', '보', 30, 15000]];
+let number = 0;
+let year = 2026;
+let data = [];
+function make() {
+  const days = (new Date(year + 1, 0, 1) - new Date(year, 0, 1)) / DAY;
+  data = Array.from({ length: Math.round(days) }, (_, i) => {
+    const date = new Date(year, 0, i + 1);
+    const rest = date.getDay() % 6 === 0 ? 0.25 : 1;
+    return { date, value: Math.round(Math.max(0, (Math.sin(i / 30 + number) * 0.3 + 0.5) * rest * random(0, 1.3)) * SETS[number][3]) };
+  });
+}
+make();
+addButton('다른 예시', () => {
+  number = (number + 1) % SETS.length;
+  make();
+});
+addButton('앞 해', () => {
+  year--;
+  make();
+});
+addButton('다음 해', () => {
+  year++;
+  make();
+});
+
+function draw() {
+  clear('#fff');
+  const [name, unit, hue, top] = SETS[number];
+  const firstDay = data[0].date.getDay();
+  const weeks = Math.ceil((data.length + firstDay) / 7);
+  // 좁은 화면에서는 반년씩 두 줄로 나눈다
+  const parts = width < 620 ? 2 : 1;
+  const perRow = Math.ceil(weeks / parts);
+  const cell = Math.max(1, Math.min((width - 50) / perRow, (height - 110) / (7 * parts + 2)));
+  let over = null;
+  const places = data.map((d, i) => {
+    const week = Math.floor((i + firstDay) / 7);
+    const part = Math.floor(week / perRow);
+    return { ...d, x: 36 + week % perRow * cell, y: 76 + part * cell * 8.6 + (i + firstDay) % 7 * cell };
+  });
+  for (const p of places) {
+    const t = Math.min(1, p.value / top);
+    box(p.x, p.y, cell - 2, cell - 2, p.value ? 'hsl(' + hue + ' 62% ' + (88 - t * 55) + '%)' : '#edf0f4', 2);
+    if (p.date.getDate() === 1) {
+      write(p.date.getMonth() + 1 + '월', p.x, 76 - 10 + Math.floor((p.y - 76) / (cell * 8.6)) * cell * 8.6, '#8893a2', 11);
+    }
+    if (mouse.over && mouse.x >= p.x && mouse.x < p.x + cell && mouse.y >= p.y && mouse.y < p.y + cell) {
+      over = p;
+    }
+  }
+  ['월', '수', '금'].forEach((d, i) => write(d, 28, 76 + (i * 2 + 1.5) * cell, '#8893a2', Math.min(12, cell), 'right'));
+  write(year + '년 ' + name + ' ' + data.reduce((s, d) => s + d.value, 0).toLocaleString() + unit, 16, 26, '#26303d', 17);
+  if (over) {
+    const text = over.date.toLocaleDateString('ko-KR') + '  ' + over.value.toLocaleString() + unit;
+    const x = Math.min(width - 190, over.x + 10);
+    box(x, over.y - 34, 180, 28, '#26303d', 5);
+    write(text, x + 90, over.y - 20, '#fff', 13, 'center');
+  }
+}
+
+### 점이 10만 개여도 가벼운 선 그래프
+보이는 폭만큼만 대표 점을 골라(LTTB) 그립니다. 튀는 값은 사라지지 않습니다. 휠로 확대하고 끌어서 옮깁니다.
+@range points 50 2000 50 그릴 점 개수
+---
+const option = { points: 600 };
+
+const COUNT = 100000;
+const data = new Float32Array(COUNT);
+for (let i = 1; i < COUNT; i++) {
+  data[i] = data[i - 1] * 0.9995 + (Math.random() - 0.5) * 2 + Math.sin(i / 4000) * 0.05;
+}
+for (const i of [18200, 51000, 51400, 77777]) {
+  data[i] += 120;
+}
+let [from, to] = [0, COUNT - 1];
+let drag = null;
+addButton('처음 크기', () => { [from, to] = [0, COUNT - 1]; });
+addButton('튀는 값으로', () => { [from, to] = [50000, 52500]; });
+const limit = () => {
+  const size = Math.min(COUNT - 1, Math.max(50, to - from));
+  from = Math.min(COUNT - 1 - size, Math.max(0, from));
+  to = from + size;
+};
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const at = from + (to - from) * e.offsetX / Math.max(1, width);
+  const times = Math.exp(e.deltaY * 0.0015);
+  [from, to] = [at - (at - from) * times, at + (to - at) * times];
+  limit();
+}, { passive: false });
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  drag = { x: e.offsetX, from, to };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (drag) {
+    const by = (e.offsetX - drag.x) / Math.max(1, width) * (drag.to - drag.from);
+    [from, to] = [drag.from - by, drag.to - by];
+    limit();
+  }
+});
+canvas.addEventListener('pointerup', () => { drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; });
+
+// 칸마다 앞 점 · 다음 칸 평균과 가장 큰 삼각형을 만드는 점 하나를 남긴다
+function pick(start, end, count) {
+  if (end - start < count) {
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  }
+  const out = [start];
+  const size = (end - start - 1) / (count - 2);
+  let before = start;
+  for (let b = 0; b < count - 2; b++) {
+    const [s, e] = [Math.floor(start + 1 + b * size), Math.floor(start + 1 + (b + 1) * size)];
+    const nextEnd = Math.min(end, Math.floor(start + 1 + (b + 2) * size));
+    let mean = 0;
+    for (let i = e; i < nextEnd; i++) {
+      mean += data[i];
+    }
+    mean = nextEnd > e ? mean / (nextEnd - e) : data[end];
+    const far = (e + nextEnd) / 2 - before;
+    let [best, area] = [s, -1];
+    for (let i = s; i < e; i++) {
+      const now = Math.abs(far * (data[i] - data[before]) - (i - before) * (mean - data[before]));
+      if (now > area) {
+        [best, area] = [i, now];
+      }
+    }
+    out.push(best);
+    before = best;
+  }
+  out.push(end);
+  return out;
+}
+
+let list = [];
+let made = '';
+function draw() {
+  const now = [Math.floor(from), Math.floor(to), option.points].join();
+  if (now !== made) {
+    list = pick(Math.floor(from), Math.floor(to), option.points);
+    made = now;
+  }
+  clear('#fff');
+  const values = list.map((i) => data[i]);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const x = (i) => (i - from) / (to - from) * width;
+  const y = (v) => height - 40 - (v - low) / (high - low || 1) * (height - 90);
+  for (let i = 0; i <= 4; i++) {
+    const v = low + (high - low) * i / 4;
+    line(0, y(v), width, y(v), '#edf0f4');
+    write(v.toFixed(1), 6, y(v) - 9, '#8893a2', 11);
+  }
+  ctx.strokeStyle = '#3b73d9';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (const i of list) {
+    ctx.lineTo(x(i), y(data[i]));
+  }
+  ctx.stroke();
+  write('보이는 값 ' + Math.round(to - from).toLocaleString() + '개를 점 ' + list.length + '개로 그림', 14, 22, '#26303d', 14);
+}
+
+### 비율을 넓이로 (트리맵)
+큰 것일수록 넓게 보입니다. 누르면 그 안으로 들어가고 다시 누르면 나옵니다. 디스크 용량 · 매출 비중에 씁니다.
+---
+const SETS = {
+  '디스크': [['프로젝트', [['소스', 42], ['빌드', 88], ['node_modules', 160]]], ['문서', [['보고서', 24], ['스캔', 51]]], ['사진', [['2025', 95], ['2026', 130]]], ['로그', [['서버', 70], ['배치', 33], ['옛것', 18]]]],
+  '매출': [['수도권', [['서울', 320], ['경기', 210], ['인천', 75]]], ['영남', [['부산', 120], ['대구', 88]]], ['호남', [['광주', 62], ['전주', 31]]], ['해외', [['일본', 90], ['베트남', 48]]]]
+};
+let name = '디스크';
+let inside = null;
+for (const key of Object.keys(SETS)) {
+  addButton(key, () => {
+    name = key;
+    inside = null;
+  });
+}
+const size = (item) => Array.isArray(item[1]) ? item[1].reduce((s, k) => s + size(k), 0) : item[1];
+
+// 가장 납작하지 않게 되는 만큼씩 한 줄에 담는다 (스퀘어리파이)
+function split(items, x, y, w, h) {
+  const list = [...items].sort((a, b) => size(b) - size(a));
+  const scale = w * h / Math.max(1, list.reduce((s, i) => s + size(i), 0));
+  const out = [];
+  const flat = (row, side) => {
+    const sum = row.reduce((s, i) => s + size(i) * scale, 0);
+    return Math.max(...row.map((i) => Math.max(side * side * size(i) * scale / sum ** 2, sum ** 2 / (side * side * size(i) * scale))));
+  };
+  while (list.length && w > 0 && h > 0) {
+    const side = Math.min(w, h);
+    const row = [list.shift()];
+    while (list.length && flat([...row, list[0]], side) <= flat(row, side)) {
+      row.push(list.shift());
+    }
+    const sum = row.reduce((s, i) => s + size(i) * scale, 0);
+    const thick = sum / side;
+    let at = 0;
+    for (const item of row) {
+      const long = size(item) * scale / thick;
+      out.push(w >= h ? { item, x, y: y + at, w: thick, h: long } : { item, x: x + at, y, w: long, h: thick });
+      at += long;
+    }
+    if (w >= h) {
+      x += thick;
+      w -= thick;
+    } else {
+      y += thick;
+      h -= thick;
+    }
+  }
+  return out;
+}
+let cells = [];
+canvas.addEventListener('click', (e) => {
+  const c = cells.find((r) => e.offsetX >= r.x && e.offsetX < r.x + r.w && e.offsetY >= r.y && e.offsetY < r.y + r.h);
+  inside = !inside && c && Array.isArray(c.item[1]) ? c.item : null;
+});
+
+function draw() {
+  clear('#fff');
+  const root = SETS[name];
+  const items = inside ? inside[1] : root;
+  const all = items.reduce((s, i) => s + size(i), 0);
+  cells = split(items, 8, 40, Math.max(0, width - 16), Math.max(0, height - 48));
+  write((inside ? name + ' > ' + inside[0] : name) + '  ' + all, 14, 20, '#26303d', 16);
+  cells.forEach((c) => {
+    const hue = root.indexOf(inside || c.item) * 67 + 210;
+    const paint = (r, item, light) => {
+      box(r.x + 1, r.y + 1, Math.max(0, r.w - 2), Math.max(0, r.h - 2), 'hsl(' + hue + ' 55% ' + light + '%)', 3);
+      if (r.w > 44 && r.h > 30) {
+        write(item[0], r.x + 8, r.y + 15, '#fff', Math.min(14, r.w / 6));
+      }
+    };
+    paint(c, c.item, 46);
+    if (Array.isArray(c.item[1])) {
+      split(c.item[1], c.x + 4, c.y + 26, Math.max(0, c.w - 8), Math.max(0, c.h - 30)).forEach((k, i) => {
+        paint(k, k.item, 54 + i * 5);
+        if (k.w > 44 && k.h > 44) {
+          write(k.item[1] + ' (' + (k.item[1] / all * 100).toFixed(0) + '%)', k.x + 8, k.y + 32, '#fff', 11);
+        }
+      });
+    } else {
+      write(c.item[1] + ' (' + (c.item[1] / all * 100).toFixed(0) + '%)', c.x + 8, c.y + 34, '#fff', 13);
+    }
+  });
+}
+
+### 흐름의 양 (생키)
+어디에서 어디로 얼마나 가는지를 띠의 굵기로 봅니다. 예산 · 유입 경로 · 물류에 씁니다.
+---
+const SETS = {
+  '가계부': '월급>통장:420,부업>통장:80,통장>집세:120,통장>먹거리:110,통장>교통:40,통장>저축:170,통장>기타:60,저축>적금:100,저축>투자:70',
+  '유입 경로': '검색>첫 화면:500,광고>첫 화면:260,직접>첫 화면:180,첫 화면>상품:610,첫 화면>나감:330,상품>장바구니:280,상품>나감:330,장바구니>구매:170,장바구니>나감:110',
+  '전기': '태양광>전력망:90,원자력>전력망:260,화력>전력망:310,전력망>가정:150,전력망>공장:330,전력망>손실:60,전력망>상가:120'
+};
+let nodes = new Map();
+let links = [];
+function load(name) {
+  nodes = new Map();
+  links = SETS[name].split(',').map((t) => {
+    const [, from, to, value] = t.match(/(.+)>(.+):(\d+)/);
+    for (const n of [from, to]) {
+      if (!nodes.has(n)) {
+        nodes.set(n, { name: n, level: 0, in: 0, out: 0, hue: nodes.size * 47 % 360 });
+      }
+    }
+    const link = { a: nodes.get(from), b: nodes.get(to), value: Number(value) };
+    link.a.out += link.value;
+    link.b.in += link.value;
+    return link;
+  });
+  for (let i = 0; i < nodes.size; i++) {                  // 앞선 칸보다 한 칸 뒤로. 몇 번 되풀이하면 자리가 정해진다
+    for (const l of links) {
+      l.b.level = Math.max(l.b.level, l.a.level + 1);
+    }
+  }
+}
+load('가계부');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+
+function draw() {
+  clear('#fff');
+  const levels = Math.max(...[...nodes.values()].map((n) => n.level)) + 1;
+  const columns = Array.from({ length: levels }, (_, i) => [...nodes.values()].filter((n) => n.level === i));
+  const big = (n) => Math.max(n.in, n.out);
+  const gap = 16;
+  const unit = Math.max(0, Math.min(...columns.map((c) => (height - 50 - gap * (c.length - 1)) / c.reduce((s, n) => s + big(n), 0))));
+  columns.forEach((c, i) => {
+    let y = (height - c.reduce((s, n) => s + big(n) * unit, 0) - gap * (c.length - 1)) / 2;
+    for (const n of c) {
+      Object.assign(n, { x: 20 + i * (width - 130) / Math.max(1, levels - 1), y, h: big(n) * unit, used: 0, got: 0 });
+      y += n.h + gap;
+    }
+  });
+  for (const l of links) {
+    const thick = l.value * unit;
+    const [y1, y2] = [l.a.y + l.a.used, l.b.y + l.b.got];
+    l.a.used += thick;
+    l.b.got += thick;
+    const [x1, x2] = [l.a.x + 14, l.b.x];
+    const mid = (x1 + x2) / 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.bezierCurveTo(mid, y1, mid, y2, x2, y2);
+    ctx.lineTo(x2, y2 + thick);
+    ctx.bezierCurveTo(mid, y2 + thick, mid, y1 + thick, x1, y1 + thick);
+    ctx.closePath();
+    const on = mouse.over && ctx.isPointInPath(mouse.x * canvas.width / width, mouse.y * canvas.height / height);
+    ctx.fillStyle = 'hsl(' + l.a.hue + ' 60% 55% / ' + (on ? 0.75 : 0.35) + ')';
+    ctx.fill();
+    if (on) {
+      write(l.a.name + ' → ' + l.b.name + '  ' + l.value, width / 2, 20, '#26303d', 15, 'center');
+    }
+  }
+  for (const n of nodes.values()) {
+    box(n.x, n.y, 14, n.h, 'hsl(' + n.hue + ' 60% 42%)', 3);
+    write(n.name + ' ' + big(n), n.x + 20, n.y + n.h / 2, '#26303d', 13);
+  }
+}
+
+### 여러 항목 견주기 (레이더)
+축마다 점을 끌어 값을 바꿉니다. 제품 비교 · 역량 평가 · 설문 결과에 씁니다.
+---
+const SETS = {
+  '노트북': { axes: ['성능', '가벼움', '배터리', '화면', '가격', '조용함'], rows: [['가형', [90, 40, 55, 85, 30, 45]], ['나형', [60, 90, 85, 65, 70, 80]]] },
+  '역량': { axes: ['설계', '구현', '테스트', '소통', '문서'], rows: [['작년', [45, 70, 40, 60, 35]], ['올해', [65, 80, 70, 65, 60]]] },
+  '커피': { axes: ['신맛', '단맛', '쓴맛', '향', '무게감'], rows: [['케냐', [85, 50, 40, 80, 55]], ['브라질', [30, 75, 60, 55, 75]]] }
+};
+const COLORS = ['#1971c2', '#e8590c', '#2f9e44', '#9c36b5', '#f08c00'];
+let axes = [];
+let rows = [];
+const load = (name) => {
+  axes = SETS[name].axes;
+  rows = SETS[name].rows.map(([n, v]) => ({ name: n, values: [...v], shown: v.map(() => 0) }));
+};
+load('노트북');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+addButton('+ 하나 더', () => rows.length < 5 && rows.push({ name: '새 항목', values: axes.map(() => Math.round(random(20, 95))), shown: axes.map(() => 0) }));
+addButton('- 하나', () => rows.length > 1 && rows.pop());
+const radius = () => Math.max(1, Math.min(width, height - 30) / 2 - 46);
+const at = (i, v) => ({ x: width / 2 + Math.cos(i / axes.length * Math.PI * 2 - Math.PI / 2) * v / 100 * radius(), y: height / 2 + 14 + Math.sin(i / axes.length * Math.PI * 2 - Math.PI / 2) * v / 100 * radius() });
+onDrag((x, y) => {
+  for (const row of [...rows].reverse()) {
+    const i = row.values.findIndex((v, k) => Math.hypot(at(k, v).x - x, at(k, v).y - y) < 13);
+    if (i >= 0) {
+      return { row, i };
+    }
+  }
+  return null;
+}, ({ row, i }) => {
+  const angle = i / axes.length * Math.PI * 2 - Math.PI / 2;
+  const far = (mouse.x - width / 2) * Math.cos(angle) + (mouse.y - height / 2 - 14) * Math.sin(angle);       // 축 위에 비친 길이
+  row.values[i] = Math.round(Math.min(100, Math.max(0, far / radius() * 100)));
+});
+
+function draw(dt) {
+  clear('#fff');
+  for (let v = 20; v <= 100; v += 20) {
+    poly(axes.map((_, i) => at(i, v)), null, '#dde4ec');
+  }
+  axes.forEach((name, i) => {
+    const [end, text] = [at(i, 100), at(i, 100 + 2200 / radius())];
+    line(width / 2, height / 2 + 14, end.x, end.y, '#dde4ec');
+    write(name, text.x, text.y, '#26303d', 14, 'center');
+  });
+  rows.forEach((row, k) => {
+    row.shown = row.shown.map((v, i) => v + (row.values[i] - v) * Math.min(1, dt * 10));
+    ctx.globalAlpha = 0.18;
+    poly(row.shown.map((v, i) => at(i, v)), COLORS[k]);
+    ctx.globalAlpha = 1;
+    poly(row.shown.map((v, i) => at(i, v)), null, COLORS[k], 2.5);
+    row.shown.forEach((v, i) => dot(at(i, v).x, at(i, v).y, 5, COLORS[k]));
+    dot(20, 22 + k * 22, 6, COLORS[k]);
+    write(row.name + '  평균 ' + Math.round(row.values.reduce((s, v) => s + v, 0) / axes.length), 34, 22 + k * 22, '#26303d', 14);
+  });
+}
+
+### 무엇부터 고칠까 (파레토)
+큰 것부터 늘어놓고 쌓인 비율을 선으로 그립니다. 80% 를 차지하는 몇 가지만 색을 다르게 칠합니다.
+@range line 50 95 1 기준 비율 (%)
+---
+const option = { line: 80 };
+
+const SETS = {
+  '오류 원인': { '값이 없음': 48, '권한 없음': 31, '시간 초과': 12, '형식 오류': 9, '중복': 6, '연결 끊김': 4, '기타': 5 },
+  '문의 내용': { '비밀번호': 120, '배송': 88, '환불': 45, '결제 실패': 30, '회원 탈퇴': 12, '제안': 9 },
+  '불량 종류': { '긁힘': 64, '이물질': 41, '치수': 15, '색 차이': 11, '깨짐': 7, '기타': 6 }
+};
+let data = Object.entries(SETS['오류 원인']);
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => { data = Object.entries(SETS[name]); });
+}
+addButton('+ 항목', () => data.push(['항목 ' + (data.length + 1), Math.round(random(3, 40))]));
+// 막대를 누르면 하나 늘고, 오른쪽 버튼을 누르면 하나 준다
+function change(e, by) {
+  const rows = [...data].sort((a, b) => b[1] - a[1]);
+  const row = rows[Math.floor((e.offsetX - 50) / ((width - 100) / rows.length))];
+  if (row) {
+    row[1] = Math.max(0, row[1] + by);
+  }
+}
+canvas.addEventListener('click', (e) => change(e, 1));
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  change(e, -1);
+});
+
+function draw() {
+  clear('#fff');
+  const rows = [...data].sort((a, b) => b[1] - a[1]);
+  const all = rows.reduce((s, r) => s + r[1], 0) || 1;
+  const [left, bottom, tall] = [50, height - 40, height - 90];
+  const wide = (width - 100) / rows.length;
+  let sum = 0;
+  let few = 0;
+  const points = rows.map(([name, v], i) => {
+    const key = sum / all * 100 < option.line;
+    few += key;
+    sum += v;
+    const h = v / all * tall;
+    box(left + i * wide + 4, bottom - h, Math.max(0, wide - 8), h, key ? '#f76707' : '#ced4da', 3);
+    write(v, left + (i + 0.5) * wide, bottom - h - 10, '#26303d', 12, 'center');
+    write(name, left + (i + 0.5) * wide, bottom + 16, '#26303d', Math.min(13, wide / 5), 'center');
+    return { x: left + (i + 0.5) * wide, y: bottom - sum / all * tall };
+  });
+  ctx.strokeStyle = '#1971c2';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  points.forEach((p) => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+  points.forEach((p) => dot(p.x, p.y, 4, '#1971c2'));
+  const y = bottom - option.line / 100 * tall;
+  ctx.setLineDash([6, 5]);
+  line(left, y, width - 50, y, '#1971c2');
+  ctx.setLineDash([]);
+  for (let v = 0; v <= 100; v += 25) {
+    write(v + '%', width - 44, bottom - v / 100 * tall, '#8893a2', 12);
+  }
+  line(left, bottom, width - 50, bottom, '#9aa7b5');
+  write(rows.length + '가지 가운데 ' + few + '가지가 ' + option.line + '% 를 차지합니다', 16, 24, '#26303d', 15);
+}
+
+### 관리도 (정상 범위를 벗어난 값)
+평균과 위아래 한계선을 그리고, 벗어난 점과 한쪽으로 7번 이어진 점을 찾아 표시합니다.
+@range width 1 4 0.1 한계 폭 (시그마)
+---
+const option = { width: 3 };
+
+let values = [];
+function make() {
+  values = Array.from({ length: 40 }, () => 10 + random(-1, 1) * random(0, 1));
+  values[22] = 12.4;
+  for (let i = 30; i < 38; i++) {
+    values[i] = 10.4 + random(0, 0.5);
+  }
+}
+make();
+addButton('+ 측정값', () => values.push(10 + random(-1, 1)));
+addButton('새 데이터', make);
+
+function draw() {
+  clear('#fff');
+  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  // 이웃한 값의 차이로 흩어진 정도를 어림한다. 1.128 은 두 개씩 볼 때 쓰는 통계 상수
+  const sigma = values.slice(1).reduce((s, v, i) => s + Math.abs(v - values[i]), 0) / (values.length - 1) / 1.128;
+  const limits = [mean + option.width * sigma, mean - option.width * sigma];
+  const [low, high] = [Math.min(...values, limits[1]) - 0.3, Math.max(...values, limits[0]) + 0.3];
+  const x = (i) => 50 + i / (values.length - 1) * (width - 130);
+  const y = (v) => height - 30 - (v - low) / (high - low) * (height - 80);
+  box(50, y(limits[0]), width - 130, Math.max(0, y(limits[1]) - y(limits[0])), '#f2faf4');
+  [['위 한계', limits[0], '#e03131'], ['평균', mean, '#2f9e44'], ['아래 한계', limits[1], '#e03131']].forEach(([name, v, color]) => {
+    ctx.setLineDash(name === '평균' ? [] : [6, 5]);
+    line(50, y(v), width - 80, y(v), color, 1.5);
+    write(name + ' ' + v.toFixed(2), width - 76, y(v), color, 11);
+  });
+  ctx.setLineDash([]);
+  let run = 0;
+  const marks = values.map((v, i) => {
+    run = i && v > mean === values[i - 1] > mean ? run + 1 : 1;
+    return v > limits[0] || v < limits[1] ? '벗어남' : run >= 7 ? '쏠림' : '';
+  });
+  ctx.strokeStyle = '#8fa6c4';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+  ctx.stroke();
+  values.forEach((v, i) => {
+    dot(x(i), y(v), marks[i] ? 6 : 3.5, { 벗어남: '#e03131', 쏠림: '#f08c00' }[marks[i]] || '#3b73d9');
+    if (marks[i] === '벗어남') {
+      write(v.toFixed(2), x(i), y(v) - 14, '#e03131', 12, 'center');
+    }
+  });
+  write('벗어남 ' + marks.filter((m) => m === '벗어남').length + '개, 한쪽으로 쏠림 ' + marks.filter((m) => m === '쏠림').length + '개', 16, 24, '#26303d', 15);
+}
+
+### 점 흩뿌린 그림과 골라 보기 (산점도)
+점에 마우스를 올리면 값이 나오고, 네모로 끌면 그 안만 골라 평균을 냅니다.
+---
+const SETS = {
+  '키 · 몸무게': { x: '키 (cm)', y: '몸무게 (kg)', make: () => { const h = random(150, 192); return [h, (h - 100) * 0.9 + random(-12, 14)]; } },
+  '광고비 · 매출': { x: '광고비 (만원)', y: '매출 (만원)', make: () => { const a = random(0, 500); return [a, 300 + a * 2.1 * (1 - a / 1600) + random(-160, 160)]; } },
+  '접속자 · 응답 시간': { x: '접속자', y: '응답 (ms)', make: () => { const n = random(0, 1000); return [n, 80 + Math.exp(n / 190) + random(0, 60)]; } }
+};
+let name = '키 · 몸무게';
+let data = [];
+let area = null;
+let from = null;
+const load = (key) => {
+  name = key;
+  area = null;
+  data = Array.from({ length: 180 }, () => ({ v: SETS[key].make(), hue: Math.random() < 0.5 ? 215 : 15 }));
+};
+load(name);
+for (const key of Object.keys(SETS)) {
+  addButton(key, () => load(key));
+}
+canvas.addEventListener('pointerdown', (e) => {
+  from = { x: e.offsetX, y: e.offsetY };
+  area = null;
+});
+canvas.addEventListener('pointerup', () => { from = null; });
+canvas.addEventListener('pointercancel', () => { from = null; });
+
+function draw() {
+  clear('#fff');
+  const range = [0, 1].map((k) => [Math.min(...data.map((d) => d.v[k])), Math.max(...data.map((d) => d.v[k]))]);
+  const x = (v) => 62 + (v - range[0][0]) / (range[0][1] - range[0][0]) * (width - 92);
+  const y = (v) => height - 50 - (v - range[1][0]) / (range[1][1] - range[1][0]) * (height - 100);
+  for (let i = 0; i <= 5; i++) {
+    const a = range[0][0] + (range[0][1] - range[0][0]) * i / 5;
+    const b = range[1][0] + (range[1][1] - range[1][0]) * i / 5;
+    line(x(a), 46, x(a), height - 50, '#edf0f4');
+    line(62, y(b), width - 30, y(b), '#edf0f4');
+    write(Math.round(a), x(a), height - 38, '#8893a2', 11, 'center');
+    write(Math.round(b), 54, y(b), '#8893a2', 11, 'right');
+  }
+  write(SETS[name].x, width / 2, height - 16, '#5b6776', 13, 'center');
+  write(SETS[name].y, 14, 24, '#5b6776', 13);
+  if (from && Math.hypot(mouse.x - from.x, mouse.y - from.y) > 4) {
+    area = { x: Math.min(from.x, mouse.x), y: Math.min(from.y, mouse.y), w: Math.abs(mouse.x - from.x), h: Math.abs(mouse.y - from.y) };
+  }
+  const inside = (d) => area && x(d.v[0]) >= area.x && x(d.v[0]) <= area.x + area.w && y(d.v[1]) >= area.y && y(d.v[1]) <= area.y + area.h;
+  const picked = data.filter(inside);
+  let near = null;
+  for (const d of data) {
+    const [px, py] = [x(d.v[0]), y(d.v[1])];
+    dot(px, py, 5, 'hsl(' + d.hue + ' 65% 55% / ' + (!area || inside(d) ? 0.75 : 0.15) + ')');
+    if (mouse.over && Math.hypot(px - mouse.x, py - mouse.y) < 7) {
+      near = d;
+    }
+  }
+  if (area) {
+    ctx.strokeStyle = '#2f6fed';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(area.x, area.y, area.w, area.h);
+    const mean = (k) => (picked.reduce((s, d) => s + d.v[k], 0) / Math.max(1, picked.length)).toFixed(1);
+    write(picked.length + '개, 평균 ' + mean(0) + ' · ' + mean(1), width - 30, 24, '#1b3a8a', 14, 'right');
+  } else if (near) {
+    write(near.v.map((v) => v.toFixed(1)).join(' · '), Math.min(mouse.x + 12, width - 90), mouse.y - 14, '#26303d', 14);
+  }
+}
+
+### 주식처럼 봉 그래프
+시작 · 끝 · 최고 · 최저를 한 봉에 담고 이동 평균선을 겹칩니다. 휠로 보이는 기간을 바꿉니다.
+@range show 20 200 1 보일 봉 수
+@range mean 2 60 1 이동 평균
+---
+const option = { show: 70, mean: 10 };
+
+let data = [];
+function add() {
+  const open = data.length ? data[data.length - 1].close : 1000;
+  const close = Math.max(100, open * (1 + random(-0.032, 0.034)));
+  data.push({ open, close, high: Math.max(open, close) * (1 + random(0, 0.014)), low: Math.min(open, close) * (1 - random(0, 0.014)), amount: random(20, 100) * (1 + Math.abs(close - open) / open * 20) });
+}
+for (let i = 0; i < 260; i++) {
+  add();
+}
+addButton('+ 하루', add);
+addButton('새 종목', () => {
+  data = [];
+  for (let i = 0; i < 260; i++) {
+    add();
+  }
+});
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  option.show = Math.round(Math.min(200, Math.max(20, option.show * Math.exp(e.deltaY * 0.001))));
+}, { passive: false });
+
+function draw() {
+  clear('#14181f');
+  const list = data.slice(-option.show);
+  const offset = data.length - list.length;
+  const [low, high] = [Math.min(...list.map((d) => d.low)), Math.max(...list.map((d) => d.high))];
+  const most = Math.max(...list.map((d) => d.amount));
+  const w = (width - 70) / list.length;
+  const y = (v) => 50 + (high - v) / (high - low || 1) * (height * 0.72 - 50);
+  for (let i = 0; i <= 4; i++) {
+    const v = low + (high - low) * i / 4;
+    line(0, y(v), width - 64, y(v), '#262d39');
+    write(Math.round(v).toLocaleString(), width - 58, y(v), '#8fa0b5', 11);
+  }
+  list.forEach((d, i) => {
+    const x = (i + 0.5) * w;
+    const color = d.close >= d.open ? '#ff6b6b' : '#4dabf7';
+    line(x, y(d.high), x, y(d.low), color, 1);
+    box(x - w * 0.35, y(Math.max(d.open, d.close)), w * 0.7, Math.max(1, Math.abs(y(d.open) - y(d.close))), color);
+    const tall = d.amount / most * height * 0.18;
+    box(x - w * 0.35, height - 8 - tall, w * 0.7, tall, color + '77');
+  });
+  ctx.strokeStyle = '#ffd43b';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  list.forEach((_, i) => {
+    const part = data.slice(Math.max(0, offset + i + 1 - option.mean), offset + i + 1);
+    ctx.lineTo((i + 0.5) * w, y(part.reduce((s, d) => s + d.close, 0) / part.length));
+  });
+  ctx.stroke();
+  const at = mouse.over ? list[Math.floor(mouse.x / w)] : null;
+  const d = at || list[list.length - 1];
+  const rate = (d.close / d.open - 1) * 100;
+  if (at) {
+    line(mouse.x, 40, mouse.x, height, '#5b6b82');
+    line(0, mouse.y, width - 64, mouse.y, '#5b6b82');
+  }
+  write('시작 ' + Math.round(d.open) + '  최고 ' + Math.round(d.high) + '  최저 ' + Math.round(d.low) + '  끝 ' + Math.round(d.close) + '  (' + (rate > 0 ? '+' : '') + rate.toFixed(2) + '%)', 14, 24, rate >= 0 ? '#ff8787' : '#74c0fc', 14);
+}

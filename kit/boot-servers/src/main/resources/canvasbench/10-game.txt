@@ -1,0 +1,735 @@
+## 게임
+
+### 뱀 게임
+방향키로 움직여 먹이를 먹습니다. 벽이나 몸에 닿으면 끝나고, Enter 를 누르면 다시 합니다.
+@range speed 3 20 1 빠르기
+---
+const option = { speed: 8 };
+
+const COLS = 24;
+const ROWS = 15;
+const WAYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+let snake = [];
+let way = [1, 0];
+let turns = [];
+let food = [0, 0];
+let wait = 0;
+let state = '시작';
+let best = 0;
+
+function reset() {
+  snake = [[6, 7], [5, 7], [4, 7]];
+  way = [1, 0];
+  turns = [];
+  placeFood();
+}
+function placeFood() {
+  do {
+    food = [Math.floor(random(0, COLS)), Math.floor(random(0, ROWS))];
+  } while (snake.some(([x, y]) => x === food[0] && y === food[1]));
+}
+reset();
+const play = () => {
+  if (state !== '하는 중') {
+    reset();
+    state = '하는 중';
+  }
+};
+onKey((key) => {
+  if (WAYS[key]) {
+    play();
+    turns.push(WAYS[key]);               // 빨리 두 번 눌러도 하나도 빠뜨리지 않는다
+  } else if (key === 'Enter') {
+    play();
+  }
+  return Boolean(WAYS[key]) || key === 'Enter';
+});
+addButton('시작', play);
+
+function step() {
+  const next = turns.shift();
+  if (next && (next[0] !== -way[0] || next[1] !== -way[1])) {
+    way = next;
+  }
+  const head = [snake[0][0] + way[0], snake[0][1] + way[1]];
+  const eat = head[0] === food[0] && head[1] === food[1];
+  const body = eat ? snake : snake.slice(0, -1);
+  if (head[0] < 0 || head[1] < 0 || head[0] >= COLS || head[1] >= ROWS || body.some(([x, y]) => x === head[0] && y === head[1])) {
+    state = '끝';
+    return;
+  }
+  snake = [head, ...body];
+  if (eat) {
+    best = Math.max(best, snake.length - 3);
+    placeFood();
+  }
+}
+
+function draw(dt) {
+  wait += dt * option.speed;
+  for (; wait >= 1; wait--) {
+    if (state === '하는 중') {
+      step();
+    }
+  }
+  clear('#1d2b1f');
+  const cell = Math.max(1, Math.min((width - 20) / COLS, (height - 50) / ROWS));
+  const [left, top] = [(width - cell * COLS) / 2, 38];
+  box(left, top, cell * COLS, cell * ROWS, '#2c4130', 6);
+  snake.forEach(([x, y], i) => box(left + x * cell + 1, top + y * cell + 1, cell - 2, cell - 2, i ? '#8ce99a' : '#d8f5a2', cell * 0.25));
+  dot(left + (food[0] + 0.5) * cell, top + (food[1] + 0.5) * cell, cell * 0.38, '#ff6b6b');
+  write('먹은 것 ' + (snake.length - 3) + ',  가장 많이 ' + best, left, 20, '#d3e5d5', 15);
+  if (state !== '하는 중') {
+    write(state === '끝' ? '부딪혔습니다. Enter 로 다시' : '방향키를 누르면 시작합니다', width / 2, height / 2, '#fff', 22, 'center');
+  }
+}
+
+### 벽돌 깨기
+마우스나 좌우 방향키로 막대를 움직입니다. 막대 끝에 맞을수록 비스듬히 튑니다.
+@range speed 150 900 10 공 빠르기
+@range bar 40 240 5 막대 길이
+---
+const option = { speed: 360, bar: 110 };
+
+const COLS = 9;
+const ROWS = 5;
+const COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7'];
+let bricks = [];
+let ball = null;
+let paddle = 300;
+let life = 3;
+let key = 0;
+function reset() {
+  bricks = Array.from({ length: COLS * ROWS }, (_, i) => ({ c: i % COLS, r: Math.floor(i / COLS) }));
+  ball = null;
+  life = 3;
+}
+reset();
+addButton('처음부터', reset);
+addButton('공 쏘기', shoot);
+function shoot() {
+  if (!ball && life) {
+    ball = { x: paddle, y: height - 44, vx: 0.35, vy: -0.94 };
+  }
+}
+canvas.addEventListener('pointermove', (e) => { paddle = e.offsetX; });
+canvas.addEventListener('click', shoot);
+onKey((name) => {
+  key = { ArrowLeft: -1, ArrowRight: 1 }[name] || 0;
+  if (name === ' ') {
+    shoot();
+  }
+  return key !== 0 || name === ' ';
+});
+canvas.addEventListener('keyup', () => { key = 0; });
+
+const brickBox = (b) => {
+  const w = (width - 40) / COLS;
+  return { x: 20 + b.c * w + 2, y: 46 + b.r * 24, w: w - 4, h: 20 };
+};
+
+function move(dt) {
+  ball.x += ball.vx * option.speed * dt;
+  ball.y += ball.vy * option.speed * dt;
+  if (ball.x < 8 || ball.x > width - 8) {
+    ball.vx = Math.abs(ball.vx) * (ball.x < 8 ? 1 : -1);
+  }
+  if (ball.y < 8) {
+    ball.vy = Math.abs(ball.vy);
+  }
+  if (ball.vy > 0 && ball.y > height - 38 && ball.y < height - 18 && Math.abs(ball.x - paddle) < option.bar / 2 + 6) {
+    const angle = (ball.x - paddle) / (option.bar / 2 + 6) * 1.1;
+    ball.vx = Math.sin(angle);
+    ball.vy = -Math.cos(angle);
+  }
+  for (const b of bricks) {
+    const r = brickBox(b);
+    const [nx, ny] = [Math.max(r.x, Math.min(ball.x, r.x + r.w)), Math.max(r.y, Math.min(ball.y, r.y + r.h))];
+    if (Math.hypot(ball.x - nx, ball.y - ny) < 8) {
+      const side = Math.abs(ball.x - nx) > Math.abs(ball.y - ny);              // 옆면에 맞았으면 좌우로 튕긴다
+      ball[side ? 'vx' : 'vy'] *= -1;
+      bricks = bricks.filter((o) => o !== b);
+      break;
+    }
+  }
+  if (ball.y > height + 20) {
+    ball = null;
+    life--;
+  }
+}
+
+function draw(dt) {
+  paddle = Math.max(option.bar / 2, Math.min(width - option.bar / 2, paddle + key * 560 * dt));
+  for (let i = 0; i < 4 && ball; i++) {                     // 나눠 움직여야 빠른 공이 벽돌을 건너뛰지 않는다
+    move(dt / 4);
+  }
+  clear('#141a2b');
+  for (const b of bricks) {
+    const r = brickBox(b);
+    box(r.x, r.y, r.w, r.h, COLORS[b.r], 4);
+  }
+  box(paddle - option.bar / 2, height - 30, option.bar, 12, '#dfe6ee', 6);
+  const at = ball || { x: paddle, y: height - 40 };
+  dot(at.x, at.y, 8, '#fff');
+  write('남은 벽돌 ' + bricks.length + ',  남은 공 ' + life, 20, 22, '#9fb0c8', 14);
+  if (!bricks.length || !life || !ball) {
+    write(!bricks.length ? '다 깼습니다!' : life ? '누르면 공이 나갑니다' : '끝났습니다. 「처음부터」 를 누르세요', width / 2, height * 0.6, '#fff', 20, 'center');
+  }
+}
+
+### 블록 쌓기
+좌우로 옮기고 위 방향키로 돌리고 아래로 내립니다. 스페이스는 한 번에 떨어뜨립니다.
+@range speed 1 15 1 떨어지는 빠르기
+---
+const option = { speed: 2 };
+
+const COLS = 10;
+const ROWS = 18;
+const SHAPES = [['1111', '#4dabf7'], ['11/11', '#ffd43b'], ['010/111', '#cc5de8'], ['011/110', '#69db7c'], ['110/011', '#ff6b6b'], ['100/111', '#5c7cfa'], ['001/111', '#ffa94d']];
+let board = [];
+let now = null;
+let next = null;
+let wait = 0;
+let lines = 0;
+let over = true;
+
+const make = () => {
+  const [text, color] = SHAPES[Math.floor(random(0, SHAPES.length))];
+  const cells = text.split('/').map((r) => [...r].map(Number));
+  return { cells, color, x: Math.floor((COLS - cells[0].length) / 2), y: 0 };
+};
+function reset() {
+  board = Array.from({ length: ROWS }, () => new Array(COLS).fill(null));
+  now = make();
+  next = make();
+  [wait, lines, over] = [0, 0, false];
+}
+reset();
+addButton('새로 하기', reset);
+
+const each = (p, action) => p.cells.forEach((row, r) => row.forEach((v, c) => v && action(p.x + c, p.y + r)));
+function fits(p) {
+  let ok = true;
+  each(p, (x, y) => { ok = ok && x >= 0 && x < COLS && y < ROWS && (y < 0 || !board[y][x]); });
+  return ok;
+}
+function change(by) {
+  const p = { ...now, ...by };
+  if (!over && fits(p)) {
+    now = p;
+    return true;
+  }
+  return false;
+}
+function turn() {
+  const cells = now.cells[0].map((_, c) => now.cells.map((row) => row[c]).reverse());
+  for (const shift of [0, -1, 1, -2, 2]) {                 // 벽에 붙어 있으면 옆으로 비켜 돌린다
+    if (change({ cells, x: now.x + shift })) {
+      return;
+    }
+  }
+}
+function down() {
+  if (over || change({ y: now.y + 1 })) {
+    return true;
+  }
+  each(now, (x, y) => { board[y][x] = now.color; });
+  const left = board.filter((row) => row.some((v) => !v));
+  lines += ROWS - left.length;
+  board = [...Array.from({ length: ROWS - left.length }, () => new Array(COLS).fill(null)), ...left];
+  now = next;
+  next = make();
+  over = !fits(now);
+  return false;
+}
+onKey((key) => {
+  const act = {
+    ArrowLeft: () => change({ x: now.x - 1 }),
+    ArrowRight: () => change({ x: now.x + 1 }),
+    ArrowUp: turn,
+    ArrowDown: down,
+    ' ': () => {
+      while (!over && down()) {
+        // 바닥에 닿을 때까지
+      }
+    }
+  }[key];
+  if (act) {
+    act();
+  }
+  return Boolean(act);
+});
+
+function draw(dt) {
+  wait += dt * option.speed;
+  for (; wait >= 1; wait--) {
+    down();
+  }
+  clear('#171b26');
+  const cell = Math.max(1, Math.min((height - 30) / ROWS, (width - 130) / COLS));
+  const [left, top] = [(width - cell * COLS - 110) / 2, 15];
+  const block = (x, y, color) => y >= 0 && box(left + x * cell + 1, top + y * cell + 1, cell - 2, cell - 2, color, 3);
+  box(left, top, cell * COLS, cell * ROWS, '#222838');
+  board.forEach((row, y) => row.forEach((color, x) => color && block(x, y, color)));
+  const shade = { ...now };
+  while (fits({ ...shade, y: shade.y + 1 })) {
+    shade.y++;
+  }
+  each(shade, (x, y) => block(x, y, 'rgba(255,255,255,.13)'));
+  each(now, (x, y) => block(x, y, now.color));
+  const side = left + cell * COLS + 20;
+  write('다음', side, 30, '#8fa0b5', 14);
+  next.cells.forEach((row, r) => row.forEach((v, c) => v && box(side + c * 18, 46 + r * 18, 16, 16, next.color, 3)));
+  write('지운 줄 ' + lines, side, 110, '#dfe6ee', 15);
+  if (over) {
+    write('끝!', left + cell * COLS / 2, height / 2, '#fff', 30, 'center');
+  }
+}
+
+### 지뢰 찾기
+누르면 열고 오른쪽 버튼으로 깃발을 꽂습니다. 처음 누른 자리 둘레에는 지뢰가 없습니다.
+@range cols 6 30 1 가로 칸
+@range mines 3 120 1 지뢰 수
+---
+const option = { cols: 14, mines: 20 };
+
+let cols = 0;
+let rows = 0;
+let cells = [];
+let state = '';
+let made = '';
+function reset() {
+  cols = option.cols;
+  rows = Math.max(5, Math.round(cols * 0.62));
+  cells = Array.from({ length: cols * rows }, () => ({ mine: false, open: false, flag: false, near: 0 }));
+  state = '처음';
+}
+addButton('새 판', reset);
+const around = (i) => {
+  const out = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const [x, y] = [i % cols + dx, Math.floor(i / cols) + dy];
+      if ((dx || dy) && x >= 0 && y >= 0 && x < cols && y < rows) {
+        out.push(y * cols + x);
+      }
+    }
+  }
+  return out;
+};
+function plant(first) {
+  const free = cells.map((_, i) => i).filter((i) => i !== first && !around(first).includes(i));
+  for (let n = Math.min(option.mines, free.length); n > 0; n--) {
+    cells[free.splice(Math.floor(random(0, free.length)), 1)[0]].mine = true;
+  }
+  cells.forEach((c, i) => { c.near = around(i).filter((k) => cells[k].mine).length; });
+}
+function open(first) {
+  const stack = [first];
+  while (stack.length) {
+    const i = stack.pop();
+    const c = cells[i];
+    if (c.open || c.flag) {
+      continue;
+    }
+    c.open = true;
+    if (c.mine) {
+      state = '짐';
+    } else if (!c.near) {
+      stack.push(...around(i));                // 둘레에 지뢰가 없으면 이웃도 연다
+    }
+  }
+  if (state !== '짐' && cells.every((c) => c.open || c.mine)) {
+    state = '이김';
+  }
+}
+const size = () => Math.max(1, Math.min((width - 20) / cols, (height - 60) / rows));
+const at = (e) => {
+  const [x, y] = [Math.floor((e.offsetX - (width - size() * cols) / 2) / size()), Math.floor((e.offsetY - 48) / size())];
+  return x >= 0 && y >= 0 && x < cols && y < rows ? y * cols + x : -1;
+};
+canvas.addEventListener('click', (e) => {
+  const i = at(e);
+  if (i < 0 || state === '짐' || state === '이김') {
+    return;
+  }
+  if (state === '처음') {
+    plant(i);
+    state = '하는 중';
+  }
+  const c = cells[i];
+  if (c.open && around(i).filter((k) => cells[k].flag).length === c.near) {
+    around(i).forEach(open);                // 숫자를 누르면 깃발 수가 맞을 때 둘레를 한꺼번에 연다
+  } else {
+    open(i);
+  }
+});
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const i = at(e);
+  if (i >= 0 && !cells[i].open) {
+    cells[i].flag = !cells[i].flag;
+  }
+});
+
+function draw() {
+  const now = option.cols + ',' + option.mines;
+  if (now !== made) {
+    made = now;
+    reset();
+  }
+  clear('#dfe5ec');
+  const s = size();
+  const left = (width - s * cols) / 2;
+  const COLORS = ['', '#1971c2', '#2f9e44', '#e03131', '#5f3dc4', '#a61e4d', '#0c8599', '#212529', '#868e96'];
+  cells.forEach((c, i) => {
+    const [x, y] = [left + i % cols * s, 48 + Math.floor(i / cols) * s];
+    const show = c.open || (state === '짐' && c.mine);
+    box(x + 1, y + 1, s - 2, s - 2, show ? (c.mine ? '#ffa8a8' : '#f8fafc') : '#9fb3c8', 3);
+    const text = show ? (c.mine ? '💣' : c.near || '') : c.flag ? '🚩' : '';
+    write(text, x + s / 2, y + s / 2 + 1, COLORS[c.near] || '#000', s * 0.55, 'center');
+  });
+  const flags = cells.filter((c) => c.flag).length;
+  write({ '처음': '아무 칸이나 누르세요', '하는 중': '남은 지뢰 ' + (option.mines - flags), '짐': '지뢰를 밟았습니다', '이김': '모두 찾았습니다!' }[state], width / 2, 24, '#26303d', 17, 'center');
+}
+
+### 2048
+방향키로 밀어 같은 수를 합칩니다. 끌어서 밀어도 됩니다.
+---
+const WAYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+let tiles = [];
+let score = 0;
+let best = 0;
+const add = () => {
+  const free = [];
+  for (let i = 0; i < 16; i++) {
+    if (!tiles.some((t) => t.x === i % 4 && t.y === Math.floor(i / 4))) {
+      free.push(i);
+    }
+  }
+  if (free.length) {
+    const i = free[Math.floor(random(0, free.length))];
+    tiles.push({ x: i % 4, y: Math.floor(i / 4), px: i % 4, py: Math.floor(i / 4), v: Math.random() < 0.9 ? 2 : 4, age: 0 });
+  }
+};
+function reset() {
+  tiles = [];
+  score = 0;
+  add();
+  add();
+}
+reset();
+addButton('새로 하기', reset);
+
+// 밀리는 쪽 벽에서 가까운 것부터 차례로 옮긴다
+function slide([dx, dy]) {
+  let moved = false;
+  for (let k = 0; k < 4; k++) {
+    const row = tiles.filter((t) => (dx ? t.y : t.x) === k).sort((a, b) => dx ? (a.x - b.x) * dx : (a.y - b.y) * dy);
+    let place = 0;
+    let last = null;
+    for (const t of row) {
+      if (last && last.v === t.v && !last.joined) {
+        last.v *= 2;
+        last.joined = true;
+        last.age = 0;
+        score += last.v;
+        tiles = tiles.filter((o) => o !== t);
+        moved = true;
+      } else {
+        const to = dx + dy > 0 ? place : 3 - place;
+        moved = moved || (dx ? t.x : t.y) !== to;
+        t[dx ? 'x' : 'y'] = to;
+        place++;
+        last = t;
+      }
+    }
+  }
+  tiles.forEach((t) => { t.joined = false; });
+  best = Math.max(best, score);
+  if (moved) {
+    add();
+  }
+}
+onKey((key) => {
+  if (WAYS[key]) {
+    slide(WAYS[key]);
+  }
+  return Boolean(WAYS[key]);
+});
+let from = null;
+canvas.addEventListener('pointerdown', (e) => { from = { x: e.offsetX, y: e.offsetY }; });
+canvas.addEventListener('pointerup', (e) => {
+  const [dx, dy] = from ? [e.offsetX - from.x, e.offsetY - from.y] : [0, 0];
+  if (Math.hypot(dx, dy) > 30) {
+    slide(Math.abs(dx) > Math.abs(dy) ? [dx < 0 ? 1 : -1, 0] : [0, dy < 0 ? 1 : -1]);
+  }
+  from = null;
+});
+
+const stuck = () => tiles.length === 16 && !tiles.some((a) => tiles.some((b) => a.v === b.v && Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1));
+function draw(dt) {
+  clear('#faf8ef');
+  const size = Math.max(4, Math.min(width - 30, height - 60));
+  const [left, top, cell] = [(width - size) / 2, 46, (size - 10) / 4];
+  box(left, top, size, size, '#bbada0', 8);
+  for (let i = 0; i < 16; i++) {
+    box(left + 10 + i % 4 * cell, top + 10 + Math.floor(i / 4) * cell, cell - 10, cell - 10, '#cdc1b4', 5);
+  }
+  for (const t of tiles) {
+    t.px += (t.x - t.px) * Math.min(1, dt * 18);
+    t.py += (t.y - t.py) * Math.min(1, dt * 18);
+    t.age = Math.min(1, t.age + dt * 7);
+    const grow = (cell - 10) * (0.6 + 0.4 * t.age);
+    const [x, y] = [left + 10 + t.px * cell + (cell - 10 - grow) / 2, top + 10 + t.py * cell + (cell - 10 - grow) / 2];
+    const level = Math.log2(t.v);
+    box(x, y, grow, grow, level < 3 ? ['', '#eee4da', '#ede0c8'][level] : 'hsl(' + (38 - level * 3.4) + ' 90% ' + (72 - level * 2.4) + '%)', 5);
+    write(t.v, x + grow / 2, y + grow / 2, level < 3 ? '#776e65' : '#fff', grow * (t.v > 999 ? 0.3 : 0.42), 'center');
+  }
+  write('점수 ' + score + ',  최고 ' + best, left, 24, '#776e65', 17);
+  if (stuck()) {
+    write('더 밀 곳이 없습니다', width / 2, top + size / 2, '#26303d', 26, 'center');
+  }
+}
+
+### 오목 (컴퓨터와)
+돌을 놓으면 컴퓨터가 이어 둡니다. 줄마다 몇 개가 이어지는지 점수를 매겨 가장 높은 자리를 고릅니다.
+---
+const N = 15;
+let board = [];
+let moves = [];
+let winner = null;
+const reset = () => {
+  board = new Array(N * N).fill(0);
+  moves = [];
+  winner = null;
+};
+reset();
+addButton('새 판', reset);
+addButton('무르기', () => {
+  for (const i of moves.splice(-2)) {
+    board[i] = 0;
+  }
+  winner = null;
+});
+const WAYS = [[1, 0], [0, 1], [1, 1], [1, -1]];
+const at = (x, y) => x >= 0 && y >= 0 && x < N && y < N ? board[y * N + x] : -1;
+
+// 그 자리에 두면 한 줄로 몇 개가 되고 양 끝이 비는지
+function row(i, who, [dx, dy]) {
+  let [count, free] = [1, 0];
+  const cells = [i];
+  for (const side of [1, -1]) {
+    let [x, y] = [i % N + dx * side, Math.floor(i / N) + dy * side];
+    while (at(x, y) === who) {
+      count++;
+      cells.push(y * N + x);
+      x += dx * side;
+      y += dy * side;
+    }
+    free += at(x, y) === 0;
+  }
+  return { count, free, cells };
+}
+function score(i, who) {
+  return WAYS.reduce((sum, way) => {
+    const r = row(i, who, way);
+    return sum + (r.count >= 5 ? 1e6 : r.free ? 10 ** r.count * (r.free === 2 ? 3 : 1) : 0);
+  }, 0);
+}
+function put(i, who) {
+  board[i] = who;
+  moves.push(i);
+  const line = WAYS.map((w) => row(i, who, w)).find((r) => r.count >= 5);
+  winner = line ? { who, cells: line.cells } : null;
+}
+function answer() {
+  let best = { value: -1, i: -1 };
+  board.forEach((v, i) => {
+    if (!v) {
+      const middle = 7 - Math.max(Math.abs(i % N - 7), Math.abs(Math.floor(i / N) - 7));
+      const value = score(i, 2) * 1.1 + score(i, 1) + middle + Math.random();          // 내가 이기는 수를 막는 수보다 조금 높게
+      best = value > best.value ? { value, i } : best;
+    }
+  });
+  if (best.i >= 0) {
+    put(best.i, 2);
+  }
+}
+const cell = () => Math.max(1, Math.min(width - 20, height - 50) / N);
+const place = (i) => [(width - cell() * N) / 2 + (i % N + 0.5) * cell(), 40 + (Math.floor(i / N) + 0.5) * cell()];
+canvas.addEventListener('click', (e) => {
+  const x = Math.floor((e.offsetX - (width - cell() * N) / 2) / cell());
+  const y = Math.floor((e.offsetY - 40) / cell());
+  if (!winner && at(x, y) === 0) {
+    put(y * N + x, 1);
+    if (!winner) {
+      answer();
+    }
+  }
+});
+
+function draw() {
+  clear('#8a6d46');
+  const s = cell();
+  const left = (width - s * N) / 2;
+  box(left, 40, s * N, s * N, '#dcb277', 6);
+  for (let k = 0; k < N; k++) {
+    line(left + (k + 0.5) * s, 40 + s / 2, left + (k + 0.5) * s, 40 + (N - 0.5) * s, '#7a5a30');
+    line(left + s / 2, 40 + (k + 0.5) * s, left + (N - 0.5) * s, 40 + (k + 0.5) * s, '#7a5a30');
+  }
+  moves.forEach((i, n) => {
+    const [x, y] = place(i);
+    dot(x + 1, y + 2, s * 0.43, 'rgba(0,0,0,.3)');
+    dot(x, y, s * 0.43, board[i] === 1 ? '#1b1e24' : '#f8f9fa');
+    if (n === moves.length - 1 || (winner && winner.cells.includes(i))) {
+      dot(x, y, s * 0.12, '#e03131');
+    }
+  });
+  write(winner ? (winner.who === 1 ? '이겼습니다!' : '컴퓨터가 이겼습니다') : '검은 돌을 놓으세요', width / 2, 20, '#fff', 16, 'center');
+}
+
+### 뛰어넘기
+스페이스나 누르기로 뜁니다. 공중에서 한 번 더 뛸 수 있습니다. 갈수록 빨라집니다.
+@range gravity 1000 4000 50 중력
+---
+const option = { gravity: 2300 };
+
+let runner = { y: 0, v: 0, jumps: 0 };
+let rocks = [];
+let gone = 0;
+let wait = 1;
+let state = '준비';
+let best = 0;
+function jump() {
+  if (state !== '달리기') {
+    [rocks, gone, wait, state] = [[], 0, 1, '달리기'];
+    runner = { y: 0, v: 0, jumps: 0 };
+  } else if (runner.jumps < 2) {
+    runner.v = 760;
+    runner.jumps++;
+  }
+}
+canvas.addEventListener('pointerdown', jump);
+onKey((key) => {
+  const yes = key === ' ' || key === 'ArrowUp';
+  if (yes) {
+    jump();
+  }
+  return yes;
+});
+addButton('뛰기', jump);
+
+function draw(dt, time) {
+  const ground = height * 0.78;
+  const speed = 300 + gone * 0.05;
+  if (state === '달리기') {
+    gone += speed * dt;
+    runner.v -= option.gravity * dt;
+    runner.y = Math.max(0, runner.y + runner.v * dt);
+    if (!runner.y) {
+      runner.v = 0;
+      runner.jumps = 0;
+    }
+    wait -= dt;
+    if (wait < 0) {
+      rocks.push({ x: width + 30, w: random(18, 44), h: random(24, 66) });
+      wait = random(0.75, 1.7);
+    }
+    for (const r of rocks) {
+      r.x -= speed * dt;
+      if (r.x < 104 && r.x + r.w > 76 && runner.y < r.h - 4) {
+        state = '부딪힘';
+        best = Math.max(best, gone);
+      }
+    }
+    rocks = rocks.filter((r) => r.x > -60);
+  }
+  clear('#fdf0d5');
+  for (let i = 0; i < 7; i++) {                          // 먼 산은 천천히 지나간다
+    const x = ((i * 190 - gone * 0.2) % 1330 + 1330) % 1330 - 190;
+    poly([{ x, y: ground }, { x: x + 120, y: ground - 110 - i % 3 * 30 }, { x: x + 250, y: ground }], '#e3d5b8');
+  }
+  box(0, ground, width, height - ground, '#8d6e4f');
+  for (const r of rocks) {
+    box(r.x, ground - r.h, r.w, r.h, '#52796f', 5);
+  }
+  const y = ground - runner.y;
+  box(74, y - 46, 32, 34, '#c1121f', 9);
+  dot(97, y - 37, 3, '#fff');
+  const leg = runner.y ? 6 : Math.sin(gone / 16) * 9;
+  line(84, y - 12, 84 + leg, y, '#780000', 5);
+  line(96, y - 12, 96 - leg, y, '#780000', 5);
+  write('거리 ' + Math.floor(gone / 50) + 'm   최고 ' + Math.floor(best / 50) + 'm', 16, 24, '#5b4636', 16);
+  if (state !== '달리기') {
+    write(state === '준비' ? '스페이스를 누르면 달립니다' : '부딪혔습니다. 다시 누르세요', width / 2, height * 0.35, '#5b4636', 21, 'center');
+  }
+}
+
+### 짝 맞추기
+카드를 둘씩 뒤집어 같은 그림을 찾습니다. 그림만 바꾸면 낱말 외우기가 됩니다.
+---
+const SETS = {
+  '과일': ['🍎', '🍌', '🍇', '🍓', '🍑', '🍉', '🍋', '🥝'],
+  '낱말': ['사과=apple', '물=water', '길=road', '시간=time', '꿈=dream', '문=door', '손=hand', '별=star'],
+  '도형': ['▲', '●', '■', '★', '◆', '♥', '♣', '♠']
+};
+let cards = [];
+let open = [];
+let tries = 0;
+let wait = 0;
+let kind = '과일';
+function load(name) {
+  kind = name;
+  cards = SETS[name].flatMap((t, pair) => t.split('=').concat(t.includes('=') ? [] : [t]).map((text) => ({ text, pair, flip: 0, done: false })));
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(random(0, i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  [open, tries, wait] = [[], 0, 0];
+}
+load('과일');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+const COLS = 4;
+const cell = () => ({ w: Math.min(130, (width - 20) / COLS), h: Math.min(110, (height - 50) / 4) });
+canvas.addEventListener('click', (e) => {
+  const c = cell();
+  const [x, y] = [Math.floor((e.offsetX - (width - c.w * COLS) / 2) / c.w), Math.floor((e.offsetY - 44) / c.h)];
+  const card = x >= 0 && x < COLS && y >= 0 ? cards[y * COLS + x] : null;
+  if (card && !card.done && !open.includes(card) && open.length < 2) {
+    open.push(card);
+    if (open.length === 2) {
+      tries++;
+      wait = 0.8;
+    }
+  }
+});
+
+function draw(dt) {
+  if (open.length === 2) {
+    wait -= dt;
+    if (wait < 0) {
+      if (open[0].pair === open[1].pair) {
+        open[0].done = open[1].done = true;
+      }
+      open = [];
+    }
+  }
+  clear('#264653');
+  const c = cell();
+  cards.forEach((card, i) => {
+    const up = card.done || open.includes(card);
+    card.flip += ((up ? 1 : 0) - card.flip) * Math.min(1, dt * 10);
+    const wide = Math.abs(Math.cos(card.flip * Math.PI)) * (c.w - 10);           // 폭을 줄였다 늘려 뒤집히는 것처럼
+    const [x, y] = [(width - c.w * COLS) / 2 + (i % COLS + 0.5) * c.w, 44 + (Math.floor(i / COLS) + 0.5) * c.h];
+    const front = card.flip > 0.5;
+    box(x - wide / 2, y - c.h / 2 + 5, wide, c.h - 10, front ? (card.done ? '#b7e4c7' : '#fff') : '#e9c46a', 8);
+    if (front && wide > c.w * 0.5) {
+      write(card.text, x, y, '#264653', Math.max(1, Math.min(c.h * 0.42, c.w / Math.max(2, card.text.length * 0.75))), 'center');
+    }
+  });
+  const left = cards.filter((k) => !k.done).length / 2;
+  write(left ? '남은 짝 ' + left + ',  해 본 횟수 ' + tries : tries + '번 만에 다 맞혔습니다!', width / 2, 22, '#fff', 16, 'center');
+}

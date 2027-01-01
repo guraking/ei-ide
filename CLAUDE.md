@@ -16,6 +16,7 @@
   - `kit/boot-servers/vuereact-verify` 「예제 찾기」 Vue · React 예제를 실제 Vue · React 로 돌려 확인하고 그림 · JavaScript 코드를 만드는 대본(`README.md`). 예제를 고치면 다시 돌린다(안 하면 `VueReactBenchCheck` 실패)
   - `kit/boot-servers/securitybench-verify` 「예제 찾기」 로그인 · 권한 예제를 실제 Spring Boot 3 · 2.7 로 띄워 동작 줄을 확인하는 대본(`README.md`). 예제를 고치면 두 버전 모두 다시 돌린다
   - `kit/boot-servers/filebench-verify` 「예제 찾기」 파일 처리 예제를 실제로 돌려(SFTP · SSH · 텔넷은 테스트 서버에 붙여) 창에 보일 결과 `results.json` 을 만드는 대본(`README.md`). 예제를 고치면 `run.sh -w` 로 다시 돌린다(안 하면 `FileBenchCheck` 실패)
+  - `kit/boot-servers/canvasbench-verify` 「캔버스 작업대」 예제를 실제 Chromium · Vue · React 로 돌려 확인하는 대본(`README.md`). 예제를 고치면 `--write` 로 다시 돌린다(안 하면 `CanvasBenchCheck` 실패)
   - `kit/boot-servers/apicall-verify` 「예제 찾기」 외부 API 호출 예제를 Spring Boot 3.5 · 2.7 로 컴파일하고 가짜 상대 서버를 호출해 「동작」 줄과 맞는지 보는 대본(`README.md`). 예제를 고치면 두 판 다 다시 돌린다
   - `kit/sync` 동기화 창(Git · SVN), 점검 `SyncCheck.java`
   - `kit/ko/apply_ko.py` 한국어 팩에 우리 번역 `kit/ko/override/<jar 안 경로>` 를 덮어 `bundled-plugins/localization-ko` 에 넣음(모양이 팩과 다르면 멈춤), 점검 `apply_ko_check.py`. 번역 기준은 `kit/ko/용어집.md`. 메뉴 · 단추도 한국어(2026-11-09부터, 우리 플러그인 `_ko` 도 같음)
