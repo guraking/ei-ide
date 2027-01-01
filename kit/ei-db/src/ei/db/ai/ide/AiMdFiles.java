@@ -37,7 +37,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** AI 대화의 정리(md)를 두는 폴더와, 모아 둔 정리를 보고 열고 지우는 「정리 목록」 창. */
+/** AI 대화의 정리(md)를 두는 폴더와, 모아 둔 정리나 지난 대화를 보고 열고 지우는 창. */
 final class AiMdFiles extends DialogWrapper {
   /** 폴더를 적어 두는 이름. IDE 의 것은 공통, 프로젝트의 것은 그 프로젝트에만. */
   private static final String KEY = "ei.db.ai.md";
@@ -91,17 +91,22 @@ final class AiMdFiles extends DialogWrapper {
     }
   }
 
+  /** 폴더에 있는 것들, 새것부터. */
+  interface Finder { List<AiMd.Saved> list(Path dir) throws IOException; }
+
   private final Path dir;
+  private final Finder finder;
   private final DefaultListModel<AiMd.Saved> model = new DefaultListModel<>();
   private final JBList<AiMd.Saved> list = new JBList<>(model);
   private final Action delete = new DialogWrapperAction(EiDbBundle.message("ai.md.list.delete")) {
     @Override protected void doAction(ActionEvent e) { delete(); }
   };
 
-  AiMdFiles(Project project) {
+  AiMdFiles(Project project, String title, Path dir, Finder finder) {
     super(project, true);
-    dir = dir(project);
-    setTitle(EiDbBundle.message("ai.md.list"));
+    this.dir = dir;
+    this.finder = finder;
+    setTitle(title);
     setOKButtonText(EiDbBundle.message("ai.md.list.open"));
     setCancelButtonText(EiDbBundle.message("ai.code.close"));
     init();
@@ -110,7 +115,7 @@ final class AiMdFiles extends DialogWrapper {
     load();
   }
 
-  /** 고른 정리 파일. 고르지 않았으면 null. */
+  /** 고른 파일. 고르지 않았으면 null. */
   @Nullable Path chosen() { return list.getSelectedValue() == null ? null : list.getSelectedValue().file(); }
 
   private void update() {
@@ -124,7 +129,7 @@ final class AiMdFiles extends DialogWrapper {
       List<AiMd.Saved> all = new ArrayList<>();
       String failed = null;
       try {
-        all = AiMd.list(dir);
+        all = finder.list(dir);
       }
       catch (IOException | RuntimeException e) {
         failed = AiChat.why(e);

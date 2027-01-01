@@ -47,7 +47,7 @@ final class AnswerKeep {
   static @Nullable String of(String name, String before, String after) {
     if (!can(name) || PUG.matcher(after).find()) return null;
     if (before.equals(after)) return after;
-    List<Hunks.Change> changes = PlanRun.changes(before, after);
+    List<Hunks.Change> changes = AnswerWhole.changes(before, after);
     if (changes.isEmpty()) return null;
     String[] old = before.split("\n", -1);
     String[] now = after.split("\n", -1);

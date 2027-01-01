@@ -92,8 +92,7 @@ public final class AiMemoCheck {
     has(s.md(), "# 주문 저장 오류", "1. 저장 중에 버튼을 잠글까요?\n   - 추천: 잠근다\n\n2. 이미");
     eq(s.notices(), List.of());
     eq(m.files().size(), 1);
-    // 되짚는 동안 처음 쓴 정리는 초안으로 남는다.
-    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]", "초안: 더 물을 것이 없는지 소스를 다시 보는 중"));
+    eq(SEEN, List.of("[검색 「save」]", "[src/OrderService.java (1~4줄)]", "다시: 더 물을 것이 없는지 소스를 다시 보는 중…"));
     has(GOT.get(2), "\"role\":\"tool\"", "\"tool_calls\"", "void save() {}");
     eq(m.msgs().getLast().content(), s.md());
 
@@ -136,7 +135,7 @@ public final class AiMemoCheck {
     s = memo(tools, asked, CODE, CODE).settle(asked, true, null);
     eq(s.md(), null);
     no(s.said().text(), "SEARCH", "lock()");
-    has(s.notices().toString(), "진행하라고 하지 않아", "말로만 답했습니다");
+    eq(s.notices(), List.of());
     s = memo(tools, asked, MD + "\n" + CODE).settle(asked, true, null);
     no(s.md(), "SEARCH");
     // 코드를 빼고 남은 제목과 토막도 정리에 두지 않는다.
@@ -158,17 +157,101 @@ public final class AiMemoCheck {
     eq(s.said().text(), "저장하는 메서드입니다.");
     eq(s.notices(), List.of());
 
-    // 코드: 빠진 파일을 한 번 더 받는다.
-    m = memo(tools, "진행", CODE, VUE);
-    AiMemo.Said c = m.code(MD);
-    has(c.text(), "lock()", "save(true)");
-    has(GOT.toString(), "코드가 답에 없다: Order.vue");
-    eq(m.msgs().getLast().content(), c.text());
-    c = memo(tools, "진행", "네, 고치겠습니다.", CODE + VUE).code(MD);
-    has(c.text(), "lock()", "save(true)");
-    eq(AiMemo.left(MD, c.text()), List.of());
-    c = memo(tools, "진행", "고칠 것이 없습니다.", "정말 없습니다.").code(MD);
-    eq(c.text(), "고칠 것이 없습니다.");
+    // 코드: 파일 하나를 받을 때마다 소스에 넣고, 남은 파일을 이어서 받는다.
+    Desk desk = new Desk();
+    m = memo(tools, "진행", CODE, VUE, "그대로");
+    AiMemo.Coded c = m.code(MD, desk);
+    eq(desk.got, List.of(CODE, VUE));
+    eq(c.left(), Map.of());
+    eq(c.failed(), "");
+    has(GOT.get(1), "남은 파일: src/Order.vue", "lock()");
+    no(GOT.get(1), "남은 파일: src/OrderService.java");
+    has(GOT.getLast(), "되짚는다");
+    // 고칠 것이 없다는 되짚기는 대화에 남기지 않는다.
+    eq(m.msgs().getLast().content(), VUE);
+    // 코드 없이 답하면 한 번 더 시키고, 한꺼번에 다 써도 받는다.
+    desk = new Desk();
+    eq(memo(tools, "진행", "네, 고치겠습니다.", CODE + VUE, "그대로").code(MD, desk).left(), Map.of());
+    eq(desk.got, List.of(CODE + VUE));
+    eq(GOT.size(), 3);
+    desk = new Desk();
+    c = memo(tools, "진행", "고칠 것이 없습니다.", "정말 없습니다.").code(MD, desk);
+    eq(c.said().text(), "고칠 것이 없습니다.");
+    eq(c.left().keySet(), List.of("src/OrderService.java", "src/Order.vue"));
+    eq(desk.got, List.of());
+    // 맞지 않는 곳은 다음 파일로 가기 전에 고치게 한다. 두 번까지다.
+    desk = new Desk("SEARCH 를 찾지 못했다 1", "SEARCH 를 찾지 못했다 2", "SEARCH 를 찾지 못했다 3", "");
+    memo(tools, "진행", CODE, CODE.replace("lock", "tryLock"), CODE, VUE, "그대로").code(MD, desk);
+    eq(desk.got.size(), 4);
+    eq(desk.fixes, List.of(false, true, true, false));
+    has(GOT.get(2), "찾지 못했다 2");
+    no(GOT.toString(), "찾지 못했다 3");
+    // 고칠 것이 없다는 파일은 까닭과 함께 넘긴다.
+    desk = new Desk();
+    c = memo(tools, "진행", CODE, "- src/Order.vue: 이미 잠그고 있어 고칠 것이 없습니다.", "그대로").code(MD, desk);
+    eq(c.left(), Map.of("src/Order.vue", "src/Order.vue: 이미 잠그고 있어 고칠 것이 없습니다."));
+    // 남은 파일 대신 같은 파일만 또 쓰면 그만 묻는다.
+    c = memo(tools, "진행", CODE, CODE, CODE, "그대로").code(MD, new Desk());
+    eq(c.left(), Map.of("src/Order.vue", ""));
+    eq(GOT.size(), 4);
+    // 다른 파일과 맞지 않는 것은 다 쓴 뒤에 고치게 하고, 그대로면 되풀이해 묻지 않는다.
+    desk = new Desk();
+    desk.later = "Order.vue 가 부르는 lock 이 없다";
+    memo(tools, "진행", CODE, VUE, CODE, "그대로").code(MD, desk);
+    has(GOT.get(1), "이것도 맞아야 한다", "lock 이 없다");
+    has(GOT.get(2), "틀린 곳만");
+    eq(GOT.size(), 4);
+    has(GOT.getLast(), "되짚는다");
+    // 되짚어 찾은 것도 소스에 넣는다.
+    desk = new Desk();
+    memo(tools, "진행", CODE + VUE, "틀린 곳이 있다.\n\n" + CODE).code(MD, desk);
+    eq(desk.got.size(), 2);
+    // 엔진이 끊겨도 앞에서 고친 것은 남는다.
+    desk = new Desk();
+    m = memo(tools, "진행", CODE, "OVER", "OVER");
+    c = m.code(MD, desk);
+    has(c.failed(), "길이를 넘었습니다");
+    eq(c.left(), Map.of("src/Order.vue", ""));
+    eq(m.msgs().getLast().content(), CODE);
+    eq(memo(tools, "진행", CODE + VUE, "OVER", "OVER").code(MD, new Desk()).left(), Map.of());
+    // 컴파일 에러는 고치게 하고, 같은 에러가 또 나오면 그만 묻는다.
+    desk = new Desk();
+    desk.builds.addAll(List.of("OrderService.java 2: cannot find symbol lock", "", "남으면 안 됨"));
+    memo(tools, "진행", CODE + VUE, "그대로", CODE).code(MD, desk);
+    has(GOT.getLast(), "컴파일했다", "cannot find symbol lock");
+    eq(desk.got.size(), 2);
+    eq(desk.builds.size(), 1);
+    desk = new Desk();
+    desk.builds.addAll(List.of("에러 1", "에러 1", "에러 1"));
+    memo(tools, "진행", CODE + VUE, "그대로", CODE, CODE).code(MD, desk);
+    eq(GOT.size(), 3);
+    desk = new Desk();
+    desk.builds.addAll(List.of("에러 1", "에러 2", "에러 3", "에러 4", "에러 5"));
+    memo(tools, "진행", CODE + VUE, "그대로", CODE, CODE, CODE, CODE).code(MD, desk);
+    eq(GOT.size(), 5);
+    // 길이 한도에서 끊긴 답은 끝까지 쓴 묶음만 넣고 이어서 받는다.
+    desk = new Desk();
+    eq(memo(tools, "진행", "CUT " + CODE + VUE.substring(0, VUE.indexOf("save(true)")), VUE, "그대로").code(MD, desk).left(), Map.of());
+    eq(desk.fixes, List.of(false, true));
+    no(desk.got.get(0), "Order.vue\n<<<");
+    has(GOT.get(1), "끊겼다");
+    String fenced = "```java\nclass A {}\n```\n";
+    eq(AiMemo.finished(fenced + "```java\nclass B {"), fenced);
+    eq(AiMemo.finished(fenced + "a.vue\n```vue\n<<<<<<< SEARCH\nb"), fenced + "a.vue\n");
+    eq(AiMemo.finished(CODE), CODE);
+    // 정리 없이 바로 쓰는 일은 되짚지 않는다.
+    memo(tools, "진행", CODE).code("", new Desk());
+    eq(GOT.size(), 1);
+    // 이름만 적었거나 경로를 달리 적은 파일, 이름이 같은 두 파일.
+    eq(AiMemo.left(MD, java.util.Set.of("D:/a/src/order.vue", "D:/a/web/OrderService.java"), Map.of()), Map.of());
+    String twins = "## 고칠 곳\n- a/index.vue: x\n- b/index.vue: y\n- `.../c/Dto.java` z\n";
+    eq(AiMemo.left(twins, java.util.Set.of("D:/p/a/index.vue", "D:/p/c/Dto.java"), Map.of()).keySet(), List.of("b/index.vue"));
+    // 고친 파일은 도구로 다시 읽어도 고친 글이다.
+    AiTools edited = new AiTools(Map.of("src/OrderService.java", root.resolve("src/OrderService.java")), Map.of(), null, 0, STOP::get);
+    edited.put("src/OrderService.java", root.resolve("src/OrderService.java"), "class OrderService {\r\n  void lock() {}\r\n}");
+    edited.put("src\\OrderDto.java", root.resolve("src/OrderDto.java"), "class OrderDto { lock }");
+    has(edited.search("lock", ""), "src/OrderService.java", "src/OrderDto.java", "2건");
+    no(edited.read("src/OrderService.java", 1, 10), "save()", "\r");
 
     // 보이기 전에 되짚는다: 처음 쓴 정리와, 더 물을 것이 없다는 정리.
     String three = MD + "3. 저장에 실패하면 버튼을 다시 풀까요?\n   추천: 푼다\n";
@@ -195,24 +278,14 @@ public final class AiMemoCheck {
     has(GOT.get(1), "src/views/Order.vue (이름이 같은 파일: src/Order.vue)");
     has(s.md(), "- src/Order.vue save");
     eq(s.notices(), List.of());
-    s = memo(tools, asked, lost, lost, "그대로").settle(asked, true, null);
-    has(s.notices().toString(), "소스에서 찾지 못한", "src/views/Order.vue");
+    eq(memo(tools, asked, lost, lost, "그대로").settle(asked, true, null).notices(), List.of());
+    // 다시 쓰게 하다 엔진이 끊겨도 처음 쓴 정리는 남는다.
+    eq(AiMd.questions(memo(tools, asked, lost, "OVER", "OVER", "그대로").settle(asked, true, null).md()), 2);
 
     // 다 정해진 뒤에 말을 더 적어도 정리를 고쳐 쓴다.
     AiMemo.Paper over = AiMemo.unsaved(null, AiMd.shaped(none), asked);
     s = memo(tools, "엑셀에도 넣어줘", none.replace("- 없음", "1. 엑셀 어느 칸에 넣을까요?")).settle("엑셀에도 넣어줘", true, over);
     eq(AiMd.questions(s.md()), 1);
-
-    // 쓴 코드도 되짚어 틀린 곳을 앞 답에 넣는다.
-    m = memo(tools, "진행", CODE + VUE, "틀린 곳이 있다.\n\nsrc/OrderService.java\n<<<<<<< SEARCH\nvoid save() { lock(); }\n=======\nvoid save() { tryLock(); }\n>>>>>>> REPLACE\n");
-    c = m.code(MD);
-    has(c.text(), "tryLock()", "save(true)");
-    no(c.text(), "{ lock()", "틀린 곳이");
-    has(GOT.getLast(), "되짚는다");
-    has(SEEN.toString(), "초안: 쓴 코드를 정리와 맞춰 보는 중");
-    eq(m.msgs().getLast().content(), c.text());
-    eq(memo(tools, "진행", CODE + VUE, "그대로").code(MD).text(), CODE + VUE);
-    eq(memo(tools, "진행", CODE + VUE, "OVER", "OVER").code(MD).text(), CODE + VUE);
 
     // 빈 답 · 끊긴 답 · 너무 긴 글은 한 번 다시 한다.
     eq(memo(tools, "a", "", "b").say().text(), "b");
@@ -271,6 +344,28 @@ public final class AiMemoCheck {
     STOP.set(false);
   }
 
+  /** 소스인 척하는 것. wrong 은 넣을 때마다 차례로 짚을 것. */
+  private static final class Desk implements AiMemo.Hands {
+    final List<String> got = new ArrayList<>();
+    final List<Boolean> fixes = new ArrayList<>();
+    final Deque<String> wrong;
+    final java.util.Set<String> files = new java.util.LinkedHashSet<>();
+    final Deque<String> builds = new ArrayDeque<>();
+    String later = "";
+
+    @Override public String built() { return builds.isEmpty() ? "" : builds.poll(); }
+
+    Desk(String... wrong) { this.wrong = new ArrayDeque<>(List.of(wrong)); }
+
+    @Override
+    public AiMemo.Put put(String answer, boolean fix) {
+      got.add(answer);
+      fixes.add(fix);
+      for (String f : List.of("src/OrderService.java", "src/Order.vue")) if (answer.contains(f)) files.add("D:/p/" + f);
+      return new AiMemo.Put(new java.util.LinkedHashSet<>(files), wrong.isEmpty() ? "" : wrong.poll(), later);
+    }
+  }
+
   private static AiMemo memo(AiTools tools, String question, String... say) {
     SAY.clear();
     SAY.addAll(List.of(say));
@@ -282,8 +377,7 @@ public final class AiMemoCheck {
       @Override public void read(int percent) {}
       @Override public void timings(Object timings, List<AiChat.Message> sent) {}
       @Override public void found(List<String> labels) { SEEN.add(labels.toString()); }
-      @Override public void again(String why) {}
-      @Override public void hold(String why) { SEEN.add("초안: " + why); }
+      @Override public void again(String why) { SEEN.add("다시: " + why); }
       @Override public void traced(String what, String sent, String received) {
         if (sent.isBlank() && !received.isBlank()) eq("보낸 글이 기록에 없음: " + received, "");
       }

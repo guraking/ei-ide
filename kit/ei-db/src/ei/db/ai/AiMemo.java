@@ -9,8 +9,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -25,15 +27,27 @@ public final class AiMemo {
     /** 엔진이 보낸 글을 읽은 정도(%). */
     void read(int percent);
     void timings(Object timings, List<AiChat.Message> sent);
-    /** 도구로 찾아 읽은 것들. 지금까지 보이던 글은 답이 아니다. */
+    /** 도구로 찾아 읽은 것들. 지금까지 받은 글은 답이 아니다. */
     void found(List<String> labels);
-    /** 지금까지 보이던 글을 버리고 다시 받는다. */
+    /** 지금까지 받은 글은 답이 아니다. 무엇을 하는지 알리고 다시 받는다. */
     void again(String why);
-    /** 지금까지 보이던 답은 쓸 만하다. 초안으로 두고 그것을 고친 답을 다시 받는다. */
-    default void hold(String why) { again(why); }
     /** 보낸 글과 받은 글을 기록한다. */
     void traced(String what, String sent, String received);
   }
+
+  /** 고친 코드를 받을 때마다 바로 소스에 넣어 보는 일. */
+  public interface Hands {
+    /** answer 의 코드를 지금 소스에 넣는다. fix 면 바로 앞에서 맞지 않는다고 짚은 것을 고친 답이다. */
+    Put put(String answer, boolean fix) throws IOException, InterruptedException;
+    /** 지금까지 고친 소스를 컴파일해 본다. 새로 생긴 에러를 돌려주고, 없거나 해 보지 못했으면 빈 글이다. */
+    String built() throws InterruptedException;
+  }
+
+  /** 넣어 본 결과. files: 지금까지 고치거나 만든 파일들의 경로, wrong: 바로 고칠 것, later: 남은 파일까지 고치면 맞을 수 있는 것. 없으면 빈 글. */
+  public record Put(Set<String> files, String wrong, String later) {}
+
+  /** 코드를 받은 결과. left: 정리에 있는데 고치지 않은 파일 → AI 가 적은 까닭(없으면 빈 글), failed: 엔진이 답하지 못해 그만둔 까닭(없으면 빈 글). */
+  public record Coded(Said said, Map<String, String> left, String failed) {}
 
   /** 받은 답. stopped 면 사용자가 멈췄거나 끊겨서 끝까지 받지 못했다. */
   public record Said(String text, boolean stopped) {}
@@ -72,12 +86,21 @@ public final class AiMemo {
   private static final int ROUNDS = 60;
   /** 이미 본 것만 되풀이해서 부르는 차례가 이만큼이면 그만 찾게 한다. */
   private static final int REPEATS = 3;
+  /** 맞지 않는 곳을 잇달아 다시 묻는 횟수. */
+  private static final int FIXES = 2;
+  /** 파일끼리 맞지 않는 곳, 컴파일 에러를 고치게 하는 횟수. */
+  private static final int BUILDS = 3;
+  /** 남은 파일이 줄지 않는 답이 이만큼 이어지면 그 파일을 넘긴다. */
+  private static final int STILL = 2;
+  /** 다시 묻고도 답을 받을 자리(글자). */
+  private static final int ROOM = 2_000;
   private static final String STOPPED = "(사용자가 답을 멈췄다.)";
   private static final String CUT = "(끊긴 답이라 버렸다.)";
   private static final String SHORTER = "앞의 답은 길이 한도에서 끊겨 버렸다. 길게 되짚지 말고, 더 볼 것이 있으면 필요한 도구만 부르고 다 보았으면 답을 쓴다.";
   private static final String LOOPED = "앞의 답은 같은 글을 되풀이해서 끊었다. 되풀이한 글은 다시 쓰지 않는다. 더 볼 것이 있으면 도구를 부르고 다 보았으면 답을 쓴다.";
   private static final String TYPED = "방금 쓴 도구 호출은 글로 찍혀 돌지 않았다. 더 볼 것이 있으면 글로 적지 말고 도구를 부르고, 다 보았으면 답을 처음부터 쓴다.";
   private static final String UNTYPED = "(글로 찍힌 도구 호출이라 버렸다.)";
+  private static final String UNFINISHED = "앞의 답은 길이 한도에서 끊겼다. 끝까지 쓴 묶음까지만 소스에 넣었다. 끊긴 묶음부터 더 작게 나눠 이어서 쓴다.\n";
   private static final String BLANK = "답이 비어 있다. 지금까지 읽은 것으로 답을 쓴다.";
   private static final String ENOUGH = "더 찾지 않는다. 지금까지 읽은 것으로 답을 쓴다. 확인하지 못한 것은 확인하지 못했다고 적는다.";
 
@@ -90,13 +113,13 @@ public final class AiMemo {
       4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
       소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
       더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
-  /** 쓴 코드를 보이기 전에 스스로 되짚게 하는 글. */
+  /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
-      방금 쓴 코드를 보이기 전에 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
+      정리에 적은 파일을 다 썼다. 끝내기 전에 지금까지 쓴 코드를 모두 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
       1. 정리의 한 줄 한 줄마다(특히 「정해진 것」) 그 줄을 지키는 코드를 짚고, 실제로 들어올 값을 넣어 끝까지 따라간다. 처음 온 것만 보지 말고 없는 것, 여럿, 또 온 것, 순서가 바뀐 것, 실패한 것도 넣어 본다. 결과가 그 줄과 다르면 틀린 것이다.
-      2. 새로 쓴 import · 메서드 · 칼럼 가운데 소스에서 본 적이 없는 것은 도구로 찾아 확인한다.
+      2. 파일끼리 맞는지 본다: 부르는 이름 · 파라미터 · 필드 · 쿼리 id · 응답에 담는 값. 새로 쓴 import · 메서드 · 칼럼 가운데 소스에서 본 적이 없는 것은 도구로 찾아 확인한다.
       3. 고친 기존 메서드와 쿼리를 부르는 다른 곳에서 결과가 달라지는지 본다. 시키지 않은 것이 달라지면 되돌린다.
-      틀린 곳이 없으면 「그대로」 라고만 쓴다. 있으면 틀린 곳만 고치는 꼴대로 쓴다. 방금 쓴 코드를 고칠 때는 SEARCH 에 방금 쓴 줄을 적고, 새 파일은 통째로 다시 써도 된다. 맞는 코드는 다시 쓰지 않는다.""";
+      틀린 곳이 없으면 「그대로」 라고만 쓴다. 있으면 틀린 곳만 고치는 꼴대로 쓴다. 이번에는 파일이 여럿이어도 된다. 쓴 코드는 이미 소스에 들어 있으니 SEARCH 에는 지금 소스의 줄을 적는다.""";
   /** 되짚어도 고칠 것이 없다는 답. */
   private static final Pattern SAME = Pattern.compile("[\\s「\"'*`]*그대로[\\s\\S]{0,80}");
 
@@ -242,7 +265,8 @@ public final class AiMemo {
         if (stop.get()) text = STOPPED;
         else if (AiTools.given(msgs, c, text = tools.run(c))) text = AiTools.SAME;
         else {
-          fresh = true;
+          // 읽지 못한 호출을 되풀이해도 그만 찾게 한다.
+          fresh |= c.args() != null;
           if (!tools.label().isEmpty()) labels.add(tools.label());
           if (used + text.length() / AiTools.PER_TOKEN > AiTools.brim(limit)) used = AiTools.forget(msgs, done, used + text.length() / AiTools.PER_TOKEN, limit) - text.length() / AiTools.PER_TOKEN;
           if (used + text.length() / AiTools.PER_TOKEN > AiTools.brim(limit)) {
@@ -311,28 +335,21 @@ public final class AiMemo {
     if (!wrong.isEmpty()) {
       int size = msgs.size();
       AiCuts.note("정리 다시 받기", String.join(" / ", wrong));
-      if (AiMd.is(r.text())) view.hold("빠진 것을 채워 정리를 다시 쓰는 중");
-      else view.again("정리를 쓰는 중…");
-      Said s = ask(wrong.equals(List.of(AiMd.AGAIN)) ? AiMd.AGAIN
+      view.again("정리를 쓰는 중…");
+      Said s = second(wrong.equals(List.of(AiMd.AGAIN)) ? AiMd.AGAIN
                    : "앞의 정리에 빠진 것이 있다.\n\n- " + String.join("\n- ", wrong) + "\n\n바로잡아 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
-      boolean better = !s.stopped() && AiMd.is(s.text()) && (!AiMd.is(r.text()) || wrong(s.text(), question, was, wants).size() <= wrong.size());
+      boolean better = s != null && !s.stopped() && AiMd.is(s.text()) && (!AiMd.is(r.text()) || wrong(s.text(), question, was, wants).size() <= wrong.size());
       if (better) r = s;
       else back(size, r.text());
       // 앞의 답은 온전하다. 다시 쓰던 것만 멈춘 것이다.
-      if (s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
+      if (s != null && s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
     if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants);
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
-    if (bare.lines() > 0) {
-      AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");
-      notices.add("아직 진행하라고 하지 않아 AI 가 적은 코드 " + bare.lines() + "줄은 뺐습니다. 「진행」 뒤에 다시 씁니다.");
-    }
+    if (bare.lines() > 0) AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");
     if (!AiMd.is(bare.text())) {
-      if (wants) {
-        AiCuts.note("정리 없음", "다시 물어도 정리를 쓰지 않아 받은 글을 그대로 보임");
-        notices.add("AI 가 정리를 쓰지 않고 말로만 답했습니다. 「정리해줘」 라고 하면 다시 씁니다.");
-      }
+      if (wants) AiCuts.note("정리 없음", "다시 물어도 정리를 쓰지 않아 받은 글을 그대로 보임");
       back(msgs.size(), bare.text());
       return new Settled(null, new Said(bare.text(), false), notices);
     }
@@ -355,10 +372,7 @@ public final class AiMemo {
       notices.add("앞에서 정해진 것이 바뀌었습니다. 바꾸신 것이 맞는지 봐 주세요:\n- " + String.join("\n- ", flipped));
     }
     List<String> absent = absent(md);
-    if (!absent.isEmpty()) {
-      AiCuts.note("없는 파일", String.join(" / ", absent));
-      notices.add("「고칠 곳」 에 적은 파일 가운데 소스에서 찾지 못한 것이 있습니다:\n- " + String.join("\n- ", absent));
-    }
+    if (!absent.isEmpty()) AiCuts.note("없는 파일", "다시 물어도 고칠 곳에 남음: " + String.join(" / ", absent));
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
   }
@@ -368,7 +382,7 @@ public final class AiMemo {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
     int size = msgs.size();
-    view.hold("더 물을 것이 없는지 소스를 다시 보는 중");
+    view.again("더 물을 것이 없는지 소스를 다시 보는 중…");
     Said s = second(REVIEW);
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
@@ -445,53 +459,164 @@ public final class AiMemo {
 
   // ── 코드 ──
 
-  /** 정리 md 대로 고친 코드를 받는다. 코드 없이 답했거나 정리에 적은 파일이 빠졌으면 한 번씩 다시 묻는다. md 가 비었으면 정리 없이 바로 쓰는 일이다. */
-  public Said code(String md) throws IOException, InterruptedException {
+  /**
+   * 정리 md 대로 고친 코드를 파일 하나씩 받아 그때마다 hands 로 소스에 넣는다. 맞지 않으면 바로 고치게 하고, 다 쓰면 한 번 되짚게 한다.
+   * 한꺼번에 여러 파일을 쓴 답도 받는다. md 가 비었으면 정리 없이 바로 쓰는 일이다.
+   */
+  public Coded code(String md, Hands hands) throws IOException, InterruptedException {
+    Map<String, String> passed = new LinkedHashMap<>();
     Said r = headed(say());
-    if (r.stopped()) return r;
-    if (!written(r.text())) {
+    if (!stop.get() && !written(r.text())) {
       int size = msgs.size();
       AiCuts.note("코드 없음", "진행하라고 했는데 코드 없이 답해 다시 물음");
       view.again("코드를 쓰는 중…");
-      Said s = headed(ask("진행하라는 말을 받았다. 정리나 설명을 다시 쓰지 말고 고치는 꼴대로 코드를 지금 쓴다. 정말 고칠 것이 없으면 까닭을 한 줄로 적는다."));
-      if (s.stopped() || written(s.text())) r = s;
-      else back(size, r.text());
-      if (r.stopped()) return r;
+      Said s = more("진행하라는 말을 받았다. 정리나 설명을 다시 쓰지 말고 고치는 꼴대로 코드를 지금 쓴다. 정말 고칠 것이 없으면 까닭을 한 줄로 적는다.");
+      if (s != null && (stop.get() || written(s.text()))) r = s;
+      else if (s != null) back(size, r.text());
     }
-    if (!written(r.text())) return r;
-    r = finished(md, r);
-    return md.isBlank() || r.stopped() ? r : proved(r);
+    if (stop.get() || !written(r.text())) return new Coded(new Said(r.text(), stop.get()), left(md, Set.of(), passed), failed);
+    Put p = put(hands, r);
+    int still = 0;
+    for (List<String> rest = rest(md, p, passed); going() && !rest.isEmpty(); ) {
+      Said s = more("[Moa] 소스에 넣었다. 남은 파일: " + String.join(", ", rest) + "\n" + (p.later().isBlank() ? "" : "남은 파일까지 고친 뒤에는 이것도 맞아야 한다.\n" + p.later().strip() + "\n")
+                    + "이 가운데 불리는 쪽 파일 하나만 이어서 쓴다. 이미 쓴 파일은 다시 쓰지 않는다. 정말 고칠 것이 없는 파일이면 파일 이름과 까닭을 한 줄로 적는다.");
+      if (!going()) break;
+      if (written(s.text())) {
+        p = put(hands, s);
+        still = rest(md, p, passed).size() < rest.size() ? 0 : still + 1;
+        if (still == STILL) {
+          AiCuts.note("고치지 않은 파일", STILL + "번 물어도 다른 파일만 써서 넘김: " + rest.get(0));
+          passed.put(rest.get(0), "");
+          still = 0;
+        }
+      }
+      else {
+        List<String> no = new ArrayList<>(rest);
+        no.removeIf(f -> !s.text().contains(name(f)));
+        if (no.isEmpty()) no.add(rest.get(0));
+        for (String f : no) passed.put(f, why(s.text(), name(f)));
+        AiCuts.note("고치지 않은 파일", "AI 가 코드 없이 답해 넘김: " + String.join(", ", no) + " / " + s.text());
+      }
+      rest = rest(md, p, passed);
+    }
+    String asked = "";
+    for (int go = 0; go < BUILDS && going() && !p.later().isBlank() && !p.later().equals(asked); go++) {
+      asked = p.later();
+      Said s = more(asked.strip() + "\n틀린 곳만 고치는 꼴대로 고친다. SEARCH 에는 지금 소스의 줄을 적는다. 그대로 두어야 맞는 것이면 까닭만 한 줄로 적는다.");
+      if (!going() || !written(s.text())) break;
+      p = put(hands, s);
+    }
+    if (going() && !md.isBlank()) p = proved(hands, p);
+    String told = "";
+    // 엔진이 답하지 못해 그만둬도 다 쓴 코드면 컴파일은 해 본다.
+    for (int go = 0; !stop.get() && (failed.isEmpty() || rest(md, p, passed).isEmpty()); go++) {
+      String errors = hands.built();
+      if (errors.isBlank() || !going()) break;
+      if (go == BUILDS || errors.equals(told)) {
+        AiCuts.note("컴파일 에러", go == BUILDS ? BUILDS + "번 고쳐도 남음" : "고쳐도 같은 에러라 그만 물음");
+        break;
+      }
+      told = errors;
+      Said s = more("[Moa] 고친 소스를 임시 폴더에서 컴파일했다. 고치기 전에는 없던 에러다.\n" + errors.strip() + "\n원인이 있는 파일을 고치는 꼴대로 고친다. 이번에는 파일이 여럿이어도 된다. SEARCH 에는 지금 소스의 줄을 적는다. 이름을 지어내지 말고, 모르는 것은 도구로 찾아본다.");
+      if (!going() || !written(s.text())) break;
+      p = put(hands, s);
+    }
+    return new Coded(new Said(msgs.getLast().content(), stop.get()), left(md, p.files(), passed), failed);
   }
 
-  /** 되짚어 틀린 곳을 고친 답. 고칠 것이 없거나 받지 못했으면 그대로다. */
-  private Said proved(Said r) throws InterruptedException {
+  /** 엔진이 답하지 못했거나 더 물을 자리가 없어 그만둔 까닭. 없으면 빈 글. */
+  private String failed = "";
+
+  private boolean going() { return !stop.get() && failed.isEmpty(); }
+
+  /** 답을 소스에 넣고, 맞지 않는 곳은 바로 고치게 한다. */
+  private Put put(Hands hands, Said r) throws IOException, InterruptedException {
+    Put p = hands.put(whole(r), false);
+    for (int go = 0; go < FIXES && going() && (cut(r) || !p.wrong().isBlank()); go++) {
+      Said s = more((cut(r) ? UNFINISHED : "") + p.wrong());
+      if (!going()) break;
+      r = s;
+      if (!written(s.text())) {
+        AiCuts.note("맞지 않는 곳", "AI 가 고치지 않고 답함: " + s.text());
+        break;
+      }
+      p = hands.put(whole(s), true);
+    }
+    return p;
+  }
+
+  /** 사용자가 멈춘 것이 아니라 길이 한도에서 끊긴 답인가. */
+  private boolean cut(Said s) { return s.stopped() && !stop.get(); }
+
+  /** 끊긴 답이면 끝까지 쓴 묶음과 코드 블록까지만. */
+  private String whole(Said s) { return cut(s) ? finished(s.text()) : s.text(); }
+
+  static String finished(String text) {
+    int open = text.lastIndexOf("<<<<<<<");
+    String out = open >= 0 && text.indexOf(">>>>>>>", open) < 0 ? text.substring(0, open) : text;
+    boolean fenced = out.lines().filter(l -> l.strip().startsWith("```")).count() % 2 == 1;
+    // 묶음을 잘라 냈으면 그 묶음을 연 줄만 남는다.
+    return fenced ? out.substring(0, out.lastIndexOf("```")) : out;
+  }
+
+  /** 다 쓴 뒤 한 번 되짚어 틀린 곳을 고치게 한다. */
+  private Put proved(Hands hands, Put p) throws IOException, InterruptedException {
     int size = msgs.size();
-    view.hold("쓴 코드를 정리와 맞춰 보는 중");
-    Said s = second(PROOF);
-    boolean fixes = s != null && !s.stopped() && written(s.text());
-    String both = fixes ? AiEdits.amended(r.text(), AiEdits.headed(s.text())) : r.text();
-    AiCuts.note("코드 되짚기", fixes ? "틀린 곳을 고쳐 앞 답에 넣음" : s == null ? "답을 받지 못함" : s.stopped() ? "끝까지 받지 못해 앞 답을 씀" : "고칠 것이 없다고 함");
-    back(size, both);
-    return new Said(both, stop.get());
+    String last = msgs.getLast().content();
+    view.again("쓴 코드를 정리와 맞춰 보는 중…");
+    Said s = more(PROOF);
+    boolean fixes = going() && written(s.text());
+    AiCuts.note("코드 되짚기", fixes ? "틀린 곳을 고침" : going() ? "고칠 것이 없다고 함" : "끝까지 받지 못함");
+    if (fixes) return put(hands, s);
+    back(size, last);
+    return p;
   }
 
-  /** 정리에 적은 파일이 빠졌으면 한 번 더 받아 이은 답. */
-  private Said finished(String md, Said r) throws IOException, InterruptedException {
-    List<String> left = left(md, r.text());
-    if (left.isEmpty()) return r;
+  /** 이어서 묻는다. 물을 자리가 없거나 엔진이 답하지 못하면 물은 것을 없던 일로 하고 null 을 돌려주며 failed 에 까닭을 남긴다. 앞에서 고친 파일은 그대로 쓴다. */
+  private @Nullable Said more(String text) throws InterruptedException {
+    used = AiTools.forget(msgs, 0, used, limit);
+    if (left() - text.length() <= ROOM) {
+      AiCuts.note("자리 모자람", "더 묻지 못함: " + text);
+      failed = "모델이 한 번에 읽는 길이를 다 써서 여기서 멈췄습니다.";
+      return null;
+    }
     int size = msgs.size();
-    AiCuts.note("빠진 파일", "정리에 있는데 코드가 없어 다시 물음: " + String.join(", ", left));
-    view.hold("빠진 파일을 마저 쓰는 중");
-    Said s = headed(ask("정리에 고치거나 만들기로 적은 이 파일의 코드가 답에 없다: " + String.join(", ", left) + "\n이 파일들의 코드만 이어서 쓴다. 이미 쓴 것은 다시 쓰지 않는다. 정말 고칠 것이 없으면 파일마다 까닭을 한 줄로 적는다."));
-    String both = s.stopped() || s.text().isBlank() ? r.text() : AiEdits.once(r.text().stripTrailing() + "\n\n" + s.text());
-    back(size, both);
-    return new Said(both, stop.get());
+    String last = msgs.getLast().content();
+    try {
+      return headed(ask(text));
+    }
+    catch (IOException e) {
+      failed = AiChat.why(e);
+      AiCuts.note("실패", "더 묻지 못함: " + failed);
+      back(size, last);
+      return null;
+    }
   }
 
-  /** 정리에 고치거나 만들기로 적었는데 답에 이름이 없는 파일들. */
-  public static List<String> left(String md, String answer) {
-    List<String> out = new ArrayList<>();
-    for (String name : AiMd.files(md)) if (!answer.contains(name)) out.add(name);
+  /** 코드 없이 답한 글에서 이 파일을 두고 한 말. */
+  private static String why(String text, String name) {
+    for (String l : text.split("\\R")) if (l.contains(name)) return l.strip().replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", "");
+    return text.strip().lines().findFirst().orElse("").strip();
+  }
+
+  private static String name(String path) { return path.substring(path.lastIndexOf('/') + 1); }
+
+  /** 아직 쓰지 않았고 AI 가 고칠 것이 없다고 하지도 않은 파일들. */
+  private static List<String> rest(String md, Put p, Map<String, String> passed) {
+    List<String> out = new ArrayList<>(left(md, p.files(), passed).keySet());
+    out.removeAll(passed.keySet());
+    return out;
+  }
+
+  /** 정리에 고치거나 만들기로 적었는데 done(경로들)에 없는 파일 → 까닭(passed 에 없으면 빈 글). */
+  static Map<String, String> left(String md, Set<String> done, Map<String, String> passed) {
+    Map<String, String> out = new LinkedHashMap<>();
+    Set<String> all = AiMd.targets(md);
+    for (String t : all) {
+      // 이름이 같은 파일이 정리에 하나뿐이면 경로를 달리 적었어도 그 파일이다.
+      boolean one = all.stream().filter(o -> name(o).equalsIgnoreCase(name(t))).count() == 1;
+      if (done.stream().noneMatch(d -> ("/" + d).toLowerCase().endsWith("/" + t.toLowerCase()) || one && name(d).equalsIgnoreCase(name(t)))) out.put(t, passed.getOrDefault(t, ""));
+    }
     return out;
   }
 

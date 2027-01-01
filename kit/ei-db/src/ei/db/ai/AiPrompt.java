@@ -117,7 +117,7 @@ public final class AiPrompt {
   public static String schema(List<Table> tables) {
     if (tables.isEmpty()) return "";
     StringBuilder b = new StringBuilder("[테이블]\n");
-    int cut = 0;
+    List<String> cut = new ArrayList<>();
     for (Table t : tables) {
       StringBuilder one = new StringBuilder(t.name());
       if (t.comment() != null && !t.comment().isBlank()) one.append("  -- ").append(t.comment().strip());
@@ -129,12 +129,13 @@ public final class AiPrompt {
         one.append('\n');
       }
       if (b.length() + one.length() > SCHEMA_LIMIT) {
-        cut++;
+        cut.add(t.name());
         continue;
       }
       b.append(one);
     }
-    if (cut > 0) b.append("(텍스트가 길어 테이블 ").append(cut).append("개는 뺐습니다)\n");
+    if (!cut.isEmpty()) b.append("(텍스트가 길어 뺀 테이블: ").append(String.join(", ", cut)).append(")\n");
+    AiCuts.left("테이블 구조 " + SCHEMA_LIMIT + "자", cut);
     return b.toString();
   }
 

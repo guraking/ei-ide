@@ -86,6 +86,23 @@ public final class AnswerWholeCheck {
     </style>
     """;
 
+  /** 앞에서 넣은 묶음을 또 쓴 답. */
+  private static void repeated() {
+    String block = "<<<<<<< SEARCH\n  a();\n=======\n  a();\n  b();\n>>>>>>> REPLACE";
+    String was = "void x() {\n  a();\n}\n";
+    String now = "void x() {\n  a();\n  b();\n}\n";
+    eq(AnswerWhole.unrepeated("A.java\n" + block + "\n끝", was, now, List.of(now)), "A.java\n\n끝");
+    // 같은 줄이 다른 메서드나 다른 파일에도 있으면 거기 넣을 것일 수 있다.
+    eq(AnswerWhole.unrepeated(block, was, now, List.of(now + "void y() {\n  a();\n}\n")), block);
+    eq(AnswerWhole.unrepeated(block, was, now, List.of(now, was)), block);
+    // 아직 넣지 않았거나, 원래 있던 줄이다.
+    eq(AnswerWhole.unrepeated(block, was, was, List.of(was)), block);
+    eq(AnswerWhole.unrepeated(block, now, now, List.of(now)), block);
+    // 고친 묶음을 그대로 또 쓰면 SEARCH 는 이제 없다.
+    String change = "<<<<<<< SEARCH\n  a();\n=======\n  c();\n>>>>>>> REPLACE";
+    eq(AnswerWhole.unrepeated(change, was, was.replace("a()", "c()"), List.of(was.replace("a()", "c()"))), "");
+  }
+
   public static void main(String[] args) {
     // 조각이 원본에서 처음 달라지는 줄. 들여쓰기가 달라도 찾고, 새 조각 · 못 찾은 조각은 0.
     eq(AnswerWhole.changed("a\nb\n  void f() {\n    x();\n  }\n", new AnswerWhole.Piece("void f() {\n  y();\n}", "void f() {\n  x();\n}", 0)), 4);
@@ -162,6 +179,9 @@ public final class AnswerWholeCheck {
     eq(AnswerWhole.of("```xml\n<select id=\"other\">SELECT 1 FROM DUAL</select>\n```", List.of(file), "").lost(), List.of());
     eq(AnswerWhole.of("```sql\nSELECT COUNT(*) AS CNT FROM TB_X\n```", List.of(new AnswerWhole.Source("붙인 쿼리", null, bare, false)), "").lost(), List.of());
     // 서브쿼리를 조인으로 바꾸고, 조건을 sql 조각으로 옮긴 것은 빠진 것이 아니다.
+    has(AnswerLoss.of("a.xml", "<mapper>" + "<select id=\"a\">SELECT 1</select></mapper>", "<mapper><select id=\"a\">SELECT 1</select><select id=\"a\">SELECT 2</select><sql id=\"a\">1</sql></mapper>").toString(), "하나만 남긴다: a]");
+    eq(AnswerLoss.of("a.xml", "<mapper><select id=\"a\" databaseId=\"o\">SELECT 1</select></mapper>", "<mapper><select id=\"a\" databaseId=\"o\">SELECT 1</select><select id=\"a\" databaseId=\"m\">SELECT 1</select></mapper>"), List.of());
+    repeated();
     eq(AnswerLoss.of("a.xml", MAPPER, MAPPER.replace("(SELECT u.USER_NM FROM TB_USER u WHERE u.USER_ID = s.REG_ID) AS REG_NM", "u.USER_NM AS REG_NM").replace("TB_WARE w\n", "TB_WARE w, TB_USER u\n").replace("w.WARE_CD\n", "w.WARE_CD\n           AND s.REG_ID = u.USER_ID\n")), List.of());
     // FROM 안의 SELECT 칼럼도 본다.
     String view = "<select id=\"v\">SELECT * FROM (SELECT ROWNUM AS RN, a.X_NM AS X_NM FROM TB_X a) WHERE RN = 1</select>";

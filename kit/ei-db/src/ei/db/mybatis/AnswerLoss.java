@@ -784,6 +784,9 @@ public final class AnswerLoss {
       String is = after.substring(a.start, a.end);
       if (!was.equals(is)) out.addAll(of(b.attr("id"), was, is, before, after, said));
     }
+    Set<String> twice = AnswerMerge.twice(MapperDoc.parse(after));
+    twice.removeAll(AnswerMerge.twice(MapperDoc.parse(before)));
+    if (!twice.isEmpty()) out.add("같은 id 가 둘이라 매퍼를 읽지 못한다. 하나만 남긴다: " + String.join(", ", twice));
     // 쿼리 위에 적은 주석은 쿼리 밖에 있다.
     List<String> notes = gone(comments(COMMENT, between(before, had)), comments(COMMENT, between(after, now)), () -> comments(COMMENT, before), () -> comments(COMMENT, after));
     if (!notes.isEmpty()) add(out, "빠진 주석: ", reworded(notes, comments(COMMENT, before), comments(COMMENT, after), after, said));

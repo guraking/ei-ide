@@ -25,18 +25,29 @@ public final class AiToolsCheck {
     AiTools t = new AiTools(FILES, Map.of(), name -> name.equals("TB_ORDER") ? "TB_ORDER: ORDER_ID" : "", 0, () -> false);
 
     String found = t.run(call("search", "{\"pattern\":\"TB_ORDER\"}"));
-    has(found, "2개 파일, 2건", "── api/src/main/OrderMapper.xml\n3- SELECT A\n4: FROM TB_ORDER\n5- </select>", "줄임)", "TB_ORDER");
-    has(t.run(call("search", "{\"pattern\":\"void \\\\w+\\\\(\",\"path\":\"**/*.java\"}")), "1개 파일, 2건", "2:   void save() {}\n3:   void find() {}\n");
+    has(found, "2개 파일, 2건", "── api/src/main/OrderMapper.xml\n  [find 2~5줄]\n3- SELECT A\n4: FROM TB_ORDER\n5- </select>", "줄임)", "TB_ORDER");
+    has(t.run(call("search", "{\"pattern\":\"void \\\\w+\\\\(\",\"path\":\"**/*.java\"}")), "1개 파일, 2건", "  [save 2~2줄]\n1- class OrderService {\n2:   void save() {}\n  [find 3~3줄]\n3:   void find() {}\n");
     has(t.run(call("search", "{\"pattern\":\"<select[\\\\s\\\\S]*?FROM\"}")), "1건", "2: <select");
     has(t.run(call("search", "{\"pattern\":\"row\"}")), "1500건 가운데 100건만", "web/many.js 1400건", "100: row 100\n");
-    eq(t.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다.");
+    has(t.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다. 파일 5개를");
+    // 그대로는 없으면 대소문자 · 정규식 글자 · 이름 모양을 차례로 풀어 찾고, 무엇을 풀었는지 알린다.
+    has(t.run(call("search", "{\"pattern\":\"tb_order\"}")), "적은 그대로는 0건이라 대소문자를 가리지 않고 찾았다. ", "2개 파일, 2건");
+    has(t.run(call("grep", "{\"pattern\":\"tbOrder\"}")), "이름의 모양", "4: FROM TB_ORDER");
+    has(t.run(call("search", "{\"pattern\":\"save() \\\\{\"}")), "글자 그대로 찾았다", "1개 파일, 1건");
+    has(t.run(call("search", "{\"pattern\":\"void  find(\"}")), "정규식이 틀려", "글자 그대로 찾았다", "1개 파일, 1건");
+    AiTools named = new AiTools(FILES, Map.of(), null, 0, () -> false);
+    has(named.run(new AiChat.Call("1", "Read_File", Map.of("path", "web/many.js", "offset", "20", "limit", 2), "")), "20\trow 20\n21\trow 21\n");
+    has(named.run(new AiChat.Call("1", "read", Map.of("path", "web/many.js", "start_line", 20, "end_line", 21), "")), "20~21");
+    eq(Json.parse(AiChat.escaped("{\"pattern\":\"void \\w+\\(\\\"a\\\\.b\"}")), Map.of("pattern", "void \\w+\\(\"a\\.b"));
     // 읽지 못한 파일이 있으면 맞은 것이 있든 없든 AI 에게도 알린다.
     Map<String, Path> broken = new HashMap<>(FILES);
     broken.put("api/src/main/Gone.xml", root.resolve("api/src/main/Gone.xml"));
     AiTools part = new AiTools(broken, Map.of(), null, 0, () -> false);
-    has(part.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다.\n읽지 못한 파일 1개", "없다고 할 수 없다: api/src/main/Gone.xml");
+    has(part.run(call("search", "{\"pattern\":\"없는말\"}")), "찾아보았다.\n읽지 못한 파일 1개", "없다고 할 수 없다: api/src/main/Gone.xml");
     has(part.run(call("search", "{\"pattern\":\"void save\"}")), "1개 파일, 1건\n읽지 못한 파일 1개", "Gone.xml\n── api/src/main/OrderService.java\n");
-    eq(part.run(call("search", "{\"pattern\":\"없는말\",\"path\":\"web\"}")), "찾은 것이 없다.");
+    String web = part.run(call("search", "{\"pattern\":\"없는말\",\"path\":\"web\"}"));
+    has(web, "찾은 것이 없다. web 에 맞는 파일 3개를");
+    eq(web.contains("읽지 못한"), false);
     List<String> rest = new ArrayList<>();
     for (int k = 0; k < 45; k++) rest.add((k < 30 ? "a/x/F" : k < 44 ? "b/F" : "F") + k + ".xml 1건");
     eq(AiTools.less(rest.subList(0, 2)), "a/x/F0.xml 1건, a/x/F1.xml 1건");
@@ -48,7 +59,7 @@ public final class AiToolsCheck {
     for (int k = 0; k < 130; k++) names.put((k < 90 ? "a/" : "b/") + String.format("F%03d.xml", k), root.resolve("none"));
     has(new AiTools(names, Map.of(), null, 0, () -> false).run(call("glob", "{\"pattern\":\"*.xml\"}")), "130개 가운데 처음 100개만", "덜 보인 것은 폴더마다: ", "b/ 30개\n");
     has(t.run(call("search", "{\"pattern\":\"a\",\"path\":\"없는/*.x\"}")), "맞는 파일이 없다");
-    has(t.run(call("search", "{\"pattern\":\"(\"}")), "정규식 오류");
+    has(t.run(call("search", "{\"pattern\":\"(\",\"path\":\"*.xml\"}")), "찾은 것이 없다");
     eq(t.label(), "");
 
     has(t.run(call("glob", "{\"pattern\":\"**/*.vue\"}")), "2개\nweb/src/order/List.vue\nweb/src/user/List.vue");

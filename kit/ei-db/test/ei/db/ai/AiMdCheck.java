@@ -105,8 +105,8 @@ public final class AiMdCheck {
       ## 확인이 필요한 것
       없음
       """);
-    has(fresh, "# 공지 목록 화면\n", "## 따라 할 것\n\n- " + AiMd.MISSING, "## 손대지 않는 곳\n\n- " + AiMd.MISSING, "## 확인이 필요한 것\n\n- 없음");
-    eq("원인은 없다", fresh.contains("## 원인"), false);
+    has(fresh, "# 공지 목록 화면\n", "## 확인이 필요한 것\n\n- 없음");
+    eq("적지 않은 제목은 없다", fresh.contains("## 원인") || fresh.contains("## 따라 할 것") || fresh.contains("## 손대지 않는 곳"), false);
     eq("부르는 파일은 세지 않는다", AiMd.files(fresh), Set.of("NoticeList.vue", "NoticeService.java"));
     eq("물을 것 없음", AiMd.copy(fresh), "");
     eq("물을 것 없음 수", AiMd.questions(fresh), 0);

@@ -63,6 +63,14 @@ public final class AiMd {
            + "고칠 줄을 글자 그대로 적을 수 있게, 앞에서 읽지 않았거나 지워진 파일은 다시 읽는다. 파일 이름은 경로까지 적는다.\n\n" + md.strip() + "\n";
   }
 
+  /** 고친 코드를 받는 차례: 파일 하나씩. {@link #go} 와 고치는 꼴 뒤에 붙인다. */
+  public static final String STEP = """
+      - 답 하나에 파일 하나만 쓰고 멈춘다. 한 파일에서 고칠 곳은 그 답에 모두 쓴다. Moa 가 그 파일을 소스에 넣어 보고, 맞지 않는 곳이나 다음에 쓸 파일을 알려 준다.
+      - 불리는 쪽부터 쓴다: DTO · 매퍼 XML · 매퍼 인터페이스 · 서비스 · 컨트롤러 · API · 화면.
+      - 넣은 뒤에 도구로 다시 읽으면 고친 소스가 보인다. 다음 파일은 그 소스에 있는 이름으로 쓴다.
+      - 설명은 묶음마다 한 줄만 쓴다. 정리나 앞에서 쓴 코드를 다시 적지 않는다.
+      """;
+
   /** 사용자가 파일을 직접 고친 정리를 AI 에게 알리는 글. */
   public static String edited(String md) { return "[사용자가 직접 고친 정리] 앞의 정리 대신 이것을 쓴다.\n" + md + "\n"; }
 
@@ -174,6 +182,11 @@ public final class AiMd {
     for (String k : order) {
       List<String> lines = parts.getOrDefault(k, List.of());
       boolean empty = String.join("", lines).isBlank();
+      // 어느 파일인지를 적지 않은 것만 알린다. 나머지 제목은 비었으면 보이지 않는다.
+      if (empty && !List.of(FIX, MAKE, ASK).contains(k)) {
+        AiCuts.note("정리 모양", "AI 가 적지 않은 제목을 뺌: " + k);
+        continue;
+      }
       b.append("\n## ").append(k).append("\n\n");
       if (empty) b.append("- ").append(k.equals(ASK) ? NONE : MISSING).append('\n');
       else b.append(k.equals(ASK) ? asked(lines) : listed(lines)).append('\n');
@@ -547,18 +560,28 @@ public final class AiMd {
   /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
   private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
 
-  /** 고치거나 만들겠다고 적은 파일들의 이름. */
-  public static Set<String> files(String md) {
+  /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
+  public static Set<String> targets(String md) {
     Set<String> out = new LinkedHashSet<>();
     for (String head : List.of(FIX, MAKE)) {
       for (String l : section(md, head)) {
-        Matcher m = FILE.matcher(l);
+        Matcher m = PATH.matcher(l);
         // 한 항목의 뒤에 적은 파일은 거기서 부르는 것일 수 있어 맨 앞의 것만 센다.
-        if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && m.find()) out.add(m.group());
+        if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && m.find()) out.add(path(m.group()));
       }
     }
     return out;
   }
+
+  /** 고치거나 만들겠다고 적은 파일들의 이름. */
+  public static Set<String> files(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String t : targets(md)) out.add(t.substring(t.lastIndexOf('/') + 1));
+    return out;
+  }
+
+  /** 줄여 적은 앞부분(…/)을 뺀 경로. */
+  private static String path(String said) { return said.replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", ""); }
 
   private static final Pattern PATH = Pattern.compile("(?:[^\\s`\"'()「」,:]*[/\\\\])?" + FILE.pattern());
 
@@ -570,7 +593,7 @@ public final class AiMd {
     Set<String> out = new LinkedHashSet<>();
     for (String l : section(md, FIX)) {
       Matcher m = PATH.matcher(l);
-      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find() && m.find()) out.add(m.group().replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", ""));
+      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find() && m.find()) out.add(path(m.group()));
     }
     return out;
   }
@@ -667,10 +690,14 @@ public final class AiMd {
       Files.writeString(now, text, StandardCharsets.UTF_8);
       return now;
     }
+    return create(dir, name(day, title(text)), ".md", text);
+  }
+
+  /** dir 에 없던 이름으로 새 파일을 만든다. 있는 이름이면 번호를 붙인다. */
+  static Path create(Path dir, String name, String ext, String text) throws IOException {
     Files.createDirectories(dir);
-    String name = name(day, title(text));
     for (int k = 1; k < SAME; k++) {
-      Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ".md");
+      Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ext);
       try {
         return Files.writeString(file, text, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
       }

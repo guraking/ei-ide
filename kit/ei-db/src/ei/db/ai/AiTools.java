@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -50,6 +51,11 @@ public final class AiTools {
   public static final double PER_TOKEN = 2.5;
 
   private static final Set<String> KNOWN = Set.of("search", "glob", "read", "table");
+  /** 모델이 달리 부르는 도구 이름(소문자, 밑줄 없이). */
+  private static final Map<String, String> ALIASES = Map.ofEntries(Map.entry("grep", "search"), Map.entry("ripgrep", "search"), Map.entry("searchfiles", "search"), Map.entry("searchcode", "search"),
+                                                                   Map.entry("findfiles", "glob"), Map.entry("find", "glob"), Map.entry("listfiles", "glob"), Map.entry("ls", "glob"),
+                                                                   Map.entry("readfile", "read"), Map.entry("viewfile", "read"), Map.entry("view", "read"), Map.entry("cat", "read"), Map.entry("open", "read"),
+                                                                   Map.entry("describetable", "table"), Map.entry("tableschema", "table"));
   /** 도구로 불리지 않고 글로 찍힌 호출의 시작: {@code <function=search>} · {@code <atem:invoke name="read">} · {@code {"name":"glob","arguments":}. */
   private static final Pattern TYPED;
   static {
@@ -79,7 +85,7 @@ public final class AiTools {
    */
   public AiTools(Map<String, Path> files, Map<Path, String> open, @Nullable Function<String, String> table, int limit, BooleanSupplier stopped) {
     this.files = new TreeMap<>(files);
-    this.open = open;
+    this.open = new HashMap<>(open);
     this.table = table;
     this.stopped = stopped;
     most = limit <= 0 ? MOST : (int)Math.min(MOST, limit * PER_TOKEN / 5);
@@ -107,15 +113,26 @@ public final class AiTools {
   public String run(AiChat.Call c) {
     label = "";
     if (c.args() == null) return "인자가 JSON 이 아니다. 인자를 JSON 객체로 다시 적어 부른다.";
-    if (!KNOWN.contains(c.name()) || c.name().equals("table") && table == null) return "없는 도구다: " + c.name() + ". search · glob · read" + (table == null ? "" : " · table") + " 만 있다.";
+    String tool = tool(c.name());
+    if (!KNOWN.contains(tool) || tool.equals("table") && table == null) return "없는 도구다: " + c.name() + ". search · glob · read" + (table == null ? "" : " · table") + " 만 있다.";
     String asked = string(c, "pattern", "path", "file_path", "name", "query", "text");
-    if (asked.isBlank()) return "무엇을 찾을지 적지 않았다. " + (c.name().equals("read") ? "path" : c.name().equals("table") ? "name" : "pattern") + " 를 적는다.";
-    return switch (c.name()) {
+    if (asked.isBlank()) return "무엇을 찾을지 적지 않았다. " + (tool.equals("read") ? "path" : tool.equals("table") ? "name" : "pattern") + " 를 적는다.";
+    return switch (tool) {
       case "search" -> search(string(c, "pattern", "query", "text"), string(c, "path"));
       case "glob" -> glob(string(c, "pattern", "path", "name", "query"));
-      case "read" -> read(string(c, "path", "file_path", "name"), integer(c, "start", 1), integer(c, "lines", LINES));
+      case "read" -> {
+        int start = integer(c, 1, "start", "start_line", "offset", "line");
+        int end = integer(c, 0, "end", "end_line");
+        yield read(string(c, "path", "file_path", "name"), start, end >= start ? end - start + 1 : integer(c, LINES, "lines", "limit"));
+      }
       default -> table(string(c, "name", "path", "pattern", "query"));
     };
+  }
+
+  /** 모델이 적은 도구 이름을 우리 이름으로. 모르는 이름이면 그대로다. */
+  private static String tool(String said) {
+    String name = said.toLowerCase(Locale.ROOT).replaceAll("[_-]", "");
+    return KNOWN.contains(name) ? name : ALIASES.getOrDefault(name, said);
   }
 
   /** 글로 찍힌 도구 호출을 뺀 글. 닫히지 않은 호출은 끝까지 뺀다. 코드 블록과 백틱 안의 것은 보기로 적은 것이라 둔다. */
@@ -159,6 +176,12 @@ public final class AiTools {
     return "[앞에서 읽은 뒤 바뀐 파일] 앞에 있는 글은 옛 글이다. 쓰려면 다시 읽는다: " + String.join(", ", out) + "\n";
   }
 
+  /** 고치거나 새로 만든 파일을 이 글로 찾고 읽게 한다. name 은 루트 기준 경로다. */
+  public void put(String name, Path file, String text) {
+    if (!files.containsValue(file)) files.put(name.replace('\\', '/'), file);
+    open.put(file, text);
+  }
+
   private String table(String name) {
     String found = table.apply(name.strip());
     if (found.isBlank()) return "그런 테이블을 DB 에서 찾지 못했다: " + name;
@@ -166,37 +189,91 @@ public final class AiTools {
     return found;
   }
 
-  String search(String pattern, String path) {
-    Pattern p;
-    try {
-      p = Pattern.compile(pattern, Pattern.MULTILINE);
-    }
-    catch (PatternSyntaxException e) {
-      return "정규식 오류: " + e.getDescription();
-    }
-    List<String> in = new ArrayList<>();
-    for (String f : files.keySet()) if (match(f, path)) in.add(f);
-    if (in.isEmpty()) return "path 에 맞는 파일이 없다: " + path;
-    long until = System.nanoTime() + SEARCH_MILLIS * 1_000_000;
-    List<Hits> all = in.parallelStream().map(f -> hits(p, f, until)).toList();
+  /** 파일들을 훑은 것: 파일 → 맞은 줄들(0부터), 읽지 못한 파일들, 시간을 넘겼는가. */
+  private record Scan(Map<String, List<Integer>> found, List<String> failed, boolean late) {}
+
+  private Scan scan(Pattern p, List<String> in, long until) {
     Map<String, List<Integer>> found = new HashMap<>();
     List<String> failed = new ArrayList<>();
     boolean late = false;
-    for (Hits h : all) {
+    for (Hits h : in.parallelStream().map(f -> hits(p, f, until)).toList()) {
       late |= h.late();
       if (h.failed()) failed.add(h.file());
       if (!h.lines().isEmpty()) found.put(h.file(), h.lines());
     }
+    return new Scan(found, failed, late);
+  }
+
+  private static final Pattern META = Pattern.compile("[\\[\\](){}*+?|^$\\\\]");
+  private static final Pattern NAME = Pattern.compile("[\\w$]+(?:\\.[\\w$]+)*");
+  /** saveOrderList · ORDER_ID 를 낱말로 나누는 자리. */
+  private static final Pattern WORDS = Pattern.compile("_+|(?<=[a-z0-9])(?=[A-Z])");
+
+  /** 적은 그대로는 0건일 때 차례로 풀어서 찾아볼 것: 무엇을 풀었는지 → 정규식. */
+  static Map<String, Pattern> looser(String pattern) {
+    Map<String, Pattern> out = new LinkedHashMap<>();
+    int any = Pattern.MULTILINE | Pattern.CASE_INSENSITIVE;
+    try {
+      out.put("대소문자를 가리지 않고", Pattern.compile(pattern, any));
+    }
+    catch (PatternSyntaxException e) {
+      // 아래에서 글자 그대로 찾는다.
+    }
+    String plain = pattern.strip();
+    if (META.matcher(plain).find() || plain.contains(" ")) {
+      // 정규식으로 쓰려고 붙인 역슬래시는 떼고, 빈칸은 줄바꿈까지 맞춘다.
+      List<String> parts = new ArrayList<>();
+      for (String one : plain.replaceAll("\\\\(?=[^\\w\\s])", "").split("\\s+|\\\\s[*+]?")) if (!one.isEmpty()) parts.add(Pattern.quote(one));
+      if (!parts.isEmpty()) out.put("정규식이 아니라 글자 그대로", Pattern.compile(String.join("\\s+", parts), any));
+    }
+    if (NAME.matcher(plain).matches()) {
+      List<String> words = new ArrayList<>();
+      for (String w : WORDS.split(plain.substring(plain.lastIndexOf('.') + 1))) if (!w.isEmpty()) words.add(Pattern.quote(w));
+      if (words.size() > 1 || plain.contains(".")) out.put("이름의 모양(orderId · ORDER_ID)을 가리지 않고", Pattern.compile(String.join("_?", words), any));
+    }
+    return out;
+  }
+
+  String search(String pattern, String path) {
+    Pattern p = null;
+    String how = "";
+    Scan got = null;
+    List<String> in = new ArrayList<>();
+    for (String f : files.keySet()) if (match(f, path)) in.add(f);
+    if (in.isEmpty()) return "path 에 맞는 파일이 없다: " + path;
+    long until = System.nanoTime() + SEARCH_MILLIS * 1_000_000;
+    try {
+      p = Pattern.compile(pattern, Pattern.MULTILINE);
+      got = scan(p, in, until);
+    }
+    catch (PatternSyntaxException e) {
+      how = "정규식이 틀려(" + e.getDescription() + ") ";
+    }
+    if (got == null || got.found().isEmpty() && !got.late()) {
+      if (got != null) how = "적은 그대로는 0건이라 ";
+      for (Map.Entry<String, Pattern> e : looser(pattern).entrySet()) {
+        if (stopped.getAsBoolean()) break;
+        got = scan(e.getValue(), in, until);
+        if (got.found().isEmpty() && !got.late()) continue;
+        p = e.getValue();
+        how += e.getKey() + " 찾았다. ";
+        AiCuts.note("검색 풀어서", "「" + pattern + "」 " + how.strip());
+        break;
+      }
+      if (got == null) return how + "찾지 못했다. 글자를 찾으려면 괄호 · 별표 앞에 역슬래시를 붙인다.";
+    }
+    Map<String, List<Integer>> found = got.found();
+    List<String> failed = got.failed();
     if (!failed.isEmpty()) AiCuts.left("읽지 못한 파일", failed);
     if (stopped.getAsBoolean()) return "멈췄다.";
-    if (late) {
+    if (got.late()) {
       AiCuts.note("검색 " + SEARCH_MILLIS / 1000 + "초", "오래 걸려 끝까지 찾지 못함: " + pattern);
       return "정규식이 너무 오래 걸려 끝내지 못했다. 더 짧고 뚜렷한 낱말로 바꾸거나 path 로 범위를 좁힌다.";
     }
     int total = 0;
     for (List<Integer> l : found.values()) total += l.size();
     String unread = failed.isEmpty() ? "" : "\n읽지 못한 파일 " + failed.size() + "개는 찾아보지 못했다. 거기에 없다고 할 수 없다: " + less(failed);
-    if (total == 0) return "찾은 것이 없다." + unread;
+    if (total == 0) return "찾은 것이 없다. " + (path.isBlank() ? "" : path + " 에 맞는 ") + "파일 " + in.size() + "개를 대소문자와 이름 모양을 가리지 않고도 찾아보았다." + unread;
     StringBuilder b = new StringBuilder();
     int shown = 0;
     int cut = 0;
@@ -209,8 +286,13 @@ public final class AiTools {
         continue;
       }
       String[] text;
+      List<AiMethods.Method> units;
+      int[] starts;
       try {
-        text = text(f).split("\n", -1);
+        String whole = text(f);
+        text = whole.split("\n", -1);
+        units = AiMethods.all(whole);
+        starts = starts(text);
       }
       catch (IOException e) {
         rest.add(f + " " + lines.size() + "건");
@@ -220,10 +302,17 @@ public final class AiTools {
       Set<Integer> hit = new LinkedHashSet<>(lines);
       int done = -1;
       int mine = 0;
+      AiMethods.Method shownIn = null;
       for (int i : lines) {
         if (shown >= HITS || b.length() >= most) break;
         if (done >= 0 && i - 1 > done + 1) b.append("  …\n");
+        // 맞은 줄만으로는 어느 메서드 · 쿼리인지 모른다.
+        AiMethods.Method unit = null;
+        for (AiMethods.Method m : units) if (m.from() <= starts[i] + text[i].length() && starts[i] < m.to()) unit = m;
+        if (unit != null && unit != shownIn) b.append("  [").append(unit.name()).append(' ').append(line(starts, unit.from())).append('~').append(line(starts, unit.to() - 1)).append("줄]\n");
+        shownIn = unit;
         for (int k = Math.max(done + 1, Math.max(0, i - 1)); k < Math.min(text.length, i + 2); k++) {
+          if (k > i && hit.contains(k)) break;
           if (text[k].length() > HIT_WIDE) cut++;
           b.append(k + 1).append(hit.contains(k) ? ": " : "- ").append(wide(text[k], hit.contains(k) ? at(p, text[k], until) : 0, HIT_WIDE)).append('\n');
           done = k;
@@ -240,7 +329,20 @@ public final class AiTools {
     }
     if (cut > 0) AiCuts.note("검색 한 줄 " + HIT_WIDE + "자", "「" + pattern + "」 긴 줄 " + cut + "개를 줄이고 AI 에게 줄인 길이를 알림");
     label = "검색 「" + pattern + "」";
-    return head + unread + "\n" + b;
+    return how + head + unread + "\n" + b;
+  }
+
+  /** 줄마다 시작하는 자리. */
+  private static int[] starts(String[] lines) {
+    int[] out = new int[lines.length];
+    for (int k = 1; k < lines.length; k++) out[k] = out[k - 1] + lines[k - 1].length() + 1;
+    return out;
+  }
+
+  /** 자리 at 이 있는 줄의 번호(1부터). */
+  private static int line(int[] starts, int at) {
+    int k = Arrays.binarySearch(starts, at);
+    return k >= 0 ? k + 1 : -k - 1;
   }
 
   /** 덜 보인 파일들: 앞의 것은 이름으로, 나머지는 폴더마다 몇 개인지. */
@@ -317,9 +419,9 @@ public final class AiTools {
 
   String glob(String pattern) {
     boolean bare = !pattern.contains("/") && !pattern.contains("*") && !pattern.contains("?");
-    String low = pattern.strip().toLowerCase(java.util.Locale.ROOT);
+    String low = pattern.strip().toLowerCase(Locale.ROOT);
     List<String> found = new ArrayList<>();
-    for (String f : files.keySet()) if (bare ? name(f).toLowerCase(java.util.Locale.ROOT).contains(low) : match(f, pattern)) found.add(f);
+    for (String f : files.keySet()) if (bare ? name(f).toLowerCase(Locale.ROOT).contains(low) : match(f, pattern)) found.add(f);
     if (found.isEmpty()) return "찾은 파일이 없다.";
     label = "파일 「" + pattern + "」";
     if (found.size() > HITS) AiCuts.left("파일 이름 " + HITS + "개", found.subList(HITS, found.size()));
@@ -424,10 +526,13 @@ public final class AiTools {
   }
 
   /** 글로 적은 숫자("120")도 받는다. */
-  private static int integer(AiChat.Call c, String name, int usual) {
-    Object v = c.args().get(name);
-    if (v instanceof Number n) return n.intValue();
-    return v instanceof String s && s.strip().matches("\\d{1,7}") ? Integer.parseInt(s.strip()) : usual;
+  private static int integer(AiChat.Call c, int usual, String... names) {
+    for (String name : names) {
+      Object v = c.args().get(name);
+      if (v instanceof Number n) return n.intValue();
+      if (v instanceof String s && s.strip().matches("\\d{1,7}")) return Integer.parseInt(s.strip());
+    }
+    return usual;
   }
 
   /** 정규식이 시간을 넘겼다. */

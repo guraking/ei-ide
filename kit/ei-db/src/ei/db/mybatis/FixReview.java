@@ -55,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * 「AI 로 고치기」 의 결과: 파일마다 지금 소스와 고친 뒤를 나란히 보고(고친 뒤는 여기서 더 고칠 수 있다), 체크한 파일만 소스에 넣는다.
@@ -139,7 +140,7 @@ final class FixReview extends DialogWrapper {
   private final Project project;
   private final List<Edited> rows;
   private final Runnable applied;
-  /** 닫아도 rows 가 남아 다시 열 수 있다. 되돌린 뒤에도 applied 를 부른다. */
+  /** 닫아도 rows 가 남아 다시 열 수 있고, 넣은 것과 되돌리기는 부른 쪽이 보인다. 되돌린 뒤에도 applied 를 부른다. */
   private final boolean kept;
   private final Model model = new Model();
   private final JBTable table = new JBTable(model);
@@ -147,6 +148,9 @@ final class FixReview extends DialogWrapper {
   private final Action compare = new AbstractAction(EiDbBundle.message("mappercompare.button")) {
     @Override public void actionPerformed(ActionEvent e) { compare(); }
   };
+
+  /** 넣은 것을 되돌리는 일들(사용자가 그만두면 false). 나중에 넣은 것이 뒤에 있다. */
+  final List<BooleanSupplier> undos = new ArrayList<>();
 
   /** applied 는 소스에 넣은 뒤에 할 일. */
   FixReview(Project project, List<Edited> rows, Runnable applied) { this(project, rows, applied, false); }
@@ -272,9 +276,13 @@ final class FixReview extends DialogWrapper {
     if (!make(made)) made.removeIf(r -> r.made == null);
     if (to.isEmpty() && made.isEmpty()) return;
     write(project, to);
-    Notify.info(project, made.isEmpty() ? EiDbBundle.message("codeflow.fix.review.done", to.size()) : EiDbBundle.message("codeflow.fix.review.done.made", to.size(), made.size()), EiDbBundle.message("codeflow.fix.review.undo"), () -> {
-      if (undo(project, from, to, made)) undone(from.keySet(), made);
-    });
+    BooleanSupplier back = () -> {
+      if (!undo(project, from, to, made)) return false;
+      undone(from.keySet(), made);
+      return true;
+    };
+    undos.add(back);
+    if (!kept) Notify.info(project, made.isEmpty() ? EiDbBundle.message("codeflow.fix.review.done", to.size()) : EiDbBundle.message("codeflow.fix.review.done.made", to.size(), made.size()), EiDbBundle.message("codeflow.fix.review.undo"), back::getAsBoolean);
     applied.run();
     // 아직 넣지 않은 것이 있으면 이어서 보게 창을 둔다.
     if (left() == 0) super.doOKAction();
