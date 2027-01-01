@@ -94,7 +94,7 @@ public final class CanvasBenchCheck {
 
     private static void find(List<Example> all) {
         check(CanvasExamples.find(all, "").size() == all.size(), "빈 찾기는 모두");
-        for (String word : List.of("간트", "드래그", "충돌", "로봇", "차트", "게임", "지도", "정렬", "길 찾기", "좌석", "바코드", "순서도", "순서도 상태")) {
+        for (String word : List.of("간트", "드래그", "충돌", "웨이퍼", "차트", "결재선", "조직도", "지도", "정렬", "길 찾기", "좌석", "바코드", "순서도", "순서도 상태", "erd", "히트맵", "생키")) {
             check(!CanvasExamples.find(all, word).isEmpty(), "찾아짐: " + word);
         }
         check(CanvasExamples.find(all, "없는낱말").isEmpty(), "없는 말");

@@ -1,0 +1,1458 @@
+## 센서 · 가동
+
+### 장비 가동 타임라인 (멈춘 사유 상세 창)
+장비마다 하루 동안 가동 · 대기 · 알람 · 점검이 언제였는지 막대로 보입니다. 휠로 시간을 확대하고 끌어서 옮깁니다. 막대에 마우스를 올리면 시각과 길이가, 누르면 멈춘 사유과 조치를 적는 창이 뜹니다.
+@range machines 4 40 1 장비 수
+---
+const option = { machines: 14 };
+
+const STATES = { run: ['가동', '#40a860'], idle: ['대기', '#f2b134'], alarm: ['알람', '#e03131'], check: ['점검', '#4c7fd9'], off: ['꺼짐', '#adb5bd'] };
+const REASONS = { alarm: ['진공 압력 낮음', '자재 걸림', '온도 범위 벗어남', '문 열림', '센서 응답 없음'], idle: ['자재 기다림', '작업 지시 없음', '다음 공정 밀림'], check: ['정기 점검', '부품 교체', '청소'], off: ['전원 꺼짐'], run: ['LOT 작업'] };
+const DAY = 24 * 60;             // 분
+const LEFT = 92;
+const TOP = 46;
+const NOW = 17 * 60 + 24;        // 지금 시각. 실제로는 new Date() 로 구한다
+let rows = [];                   // { name, parts: [{ state, from, to, reason, memo, done }] }
+let from = 0;                    // 보이는 시간 범위(분)
+let to = DAY;
+let chosen = null;
+let only = null;
+let pressed = null;
+let scroll = 0;
+
+function makeRow(i) {
+  const parts = [];
+  let t = 0;
+  let state = 'run';
+  while (t < NOW) {
+    const long = { run: random(40, 200), idle: random(8, 40), alarm: random(4, 35), check: random(25, 70), off: random(60, 140) }[state];
+    const end = Math.min(NOW, Math.round(t + long));
+    const list = REASONS[state];
+    parts.push({ state, from: t, to: end, reason: list[Math.floor(Math.random() * list.length)] + (state === 'run' ? ' ' + (1000 + Math.floor(random(0, 900))) : ''), memo: '', done: Math.random() < 0.6 });
+    t = end;
+    const dice = Math.random();
+    state = state !== 'run' ? 'run' : dice < 0.5 ? 'idle' : dice < 0.8 ? 'alarm' : dice < 0.95 ? 'check' : 'off';
+  }
+  return { name: 'EQ-' + String(i + 1).padStart(2, '0'), parts };
+}
+function fill() {
+  while (rows.length < option.machines) {
+    rows.push(makeRow(rows.length));
+  }
+  rows.length = option.machines;
+}
+fill();
+const clock = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+const long = (m) => (m >= 60 ? Math.floor(m / 60) + '시간 ' : '') + Math.round(m % 60) + '분';
+const X = (m) => LEFT + (width - LEFT - 10) * (m - from) / (to - from);
+const timeAt = (x) => from + (x - LEFT) / (width - LEFT - 10) * (to - from);
+const tall = () => Math.max(20, Math.min(44, (height - TOP - 8) / rows.length));
+const limit = () => Math.max(0, rows.length * tall() - (height - TOP - 8));
+
+/* ---------- 만지기 ---------- */
+function partAt(x, y) {
+  const row = rows[Math.floor((y - TOP + scroll) / tall())];
+  const t = timeAt(x);
+  const part = row && x > LEFT && y > TOP ? row.parts.find((p) => t >= p.from && t < p.to) : null;
+  return part && (!only || part.state === only) ? { row, part } : null;
+}
+function move(start, span) {                         // 하루를 벗어나지 않게
+  const wide = Math.max(10, Math.min(DAY, span));
+  from = Math.max(0, Math.min(DAY - wide, start));
+  to = from + wide;
+}
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (e.shiftKey || e.offsetX < LEFT) {
+    scroll = Math.max(0, Math.min(limit(), scroll + e.deltaY + e.deltaX));
+    return;
+  }
+  const t = timeAt(e.offsetX);
+  const span = Math.max(10, Math.min(DAY, (to - from) * Math.exp(e.deltaY * 0.0012)));
+  move(t - (t - from) * span / (to - from), span);
+}, { passive: false });
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pressed = { x: e.offsetX, y: e.offsetY, from, scroll, moved: false };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (pressed && e.buttons) {
+    pressed.moved ||= Math.hypot(e.offsetX - pressed.x, e.offsetY - pressed.y) > 4;
+    if (pressed.moved) {
+      move(pressed.from - (e.offsetX - pressed.x) / (width - LEFT - 10) * (to - from), to - from);
+      scroll = Math.max(0, Math.min(limit(), pressed.scroll - (e.offsetY - pressed.y)));
+    }
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  const hit = pressed && !pressed.moved ? partAt(e.offsetX, e.offsetY) : null;
+  pressed = null;
+  if (hit) {
+    show(hit);
+  }
+});
+addButton('하루 전체', () => move(0, DAY));
+addButton('최근 2시간', () => move(NOW - 110, 120));
+for (const key of ['alarm', 'idle', 'check']) {
+  addButton(STATES[key][0] + '만 보기', () => { only = only === key ? null : key; });
+}
+addButton('조치 안 한 알람', () => nextAlarm());
+tableButtons(['장비', '상태', '시작(분)', '끝(분)', '사유'], () => rows.flatMap((r) => r.parts.map((p) => [r.name, STATES[p.state][0], p.from, p.to, p.reason])), (list) => {
+  const found = new Map();
+  for (const [name, state, a, b, reason] of list) {
+    const key = Object.keys(STATES).find((k) => STATES[k][0] === state);
+    if (key && b > a) {
+      found.set(name, [...(found.get(name) || []), { state: key, from: a, to: b, reason, memo: '', done: false }]);
+    }
+  }
+  if (found.size) {
+    rows = [...found].map(([name, parts]) => ({ name, parts }));
+    option.machines = rows.length;
+  }
+});
+
+/* ---------- 상세 창 ---------- */
+function show(hit) {
+  chosen = hit;
+  modal.open({ title: hit.row.name + ' · ' + STATES[hit.part.state][0], w: 430, h: 348, draw: drawDetail });
+}
+function nextAlarm() {
+  const list = rows.flatMap((row) => row.parts.filter((p) => p.state === 'alarm' && !p.done).map((part) => ({ row, part })));
+  if (list.length) {
+    const i = chosen ? list.findIndex((h) => h.part === chosen.part) : -1;
+    const hit = list[(i + 1) % list.length];
+    move((hit.part.from + hit.part.to) / 2 - 90, 180);
+    show(hit);
+  }
+}
+function drawDetail(x, y, w, h) {
+  const { row, part } = chosen;
+  const same = row.parts.filter((p) => p.reason === part.reason);
+  modal.badge(x, y, STATES[part.state]);
+  write(part.reason, x + 84, y + 12, '#26303d', 14);
+  modal.rows(x, y + 34, w, [
+    ['시각', clock(part.from) + ' ~ ' + clock(part.to)], ['걸린 시간', long(part.to - part.from)],
+    ['오늘 같은 사유', same.length + '번, 모두 ' + long(same.reduce((s, p) => s + p.to - p.from, 0))],
+    ['조치', part.done ? '끝남' : '아직', part.done ? '#2b8a3e' : '#e03131']
+  ]);
+  write('메모', x, y + 152, '#7b8794', 12);
+  box(x, y + 164, w, 62, '#f6f8fa', 5);
+  write(part.memo || '여기를 눌러 적기', x + 10, y + 182, part.memo ? '#26303d' : '#98a2ad', 13);
+  modal.areas.push({ x, y: y + 164, w, h: 62, action: () => typeOver(x, y + 164, w, 62, part.memo, (text) => { part.memo = text; }) });
+  const by = y + h - 30;
+  modal.button(part.done ? '조치 끝남' : '조치 끝', x, by, 86, () => { part.done = !part.done; }, part.done);
+  modal.button('다음 알람', x + 94, by, 84, nextAlarm);
+  modal.button('닫기', x + w - 72, by, 72, modal.close);
+}
+
+/* ---------- 그리기 ---------- */
+function draw() {
+  if (rows.length !== option.machines) {
+    fill();
+  }
+  scroll = Math.min(scroll, limit());
+  clear('#fff');
+  const step = [5, 10, 15, 30, 60, 120, 180].find((s) => (to - from) / s <= (width - LEFT) / 62) || 240;
+  for (let t = Math.ceil(from / step) * step; t <= to; t += step) {
+    line(X(t), TOP - 8, X(t), height, '#eceff2');
+    write(clock(t), X(t), TOP - 17, '#7b8794', 11, X(t) > width - 30 ? 'right' : 'center');
+  }
+  const hover = mouse.over && !modal.now && !(pressed && pressed.moved) ? partAt(mouse.x, mouse.y) : null;
+  const h = tall();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, TOP, width, height - TOP);
+  ctx.clip();
+  rows.forEach((row, i) => {
+    const y = TOP + i * h - scroll;
+    if (y > height || y + h < TOP) {
+      return;
+    }
+    line(0, y + h, width, y + h, '#f1f3f5');
+    const run = row.parts.filter((p) => p.state === 'run').reduce((s, p) => s + p.to - p.from, 0) / Math.max(1, row.parts.reduce((s, p) => s + p.to - p.from, 0));
+    write(row.name, 8, y + h / 2, '#26303d', 12);
+    write(Math.round(run * 100) + '%', LEFT - 8, y + h / 2, run < 0.7 ? '#e03131' : '#7b8794', 11, 'right');
+    for (const p of row.parts) {
+      const a = Math.max(LEFT, X(p.from));
+      const b = Math.min(width, X(p.to));
+      if (b <= a) {
+        continue;
+      }
+      ctx.globalAlpha = !only || p.state === only ? 1 : 0.15;
+      ctx.fillStyle = STATES[p.state][1];
+      ctx.fillRect(a, y + 4, Math.max(1, b - a - 0.5), h - 8);
+      if (b - a > 74 && h > 22) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(a, y, b - a - 4, h);
+        ctx.clip();
+        write(p.reason, a + 6, y + h / 2, '#fff', 11);
+        ctx.restore();
+      }
+      if (p.state === 'alarm' && !p.done && b - a > 5) {
+        dot((a + b) / 2, y + 5, 3, '#212529');       // 아직 조치하지 않은 알람
+      }
+      ctx.globalAlpha = 1;
+      if (hover && hover.part === p || modal.now && chosen && chosen.part === p) {
+        ctx.strokeStyle = '#212529';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(a, y + 3, b - a, h - 6);
+      }
+    }
+  });
+  ctx.restore();
+  if (NOW >= from && NOW <= to) {
+    line(X(NOW), TOP - 6, X(NOW), height, '#e03131', 1.5);
+    write('지금', X(NOW) + 4, TOP + 6, '#e03131', 11);
+  }
+  Object.values(STATES).forEach(([name, color], i) => {
+    box(LEFT + i * 66, 9, 11, 11, color, 2);
+    write(name, LEFT + 16 + i * 66, 15, '#495057', 12);
+  });
+  if (hover) {
+    const { row, part } = hover;
+    balloon([row.name + ' ' + STATES[part.state][0], part.reason, clock(part.from) + ' ~ ' + clock(part.to) + ' (' + long(part.to - part.from) + ')', ...(part.memo ? ['메모: ' + part.memo] : [])]);
+  }
+  modal.draw();
+}
+
+### 실시간 센서 여러 개 (누르면 추이 · 기준 바꾸기)
+센서 여러 개의 지금 값과 최근 추이를 한 화면에서 봅니다. 기준을 넘으면 그 칸이 빨갛게 깜빡이고, 누르면 큰 그래프와 기준 · 알림 끄기가 있는 창이 뜹니다. 서버에서 받은 값은 push 함수로 넣습니다.
+@range every 0.1 2 0.1 값 받는 간격 (초)
+---
+const option = { every: 0.5 };
+
+const KINDS = [['온도', '℃', 65, 2, 50, 75], ['습도', '%', 45, 3, 30, 60], ['압력', 'kPa', 101, 1.2, 96, 106], ['진동', 'mm/s', 2.4, 0.5, 0, 4.5], ['전류', 'A', 18, 1.5, 8, 24], ['유량', 'L/분', 32, 2, 24, 40]];
+const KEEP = 240;                          // 센서마다 남겨 둘 값 수
+let sensors = [];
+let chosen = null;
+let wait = 0;
+let play = true;
+let log = [];
+function add(i) {
+  const [text, unit, mid, noise, low, high] = KINDS[i % KINDS.length];
+  const s = { name: text + ' ' + (Math.floor(i / KINDS.length) + 1), unit, mid, noise, low, high, values: [], drift: 0, mute: false, out: false };
+  sensors.push(s);
+  for (let k = 0; k < KEEP; k++) {
+    push(s, next(s));
+  }
+}
+function next(s) {                         // 실제로는 서버가 준 값
+  s.drift = s.drift * 0.97 + random(-1, 1) * s.noise * 0.35;
+  return Math.max(0, s.mid + s.drift * 2.6 + random(-0.4, 0.4) * s.noise);
+}
+function push(s, value) {
+  s.values.push(value);
+  if (s.values.length > KEEP) {
+    s.values.shift();
+  }
+  const out = value < s.low || value > s.high;
+  if (out && !s.out) {
+    log = [{ name: s.name, value, unit: s.unit, at: new Date() }, ...log].slice(0, 50);
+  }
+  s.out = out;
+}
+for (let i = 0; i < 12; i++) {
+  add(i);
+}
+addButton('멈춤 · 다시', () => { play = !play; });
+addButton('+ 센서', () => sensors.length < 30 && add(sensors.length));
+addButton('- 센서', () => {
+  if (sensors.length > 1) {
+    sensors.pop();
+    modal.close();
+  }
+});
+addButton('벗어난 기록', () => modal.open({ title: '기준을 벗어난 기록', w: 420, h: 330, draw(x, y, w, h) {
+  modal.rows(x, y, w, log.slice(0, 9).map((l) => [l.at.toLocaleTimeString() + ' ' + l.name, l.value.toFixed(1) + l.unit, '#e03131']));
+  write(log.length ? '' : '아직 없습니다', x + w / 2, y + 60, '#98a2ad', 13, 'center');
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+} }));
+function rect(i) {
+  const cols = Math.max(1, Math.round(Math.sqrt(sensors.length * width / height / 1.7)));
+  const rows = Math.ceil(sensors.length / cols);
+  const [w, h] = [(width - 8) / cols, (height - 8) / rows];
+  return { x: 8 + i % cols * w, y: 8 + Math.floor(i / cols) * h, w: w - 8, h: h - 8 };
+}
+const pick = (x, y) => sensors.find((s, i) => { const r = rect(i); return x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; });
+onClick(pick, (s) => {
+  chosen = s;
+  modal.open({ title: s.name, w: 500, h: 380, draw(x, y, w, h) {
+    const now = s.values[s.values.length - 1];
+    modal.badge(x, y, s.out ? ['기준 벗어남', '#e03131'] : ['정상', '#2b8a3e']);
+    write(now.toFixed(2) + ' ' + s.unit, x + w, y + 12, '#26303d', 20, 'right');
+    const pad = (s.high - s.low) * 0.3;
+    graph(x, y + 36, w, 158, '최근 ' + Math.round(KEEP * option.every) + '초', [{ color: '#1971c2', values: s.values, size: KEEP }, { color: '#e03131', values: [s.high, s.high] }, { color: '#e03131', values: [s.low, s.low] }], Math.min(s.low - pad, ...s.values), Math.max(s.high + pad, ...s.values));
+    const mean = s.values.reduce((a, b) => a + b, 0) / s.values.length;
+    write('평균 ' + mean.toFixed(2) + '   가장 낮음 ' + Math.min(...s.values).toFixed(2) + '   가장 높음 ' + Math.max(...s.values).toFixed(2), x, y + 210, '#5b6776', 13);
+    field('낮은 기준', x, y + 228, w / 2 - 6, s.low, (v) => { s.low = Math.min(v, s.high); });
+    field('높은 기준', x + w / 2 + 6, y + 228, w / 2 - 6, s.high, (v) => { s.high = Math.max(v, s.low); });
+    modal.button(s.mute ? '알림 켜기' : '알림 끄기', x, y + h - 30, 84, () => { s.mute = !s.mute; }, s.mute);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw(dt, time) {
+  wait -= play ? dt : 0;
+  if (wait <= 0) {
+    wait = option.every;
+    sensors.forEach((s) => push(s, next(s)));
+  }
+  clear('#eef1f5');
+  const hot = pointed(pick);
+  sensors.forEach((s, i) => {
+    const r = rect(i);
+    const alarm = s.out && !s.mute;
+    box(r.x, r.y, r.w, r.h, alarm && time % 1 < 0.5 ? '#ffe3e3' : '#fff', 7);
+    ctx.strokeStyle = s === hot ? '#1971c2' : alarm ? '#e03131' : '#dbe1e7';
+    ctx.lineWidth = s === hot || alarm ? 2.5 : 1;
+    ctx.stroke();
+    write(s.name + (s.mute ? ' (알림 끔)' : ''), r.x + 12, r.y + 18, '#5b6776', 13);
+    write(s.values[s.values.length - 1].toFixed(1), r.x + 12, r.y + 46, s.out ? '#e03131' : '#26303d', 26);
+    write(s.unit, r.x + r.w - 12, r.y + 48, '#98a2ad', 13, 'right');
+    const [gy, gh] = [r.y + 66, r.h - 76];
+    if (gh > 14) {
+      const pad = (s.high - s.low) * 0.25;
+      const at = (v) => gy + gh * (1 - Math.max(0, Math.min(1, (v - s.low + pad) / (s.high - s.low + pad * 2))));
+      box(r.x + 12, at(s.high), r.w - 24, at(s.low) - at(s.high), '#f1f8f3');
+      ctx.strokeStyle = s.out ? '#e03131' : '#1971c2';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      s.values.forEach((v, k) => ctx.lineTo(r.x + 12 + (r.w - 24) * k / (KEEP - 1), at(v)));
+      ctx.stroke();
+    }
+  });
+  if (hot) {
+    balloon([hot.name, '기준 ' + hot.low + ' ~ ' + hot.high + hot.unit, ['누르면 크게 보기', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 정상 파형과 비교 (벗어난 구간 · 점수)
+잘 나왔을 때의 파형을 기준으로 삼아 여러 번의 파형을 겹쳐 견줍니다. 허용 띠를 벗어난 구간이 빨갛게 표시되고, 목록은 많이 다른 순서로 섭니다. 파형을 누르면 어느 구간이 얼마나 달랐는지 뜹니다.
+@range band 1 8 0.5 허용 띠 폭 (흔들림의 몇 배)
+---
+const option = { band: 4 };
+
+const N = 300;                             // 한 번의 파형 길이(초)
+const STEPS = [['가열', 0, 70], ['유지', 70, 180], ['식힘', 180, 250], ['마침', 250, 300]];
+let runs = [];
+let golden = null;
+let chosen = null;
+// 기본 모양: 오르고 · 버티고 · 내려온다
+function shape(i) {
+  return 25 + 155 * (i < 70 ? 1 - Math.exp(-i / 18) : i < 180 ? 0.98 : 0.98 * Math.exp(-(i - 180) / 34));
+}
+function makeRun(no, odd) {
+  const late = odd === 1 ? 9 : 0;
+  const values = Array.from({ length: N }, (_, i) => shape(Math.max(0, i - late)) + random(-1.2, 1.2) + (odd === 2 && i > 110 && i < 140 ? -14 * Math.sin((i - 110) / 30 * Math.PI) : 0) + (odd === 3 && i > 185 ? 9 * Math.exp(-(i - 185) / 40) : 0));
+  runs.push({ no, values, use: !odd });
+}
+function make() {
+  runs = [];
+  for (let i = 0; i < 24; i++) {
+    makeRun('R' + (101 + i), i < 12 ? 0 : Math.random() < 0.3 ? 1 + Math.floor(random(0, 3)) : 0);
+  }
+  learn();
+}
+// 기준으로 고른 파형들의 평균과 흔들림
+function learn() {
+  const good = runs.filter((r) => r.use);
+  golden = Array.from({ length: N }, (_, i) => {
+    const list = good.map((r) => r.values[i]);
+    const mean = list.reduce((a, b) => a + b, 0) / list.length;
+    return { mean, sigma: Math.sqrt(list.reduce((a, b) => a + (b - mean) ** 2, 0) / list.length) + 0.3 };
+  });
+}
+make();
+const over = (r, i) => Math.abs(r.values[i] - golden[i].mean) / (golden[i].sigma * option.band);
+const score = (r) => Math.max(0, 100 - r.values.reduce((s, _, i) => s + Math.max(0, over(r, i) - 1), 0) / N * 120);
+function parts(r) {                        // 띠를 벗어난 구간들. 짧은 틈은 잇는다
+  const out = [];
+  for (let i = 0; i < N; i++) {
+    if (over(r, i) > 1) {
+      const p = out[out.length - 1];
+      if (p && i - p.to < 6) {
+        p.to = i;
+      } else {
+        out.push({ from: i, to: i });
+      }
+    }
+  }
+  return out.filter((p) => p.to - p.from > 2);
+}
+addButton('새 파형 받기', () => makeRun('R' + (101 + runs.length), Math.random() < 0.5 ? 1 + Math.floor(random(0, 3)) : 0));
+addButton('처음부터', () => { modal.close(); make(); });
+addButton('점수 복사', () => copyText(['번호\t점수\t벗어난 구간(초)', ...runs.map((r) => r.no + '\t' + score(r).toFixed(1) + '\t' + parts(r).map((p) => p.from + '~' + p.to).join(', '))].join('\n')));
+const sorted = () => [...runs].sort((a, b) => score(a) - score(b));
+const LIST = 150;
+const X = (i) => 46 + (width - LIST - 60) * i / (N - 1);
+const Y = (v) => height - 34 - (height - 64) * v / 200;
+const rows = () => Math.floor((height - 40) / 24);
+function pick(x, y) {
+  if (x > width - LIST) {
+    const i = Math.floor((y - 32) / 24);
+    return i >= 0 && i < rows() ? sorted()[i] : null;
+  }
+  const i = Math.round((x - 46) / (width - LIST - 60) * (N - 1));
+  const near = i >= 0 && i < N ? runs.reduce((a, r) => (Math.abs(Y(r.values[i]) - y) < Math.abs(Y(a.values[i]) - y) ? r : a), runs[0]) : null;
+  return near && Math.abs(Y(near.values[i]) - y) < 8 ? near : null;
+}
+onClick(pick, (r) => {
+  chosen = r;
+  modal.open({ title: r.no + ' 파형', w: 500, h: 360, draw(x, y, w, h) {
+    const list = parts(r);
+    modal.badge(x, y, list.length ? ['정상과 다름', '#e03131'] : ['정상', '#2b8a3e']);
+    write('점수 ' + score(r).toFixed(1), x + w, y + 12, '#26303d', 16, 'right');
+    const gap = r.values.map((v, i) => v - golden[i].mean);
+    const most = Math.max(6, ...gap.map(Math.abs));
+    graph(x, y + 36, w, 120, '정상과 차이(℃)', [{ color: '#e03131', values: gap }], -most, most);
+    write('벗어난 구간', x, y + 174, '#7b8794', 12);
+    modal.rows(x, y + 184, w, list.slice(0, 3).map((p) => {
+      const worst = gap.slice(p.from, p.to + 1).reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a));
+      return [STEPS.find((s) => p.from < s[2])[0] + ' 단계, ' + p.from + ' ~ ' + p.to + '초', '가장 크게 ' + worst.toFixed(1) + '℃', '#e03131'];
+    }));
+    write(list.length ? '' : '없음', x + w, y + 174, '#98a2ad', 12, 'right');
+    modal.button(r.use ? '기준에서 빼기' : '기준으로 쓰기', x, y + h - 30, 110, () => {
+      if (!r.use || runs.filter((v) => v.use).length > 2) {
+        r.use = !r.use;
+        learn();
+      }
+    }, r.use);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  STEPS.forEach(([text, a, b], i) => {
+    box(X(a), 24, X(Math.min(N - 1, b)) - X(a), height - 58, i % 2 ? '#f8f9fa' : '#fff');
+    write(text, (X(a) + X(Math.min(N - 1, b))) / 2, 14, '#868e96', 12, 'center');
+  });
+  for (let v = 0; v <= 200; v += 50) {
+    line(46, Y(v), X(N - 1), Y(v), '#eceff2');
+    write(v, 40, Y(v), '#868e96', 11, 'right');
+  }
+  const edge = (sign) => golden.map((g, i) => ({ x: X(i), y: Y(g.mean + sign * g.sigma * option.band) }));
+  poly([...edge(1), ...edge(-1).reverse()], '#d3f9d8');
+  const hot = pointed(pick) || (modal.now ? chosen : null);
+  const path = (values, color, thick) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = thick;
+    ctx.beginPath();
+    values.forEach((v, i) => ctx.lineTo(X(i), Y(v)));
+    ctx.stroke();
+  };
+  for (const r of runs) {
+    path(r.values, parts(r).length ? 'rgba(224,49,49,.35)' : 'rgba(92,112,128,.18)', 1);
+  }
+  path(golden.map((g) => g.mean), '#2b8a3e', 2);
+  if (hot) {
+    for (const p of parts(hot)) {
+      box(X(p.from), 24, X(p.to) - X(p.from), height - 58, 'rgba(224,49,49,.15)');
+    }
+    path(hot.values, '#1971c2', 2.5);
+  }
+  write('다른 순서', width - LIST + 8, 16, '#26303d', 13);
+  sorted().slice(0, rows()).forEach((r, i) => {
+    const y = 32 + i * 24;
+    if (r === hot) {
+      box(width - LIST + 2, y, LIST - 6, 23, '#e7f0fa', 4);
+    }
+    write(r.no + (r.use ? ' 기준' : ''), width - LIST + 10, y + 12, '#26303d', 12);
+    write(score(r).toFixed(1), width - 12, y + 12, parts(r).length ? '#e03131' : '#2b8a3e', 12, 'right');
+  });
+  write('초', X(N - 1), height - 14, '#868e96', 11, 'right');
+  const i = Math.round((mouse.x - 46) / (width - LIST - 60) * (N - 1));
+  if (hot && !modal.now) {
+    balloon([hot.no + ' 점수 ' + score(hot).toFixed(1), ...(i >= 0 && i < N ? [i + '초 ' + hot.values[i].toFixed(1) + '℃', '정상 ' + golden[i].mean.toFixed(1) + '℃'] : [])]);
+  }
+  modal.draw();
+}
+
+### 장비 × 시간 가동률 색표 (칸을 누르면 그 시간 내역)
+장비마다 시간대별 가동률을 색으로 칠해 어느 장비가 언제 놀았는지 한눈에 봅니다. 칸을 누르면 그 시간의 가동 · 대기 · 멈춤이 분 단위로 나오고, 장비 이름이나 시각을 누르면 그 줄 기준으로 정렬합니다.
+@range machines 5 60 1 장비 수
+---
+const option = { machines: 24 };
+
+const KINDS = [['가동', '#40a860'], ['대기', '#f2b134'], ['멈춤', '#e03131']];
+const LEFT = 76;
+const TOP = 44;
+let rows = [];                             // { name, hours: [[가동, 대기, 멈춤(분)], …24] }
+let order = null;
+let chosen = null;
+function fill() {
+  while (rows.length < option.machines) {
+    const skill = random(0.55, 0.97);
+    rows.push({ name: 'M-' + String(rows.length + 1).padStart(3, '0'), hours: Array.from({ length: 24 }, (_, h) => {
+      const rest = h === 12 || h === 18 ? 0.45 : 1;                      // 밥때에는 덜 돈다
+      const run = Math.round(60 * Math.max(0, Math.min(1, skill * rest * random(0.75, 1.15) * (Math.random() < 0.05 ? 0.2 : 1))));
+      const stop = Math.round((60 - run) * random(0, 0.7));
+      return [run, 60 - run - stop, stop];
+    }) });
+  }
+  rows.length = option.machines;
+}
+fill();
+const mean = (r) => r.hours.reduce((s, h) => s + h[0], 0) / 24 / 60;
+const list = () => (order === null ? rows : [...rows].sort((a, b) => (order < 0 ? mean(a) - mean(b) : a.hours[order][0] - b.hours[order][0])));
+addButton('번호 순', () => { order = null; });
+addButton('가동률 낮은 순', () => { order = -1; });
+addButton('새 자료', () => { rows = []; fill(); modal.close(); });
+tableButtons(['장비', ...Array.from({ length: 24 }, (_, h) => h + '시 가동(분)')], () => rows.map((r) => [r.name, ...r.hours.map((h) => h[0])]), (data) => {
+  rows = data.slice(0, 60).map(([name, ...v]) => ({ name, hours: v.map((n) => [Math.min(60, Math.max(0, n)), 60 - Math.min(60, Math.max(0, n)), 0]) }));
+  option.machines = rows.length;
+});
+const cw = () => (width - LEFT - 64) / 24;
+const ch = () => (height - TOP - 10) / rows.length;
+function pick(x, y) {
+  const [h, r] = [Math.floor((x - LEFT) / cw()), list()[Math.floor((y - TOP) / ch())]];
+  if (y < TOP && h >= 0 && h < 24) {
+    return { head: h };
+  }
+  return r && y > TOP && h >= 0 && h < 24 ? { row: r, h } : null;
+}
+onClick(pick, (c) => {
+  if (!c.row) {
+    order = order === c.head ? null : c.head;
+    return;
+  }
+  chosen = c;
+  modal.open({ title: c.row.name + ' · ' + c.h + '시', w: 460, h: 300, draw: drawDetail });
+});
+function drawDetail(x, y, w, h) {
+  const { row, h: hour } = chosen;
+  const part = row.hours[hour];
+  let at = x;
+  KINDS.forEach(([text, color], i) => {
+    const pw = w * part[i] / 60;
+    box(at, y, pw, 34, color);
+    if (pw > 50) {
+      write(text + ' ' + part[i] + '분', at + pw / 2, y + 17, '#fff', 13, 'center');
+    }
+    at += pw;
+  });
+  const others = rows.reduce((s, r) => s + r.hours[hour][0], 0) / rows.length;
+  modal.rows(x, y + 46, w, [['이 시간 가동률', Math.round(part[0] / 60 * 100) + '%'], ['같은 시간 다른 장비 평균', Math.round(others / 60 * 100) + '%'], ['이 장비 하루 평균', Math.round(mean(row) * 100) + '%']]);
+  graph(x, y + 128, w, 70, '', [{ color: '#1971c2', values: row.hours.map((v) => v[0] / 60 * 100) }], 0, 100);
+  write('이 장비의 하루(%)', x + 8, y + 140, '#5b6776', 12);
+  const move = (step) => () => { chosen = { row, h: (hour + step + 24) % 24 }; modal.now.title = row.name + ' · ' + chosen.h + '시'; };
+  modal.button('앞 시간', x, y + h - 30, 70, move(-1));
+  modal.button('다음 시간', x + 78, y + h - 30, 80, move(1));
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+}
+const color = (v) => 'hsl(' + v * 130 + ' 60% ' + (52 + v * 12) + '%)';
+function draw() {
+  if (rows.length !== option.machines) {
+    fill();
+  }
+  clear('#fff');
+  const hot = pointed(pick);
+  for (let h = 0; h < 24; h++) {
+    write(h, LEFT + (h + 0.5) * cw(), 30, order === h ? '#1971c2' : '#5b6776', 12, 'center');
+  }
+  write('평균', width - 30, 30, '#5b6776', 12, 'center');
+  list().forEach((r, i) => {
+    const y = TOP + i * ch();
+    if (ch() > 10 || i % Math.ceil(10 / ch()) === 0) {
+      write(r.name, LEFT - 8, y + ch() / 2, hot && hot.row === r ? '#1971c2' : '#26303d', Math.min(12, Math.max(9, ch())), 'right');
+      write(Math.round(mean(r) * 100) + '%', width - 30, y + ch() / 2, mean(r) < 0.6 ? '#e03131' : '#26303d', Math.min(12, Math.max(9, ch())), 'center');
+    }
+    r.hours.forEach((v, h) => {
+      ctx.fillStyle = color(v[0] / 60);
+      ctx.fillRect(LEFT + h * cw(), y, cw() - 1, ch() - 1);
+      if (cw() > 28 && ch() > 15) {
+        write(Math.round(v[0] / 60 * 100), LEFT + (h + 0.5) * cw(), y + ch() / 2, 'rgba(0,0,0,.65)', 11, 'center');
+      }
+      if (hot && hot.row === r && hot.h === h || modal.now && chosen && chosen.row === r && chosen.h === h) {
+        ctx.strokeStyle = '#212529';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(LEFT + h * cw(), y, cw() - 1, ch() - 1);
+      }
+    });
+  });
+  if (hot && hot.row) {
+    balloon([hot.row.name + ' ' + hot.h + '시', ...KINDS.map(([text], i) => text + ' ' + hot.row.hours[hot.h][i] + '분')]);
+  }
+  modal.draw();
+}
+
+### 알람 이력 분석 (많이 난 알람 · 언제 몰렸나)
+한 달 동안의 알람을 많이 난 순서와 날짜별로 봅니다. 막대를 누르면 그 알람만 달력에 남고 어느 장비에서 몇 번 났는지 뜹니다. 누적 선이 80% 를 넘는 자리까지가 먼저 고칠 알람입니다.
+---
+const option = {};
+
+const NAMES = ['진공 압력 낮음', '문 열림', '온도 높음', '자재 걸림', '통신 끊김', '센서 응답 없음', '비상 정지', '유량 부족', '모터 과부하', '필터 교체'];
+const DAYS = 31;
+let logs = [];                             // { day, hour, name, machine, min }
+let only = null;
+let hotDay = 0;
+function make() {
+  logs = [];
+  const weight = NAMES.map((_, i) => 1 / (i + 1) ** 1.2);
+  const all = weight.reduce((a, b) => a + b, 0);
+  const burst = Math.floor(random(5, 27));
+  for (let i = 0; i < 640; i++) {
+    let dice = Math.random() * all;
+    const at = weight.findIndex((w) => (dice -= w) <= 0);
+    const day = at === 1 && Math.random() < 0.5 ? burst : 1 + Math.floor(random(0, DAYS));
+    logs.push({ day, hour: Math.floor(random(0, 24)), name: NAMES[Math.max(0, at)], machine: 'EQ-' + String(1 + Math.floor(random(0, 1) ** 2 * 12)).padStart(2, '0'), min: Math.round(random(1, 30)) });
+  }
+}
+make();
+addButton('전부 보기', () => { only = null; });
+addButton('새 자료', () => { only = null; modal.close(); make(); });
+tableButtons(['일', '시', '알람', '장비', '멈춘 분'], () => logs.map((l) => [l.day, l.hour, l.name, l.machine, l.min]), (rows) => {
+  only = null;
+  logs = rows.filter((r) => r[0] >= 1 && r[0] <= DAYS).map(([day, hour, name, machine, min]) => ({ day, hour, name, machine, min }));
+});
+function group(list, key) {
+  const found = new Map();
+  for (const l of list) {
+    const g = found.get(l[key]) || { text: l[key], count: 0, min: 0 };
+    g.count++;
+    g.min += l.min;
+    found.set(l[key], g);
+  }
+  return [...found.values()].sort((a, b) => b.count - a.count);
+}
+const half = () => height * 0.56;
+const barH = (n) => Math.min(30, (half() - 50) / n);
+function pick(x, y) {
+  if (y < half()) {
+    const list = group(logs, 'name');
+    return list[Math.floor((y - 36) / barH(list.length))] || null;
+  }
+  const day = Math.floor((x - 44) / (width - 58) * DAYS) + 1;
+  return y > half() + 26 && day >= 1 && day <= DAYS ? { day } : null;
+}
+onClick(pick, (g) => {
+  if (g.text) {
+    only = g.text;
+  }
+  const list = logs.filter((l) => (g.day ? l.day === g.day : l.name === g.text));
+  modal.open({ title: g.day ? g.day + '일의 알람' : g.text, w: 460, h: 370, draw(x, y, w, h) {
+    modal.rows(x, y, w, [['난 횟수', list.length + '번'], ['멈춘 시간', list.reduce((s, l) => s + l.min, 0) + '분']]);
+    write(g.day ? '알람별' : '장비별', x, y + 70, '#7b8794', 12);
+    const parts = group(list, g.day ? 'name' : 'machine').slice(0, 7);
+    parts.forEach((p, i) => {
+      const ly = y + 86 + i * 25;
+      write(p.text, x, ly + 9, '#26303d', 13);
+      box(x + 130, ly, (w - 180) * p.count / parts[0].count, 18, '#74a9d8', 3);
+      write(p.count, x + w, ly + 9, '#26303d', 13, 'right');
+    });
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const list = group(logs, 'name');
+  const hot = pointed(pick);
+  const [x, w] = [130, width - 260];
+  const h = barH(list.length);
+  write('많이 난 알람 (모두 ' + logs.length + '번)', 12, 18, '#26303d', 14);
+  let sum = 0;
+  const points = [];
+  list.forEach((g, i) => {
+    const y = 36 + i * h;
+    const before = sum / logs.length;
+    sum += g.count;
+    const first = before < 0.8;
+    if (hot && hot.text === g.text) {
+      box(4, y, width - 8, h, '#e7f0fa', 4);
+    }
+    ctx.globalAlpha = !only || only === g.text ? 1 : 0.3;
+    write(g.text, x - 10, y + h / 2, '#26303d', 13, 'right');
+    box(x, y + 3, Math.max(1, w * g.count / list[0].count), h - 6, first ? '#e8590c' : '#adb5bd', 3);
+    write(g.count + '번 · ' + g.min + '분', x + w * g.count / list[0].count + 8, y + h / 2, '#5b6776', 12);
+    ctx.globalAlpha = 1;
+    points.push({ x: x + w * sum / logs.length, y: y + h / 2, k: sum / logs.length });
+  });
+  write('먼저 고칠 알람(누적 80%)은 주황색', width - 12, 18, '#e8590c', 12, 'right');
+  const days = Array.from({ length: DAYS }, (_, d) => logs.filter((l) => l.day === d + 1 && (!only || l.name === only)));
+  const most = Math.max(1, ...days.map((d) => d.length));
+  const [y0, dh, dw] = [half() + 40, height - half() - 66, (width - 58) / DAYS];
+  write((only ? '「' + only + '」' : '모든 알람') + ' 날짜별', 12, half() + 16, '#26303d', 14);
+  days.forEach((d, i) => {
+    const bh = dh * d.length / most;
+    const on = hot && hot.day === i + 1;
+    box(44 + i * dw, y0 + dh - bh, dw - 2, bh, on ? '#1971c2' : d.length > most * 0.7 ? '#e03131' : '#74a9d8', 2);
+    if (dw > 15 || i % 3 === 0) {
+      write(i + 1, 44 + (i + 0.5) * dw, height - 12, '#868e96', 11, 'center');
+    }
+  });
+  line(44, y0 + dh, width - 14, y0 + dh, '#ced4da');
+  write(most, 38, y0, '#868e96', 11, 'right');
+  if (hot) {
+    balloon(hot.day ? [hot.day + '일', days[hot.day - 1].length + '번', ['누르면 내역', '#7b8794']] : [hot.text, hot.count + '번, ' + hot.min + '분 멈춤', '전체의 ' + Math.round(hot.count / logs.length * 100) + '%']);
+  }
+  modal.draw();
+}
+
+### 계기판 여러 개 (경고 범위 · 누르면 추이)
+온도 · 압력 · 전력처럼 늘 봐야 하는 값을 바늘 계기판으로 늘어놓습니다. 경고 범위에 들어가면 테두리가 빨갛게 깜박이고, 누르면 지난 추이와 경고 기준을 고치는 창이 뜹니다.
+@range every 0.2 5 0.2 새 값을 받는 간격 (초)
+---
+const option = { every: 1 };
+
+const START = Math.PI * 0.8;
+const SWEEP = Math.PI * 1.4;
+let gauges = [['냉각수 온도', '℃', 120, 72, 95, 110], ['유압', 'bar', 250, 160, 200, 230], ['전력', 'kW', 500, 310, 400, 460], ['진동', 'mm/s', 15, 4.2, 7, 11], ['습도', '%', 100, 47, 65, 80], ['공기압', 'bar', 10, 9.2, 8.5, 9.5]]
+  .map(([name, unit, max, value, warn, bad]) => ({ name, unit, max, value, warn, bad, shown: 0, speed: 0, log: Array.from({ length: 60 }, () => value * random(0.94, 1.06)) }));
+let wait = 0;
+addButton('+ 계기', () => gauges.push({ name: '계기 ' + (gauges.length + 1), unit: '', max: 100, value: 40, warn: 70, bad: 90, shown: 0, speed: 0, log: [40] }));
+addButton('- 계기', () => gauges.length > 1 && gauges.pop());
+addButton('값 튀게', () => { const g = gauges[Math.floor(random(0, gauges.length))]; g.value = g.max * 0.97; });
+tableButtons(['이름', '단위', '최댓값', '지금 값', '주의', '위험'], () => gauges.map((g) => [g.name, g.unit, g.max, +g.value.toFixed(2), g.warn, g.bad]), (rows) => {
+  gauges = rows.filter((r) => r[2] > 0).map(([name, unit, max, value, warn, bad]) => ({ name, unit, max, value, warn, bad, shown: 0, speed: 0, log: [value] }));
+});
+const color = (g, v) => (v >= g.bad ? '#e03131' : v >= g.warn ? '#f08c00' : '#2f9e44');
+function place(i) {
+  let [best, cols] = [0, 1];
+  for (let c = 1; c <= gauges.length; c++) {                           // 가장 크게 그려지는 줄 수
+    const size = Math.min(width / c, height / Math.ceil(gauges.length / c));
+    [best, cols] = size > best ? [size, c] : [best, cols];
+  }
+  const rows = Math.ceil(gauges.length / cols);
+  const [w, h] = [width / cols, height / rows];
+  return { x: (i % cols + 0.5) * w, y: (Math.floor(i / cols) + 0.5) * h, w, h, r: Math.max(1, Math.min(w, h) * 0.38) };
+}
+const pick = (x, y) => gauges.find((_, i) => { const p = place(i); return Math.hypot(x - p.x, y - p.y) < p.r * 1.12; });
+onClick(pick, (g) => {
+  modal.open({ title: g.name, w: 420, h: 360, draw(x, y, w, h) {
+    modal.badge(x, y, [g.value >= g.bad ? '위험' : g.value >= g.warn ? '주의' : '정상', color(g, g.value)]);
+    write(g.value.toFixed(1) + ' ' + g.unit, x + w, y + 12, '#26303d', 20, 'right');
+    graph(x, y + 34, w, 110, '지난 값', [{ color: '#1971c2', values: g.log, size: 60 }, { color: '#f08c00', values: [g.warn, g.warn] }, { color: '#e03131', values: [g.bad, g.bad] }], 0, g.max);
+    field('이름', x, y + 156, w, g.name, (v) => { g.name = v || g.name; });
+    field('주의', x, y + 192, w / 2 - 5, g.warn, (v) => { g.warn = v; });
+    field('위험', x + w / 2 + 5, y + 192, w / 2 - 5, g.bad, (v) => { g.bad = v; });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw(dt, time) {
+  wait += dt;
+  if (wait > option.every) {
+    wait = 0;
+    for (const g of gauges) {
+      const base = g.log.reduce((s, v) => s + v, 0) / g.log.length;
+      g.value = Math.max(0, Math.min(g.max, g.value + (base - g.value) * 0.3 + random(-0.025, 0.025) * g.max));
+      g.log.push(g.value);
+      g.log.splice(0, g.log.length - 60);
+    }
+  }
+  clear('#f4f6f8');
+  const hot = pointed(pick);
+  gauges.forEach((g, i) => {
+    g.speed += ((g.value - g.shown) * 60 - g.speed * 11) * dt;         // 용수철처럼 조금 지나쳤다 돌아온다
+    g.shown += g.speed * dt;
+    const { x, y, r } = place(i);
+    const at = (t, far) => [x + Math.cos(START + t * SWEEP) * far, y + Math.sin(START + t * SWEEP) * far];
+    dot(x, y, r * 1.1, '#fff');
+    ctx.lineWidth = g === hot ? 3 : 1.5;
+    ctx.strokeStyle = g.value >= g.bad && time % 1 < 0.5 ? '#e03131' : g === hot ? '#1971c2' : '#d5dae1';
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1, r * 0.08);
+    for (const [a, b, c] of [[0, g.warn, '#8ce99a'], [g.warn, g.bad, '#ffd43b'], [g.bad, g.max, '#ff8787']]) {
+      if (b > a) {
+        ctx.strokeStyle = c;
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.93, START + Math.min(1, a / g.max) * SWEEP, START + Math.min(1, b / g.max) * SWEEP);
+        ctx.stroke();
+      }
+    }
+    for (let k = 0; k <= 5; k++) {
+      line(...at(k / 5, r * 0.86), ...at(k / 5, r * 0.76), '#868e96', 1.5);
+      write(+(g.max * k / 5).toFixed(1), ...at(k / 5, r * 0.62), '#868e96', r * 0.1, 'center');
+    }
+    const angle = START + Math.min(1.03, Math.max(-0.03, g.shown / g.max)) * SWEEP;
+    const tip = (turn, far) => ({ x: x + Math.cos(angle + turn) * far, y: y + Math.sin(angle + turn) * far });
+    poly([tip(0, r * 0.8), tip(Math.PI / 2, r * 0.04), tip(Math.PI, r * 0.14), tip(-Math.PI / 2, r * 0.04)], '#343a40');
+    dot(x, y, r * 0.07, '#343a40');
+    write(g.value.toFixed(g.max < 20 ? 1 : 0) + ' ' + g.unit, x, y + r * 0.45, color(g, g.value), r * 0.19, 'center');
+    write(g.name, x, y + r * 0.74, '#26303d', r * 0.13, 'center');
+  });
+  if (hot) {
+    balloon([hot.name, hot.value.toFixed(1) + ' ' + hot.unit, '주의 ' + hot.warn + ' · 위험 ' + hot.bad]);
+  }
+  modal.draw();
+}
+
+### 센서 추이 (20만 점 확대 · 규격 벗어난 구간)
+센서 값 20만 점을 끊김 없이 확대하고 옮깁니다. 아래 작은 그래프에서 볼 구간을 끌어 정하고, 규격을 벗어난 구간은 빨갛게 표시됩니다. 점에 마우스를 올리면 모든 센서의 그 시각 값이, 빨간 구간을 누르면 상세 창이 뜹니다.
+@range points 2 20 1 점 수 (만)
+---
+const option = { points: 20 };
+
+const START = new Date(2027, 0, 4, 8, 0, 0).getTime();       // 첫 값의 시각. 1초에 한 점
+// 이름, 단위, 가운데, 흔들림, 아래 규격, 위 규격, 색
+const SENSORS = [['챔버 온도', '℃', 180, 1.2, 176, 184, '#d9480f'], ['챔버 압력', 'Pa', 42, 0.9, 38.5, 45.5, '#1971c2'], ['가스 유량', 'sccm', 120, 2.4, 111, 129, '#2b8a3e']];
+const LEFT = 64;
+const MINI = 54;
+let data = [];                   // 센서마다 Float32Array
+let bad = [];                    // 규격을 벗어난 구간 { s, from, to, peak }
+let from = 0;
+let to = 1;
+let chosen = null;
+let pressed = null;
+
+/* ---------- 자료 ---------- */
+function makeData() {
+  const n = option.points * 10000;
+  data = SENSORS.map(([, , mid, noise], s) => {
+    const list = new Float32Array(n);
+    let drift = 0;
+    for (let i = 0; i < n; i++) {
+      drift = drift * 0.9995 + (Math.random() - 0.5) * noise * 0.03;
+      list[i] = mid + drift + Math.sin(i / 1700 + s) * noise * 0.5 + (Math.random() - 0.5) * noise;
+    }
+    for (let k = 0; k < 4; k++) {                      // 가끔 튀는 구간
+      const at = Math.floor(random(0.05, 0.93) * n);
+      const wide = Math.floor(random(60, 900));
+      const size = noise * random(3.4, 6) * (Math.random() < 0.5 ? -1 : 1);
+      for (let i = 0; i < wide; i++) {
+        list[at + i] += size * Math.sin(Math.PI * i / wide);
+      }
+    }
+    return list;
+  });
+  from = 0;
+  to = n;
+  findBad();
+}
+// 규격 밖의 점을 모아 구간으로. 30초 안에 다시 벗어나면 같은 구간으로 본다
+function findBad() {
+  bad = [];
+  data.forEach((list, s) => {
+    const [, , , , low, high] = SENSORS[s];
+    let now = null;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] < low || list[i] > high) {
+        const miss = Math.max(low - list[i], list[i] - high);
+        if (now && i - now.to < 30) {
+          now.to = i;
+          now.count++;
+          if (miss > now.miss) {
+            Object.assign(now, { miss, peak: i });
+          }
+        } else {
+          now = { s, from: i, to: i, peak: i, miss, count: 1 };
+          bad.push(now);
+        }
+      }
+    }
+  });
+  bad.sort((a, b) => a.from - b.from);
+}
+makeData();
+const total = () => data[0].length;
+const two = (v) => String(v).padStart(2, '0');
+function timeText(i, seconds = true) {
+  const d = new Date(START + i * 1000);
+  return d.getMonth() + 1 + '/' + d.getDate() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + (seconds ? ':' + two(d.getSeconds()) : '');
+}
+
+/* ---------- 자리 ---------- */
+const wide = () => Math.max(10, width - LEFT - 12);
+const X = (i) => LEFT + wide() * (i - from) / (to - from);
+const at = (x) => Math.round(from + (x - LEFT) / wide() * (to - from));
+const tall = () => (height - MINI - 40) / SENSORS.length;
+const area = (s) => ({ y: 8 + s * tall(), h: tall() - 10 });
+const scaleOf = (s) => {
+  const [, , , , low, high] = SENSORS[s];
+  const pad = (high - low) * 0.45;
+  return (v) => area(s).y + area(s).h * (1 - (v - low + pad) / (high - low + pad * 2));
+};
+function move(start, span) {
+  const size = Math.max(30, Math.min(total(), span));
+  from = Math.max(0, Math.min(total() - size, start));
+  to = from + size;
+}
+const miniY = () => height - MINI - 6;
+
+/* ---------- 만지기 ---------- */
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const i = from + (e.offsetX - LEFT) / wide() * (to - from);
+  const span = Math.max(30, Math.min(total(), (to - from) * Math.exp(e.deltaY * 0.0014)));
+  move(i - (i - from) * span / (to - from), span);
+}, { passive: false });
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const mini = e.offsetY > miniY();
+  const a = LEFT + wide() * from / total();
+  const b = LEFT + wide() * to / total();
+  const edge = !mini ? '' : Math.abs(e.offsetX - a) < 9 ? 'from' : Math.abs(e.offsetX - b) < 9 ? 'to' : e.offsetX > a && e.offsetX < b ? 'move' : 'new';
+  pressed = { x: e.offsetX, y: e.offsetY, from, to, mini, edge, moved: false };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pressed || !e.buttons) {
+    return;
+  }
+  pressed.moved ||= Math.abs(e.offsetX - pressed.x) > 4;
+  if (!pressed.moved) {
+    return;
+  }
+  const mini = (px) => Math.max(0, Math.min(total(), (px - LEFT) / wide() * total()));
+  if (!pressed.mini) {
+    move(pressed.from - (e.offsetX - pressed.x) / wide() * (pressed.to - pressed.from), pressed.to - pressed.from);
+  } else if (pressed.edge === 'move') {
+    move(pressed.from + (e.offsetX - pressed.x) / wide() * total(), pressed.to - pressed.from);
+  } else {
+    const other = pressed.edge === 'from' ? pressed.to : pressed.edge === 'to' ? pressed.from : mini(pressed.x);
+    move(Math.min(other, mini(e.offsetX)), Math.abs(other - mini(e.offsetX)));
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  const click = pressed && !pressed.moved && !pressed.mini;
+  pressed = null;
+  const hit = click ? badAt(e.offsetX, e.offsetY) : null;
+  if (hit) {
+    show(hit);
+  }
+});
+function badAt(x, y) {
+  return bad.find((b) => y > area(b.s).y && y < area(b.s).y + area(b.s).h && x > X(b.from) - 5 && x < X(b.to) + 5) || null;
+}
+addButton('전체', () => move(0, total()));
+addButton('다음 이상 구간', () => next(1));
+addButton('이전 이상 구간', () => next(-1));
+addButton('새 자료', () => { modal.close(); makeData(); });
+addButton('보이는 구간 복사', () => {
+  const step = Math.max(1, Math.ceil((to - from) / 5000));           // 너무 많으면 5천 줄로 솎는다
+  const lines = ['시각\t' + SENSORS.map((s) => s[0] + '(' + s[1] + ')').join('\t')];
+  for (let i = Math.floor(from); i < to; i += step) {
+    lines.push(timeText(i) + '\t' + data.map((d) => d[i].toFixed(3)).join('\t'));
+  }
+  copyText(lines.join('\n'));
+});
+
+/* ---------- 상세 창 ---------- */
+function next(step) {
+  if (bad.length) {
+    const i = bad.indexOf(chosen);
+    show(bad[i < 0 ? 0 : (i + step + bad.length) % bad.length]);
+  }
+}
+function show(b) {
+  chosen = b;
+  const long = Math.max(200, (b.to - b.from) * 4);
+  move((b.from + b.to) / 2 - long / 2, long);
+  modal.open({ title: SENSORS[b.s][0] + ' 규격 벗어남', w: 470, h: 396, draw: drawDetail });
+}
+function drawDetail(x, y, w, h) {
+  const b = chosen;
+  const [, unit, , , low, high, color] = SENSORS[b.s];
+  const value = data[b.s][b.peak];
+  modal.badge(x, y, value > high ? ['위로 벗어남', '#e03131'] : ['아래로 벗어남', '#1971c2']);
+  modal.rows(x, y + 32, w, [['시작', timeText(b.from)], ['이어진 시간', b.to - b.from + 1 + '초 (규격 밖 ' + b.count + '점)'],
+    ['가장 벗어난 값', value.toFixed(2) + unit + ' (규격 ' + low + ' ~ ' + high + ')', '#e03131'],
+    ...SENSORS.map((s, i) => i !== b.s && ['그때 ' + s[0], data[i][b.peak].toFixed(2) + s[1]]).filter(Boolean)]);
+  const pad = Math.max(40, b.to - b.from);
+  const a = Math.max(0, b.from - pad);
+  const part = data[b.s].subarray(a, Math.min(total(), b.to + pad));
+  const step = Math.max(1, Math.floor(part.length / 300));
+  const values = [];
+  for (let i = 0; i < part.length; i += step) {
+    values.push(part[i]);
+  }
+  const gap = (high - low) * 0.5;
+  graph(x, y + 166, w, h - 206, '앞뒤 ' + pad + '초', [{ color, values }, { color: '#e03131', values: [high, high] }, { color: '#e03131', values: [low, low] }], low - gap, high + gap);
+  modal.button('이전', x, y + h - 30, 64, () => next(-1));
+  modal.button('다음', x + 72, y + h - 30, 64, () => next(1));
+  write(bad.indexOf(b) + 1 + ' / ' + bad.length, x + 148, y + h - 16, '#7b8794', 12);
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+}
+
+/* ---------- 그리기 ---------- */
+// 한 픽셀에 점이 여러 개면 그 안의 가장 작은 값과 큰 값만 이어 그린다. 튄 점이 사라지지 않는다.
+function wave(list, a, b, x, w, toY, color) {
+  const per = (b - a) / w;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (per <= 2) {
+    for (let i = Math.max(0, Math.floor(a)); i <= Math.min(list.length - 1, Math.ceil(b)); i++) {
+      ctx.lineTo(x + (i - a) / per, toY(list[i]));
+    }
+  } else {
+    const step = Math.max(1, Math.floor(per / 40));                 // 아주 넓게 볼 때는 한 픽셀에 40점쯤만 본다
+    for (let px = 0; px < w; px++) {
+      let low = Infinity;
+      let high = -Infinity;
+      for (let i = Math.floor(a + px * per); i < Math.min(list.length, a + (px + 1) * per); i += step) {
+        low = Math.min(low, list[i]);
+        high = Math.max(high, list[i]);
+      }
+      if (high >= low) {
+        ctx.lineTo(x + px, toY(high));
+        ctx.lineTo(x + px, toY(low));
+      }
+    }
+  }
+  ctx.stroke();
+}
+function draw() {
+  if (data[0].length !== option.points * 10000) {
+    modal.close();
+    makeData();
+  }
+  clear('#fff');
+  const index = at(mouse.x);
+  const inside = mouse.over && !modal.now && !(pressed && pressed.moved) && mouse.x > LEFT && mouse.x < LEFT + wide() && mouse.y < miniY() && index < total();
+  SENSORS.forEach(([name, unit, , , low, high, color], s) => {
+    const { y, h } = area(s);
+    const toY = scaleOf(s);
+    box(LEFT, y, wide(), h, '#fbfcfd');
+    box(LEFT, toY(high), wide(), toY(low) - toY(high), '#f1faf3');
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LEFT, y, wide(), h);
+    ctx.clip();
+    for (const b of bad) {
+      if (b.s === s && b.to >= from && b.from <= to) {
+        box(X(b.from) - 1, y, Math.max(3, X(b.to) - X(b.from) + 2), h, b === chosen ? 'rgba(224,49,49,.28)' : 'rgba(224,49,49,.13)');
+      }
+    }
+    ctx.setLineDash([5, 4]);
+    line(LEFT, toY(high), LEFT + wide(), toY(high), '#ff8787');
+    line(LEFT, toY(low), LEFT + wide(), toY(low), '#ff8787');
+    ctx.setLineDash([]);
+    wave(data[s], from, to, LEFT, wide(), toY, color);
+    ctx.restore();
+    write(name + ' (' + unit + ')', LEFT + 8, y + 12, color, 13);
+    write(String(high), LEFT - 6, toY(high), '#868e96', 11, 'right');
+    write(String(low), LEFT - 6, toY(low), '#868e96', 11, 'right');
+  });
+  const ty = miniY() - 14;
+  for (let k = 0; k <= 4; k++) {
+    write(timeText(Math.round(from + (to - from) * k / 4), to - from < 4000), LEFT + wide() * k / 4, ty, '#868e96', 11, k ? k === 4 ? 'right' : 'center' : 'left');
+  }
+  // 아래 작은 그래프: 전체와 지금 보는 범위
+  const my = miniY();
+  box(LEFT, my, wide(), MINI, '#f1f3f5');
+  const [, , mid, , low, high, color] = SENSORS[0];
+  wave(data[0], 0, total(), LEFT, wide(), (v) => Math.max(my, Math.min(my + MINI, my + MINI / 2 - (v - mid) / (high - low) * MINI * 0.7)), color);
+  for (const b of bad) {
+    box(LEFT + wide() * b.from / total(), my, 2, 6, '#e03131');
+  }
+  const [a, b] = [LEFT + wide() * from / total(), LEFT + wide() * to / total()];
+  box(LEFT, my, a - LEFT, MINI, 'rgba(120,130,140,.35)');
+  box(b, my, LEFT + wide() - b, MINI, 'rgba(120,130,140,.35)');
+  ctx.strokeStyle = '#1971c2';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(a, my, Math.max(3, b - a), MINI);
+  box(a - 3, my + MINI / 2 - 9, 6, 18, '#1971c2', 2);
+  box(b - 3, my + MINI / 2 - 9, 6, 18, '#1971c2', 2);
+  if (inside) {
+    line(mouse.x, 6, mouse.x, miniY() - 22, '#868e96');
+    data.forEach((d, s) => dot(mouse.x, scaleOf(s)(d[index]), 3.5, SENSORS[s][6]));
+    const hit = badAt(mouse.x, mouse.y);
+    balloon([timeText(index), ...SENSORS.map((s, i) => [s[0] + ' ' + data[i][index].toFixed(2) + s[1], data[i][index] < s[4] || data[i][index] > s[5] ? '#e03131' : s[6]]), ...(hit ? [['누르면 이 구간 자세히', '#e03131']] : [])]);
+  }
+  modal.draw();
+}
+
+### 진동에서 고장 신호 찾기 (주파수 분석 · FFT)
+섞인 신호를 주파수마다 나눠 어느 진동이 큰지 봅니다. 아래 그래프의 세로선을 끌면 그보다 빠른 진동이 걸러지고 위 파형이 매끈해집니다. 센서 값을 한 줄에 하나씩 붙여 넣을 수 있습니다.
+@range noise 0 2 0.05 잡음
+@range fault 0 2 0.05 고장 신호 크기
+@range rate 200 4000 50 1초에 재는 횟수
+---
+const option = { noise: 0.5, fault: 0.7, rate: 1000 };
+
+const SIZE = 1024;               // FFT 는 2의 거듭제곱 개수로 계산한다
+// 섞여 있는 진동 [이름, Hz, 크기]. 고장 신호는 슬라이더로 크기를 바꾼다
+const MACHINES = {
+  '모터 베어링': [['회전 1배', 29.5, 1], ['회전 2배', 59, 0.45], ['고장', 162, 1]],
+  '냉각 팬': [['회전', 24, 0.8], ['날개 7개', 168, 0.6], ['고장', 47, 1]],
+  '전원 잡음': [['전원 60Hz', 60, 1.2], ['3배', 180, 0.4], ['고장', 300, 1]]
+};
+let machine = '모터 베어링';
+let pasted = null;
+let cut = 1;                     // 걸러 내는 자리(0~1, 1 이면 거르지 않음)
+let clock = 0;
+
+/* ---------- 빠른 푸리에 변환 ---------- */
+// 실수부 re, 허수부 im 을 그 자리에서 바꾼다. back 이면 거꾸로(주파수 → 파형)
+function fft(re, im, back) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {             // 순서 바꾸기: 번호를 이진수로 적어 뒤집은 자리로
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) {
+      j ^= bit;
+    }
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j], re[i]];
+      [im[i], im[j]] = [im[j], im[i]];
+    }
+  }
+  for (let half = 1; half < n; half *= 2) {        // 둘씩, 넷씩, 여덟씩 합친다
+    for (let k = 0; k < half; k++) {
+      const a = (back ? 1 : -1) * Math.PI * k / half;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      for (let i = k; i < n; i += half * 2) {
+        const r = re[i + half] * c - im[i + half] * s;
+        const m = re[i + half] * s + im[i + half] * c;
+        re[i + half] = re[i] - r;
+        im[i + half] = im[i] - m;
+        re[i] += r;
+        im[i] += m;
+      }
+    }
+  }
+  if (back) {
+    for (let i = 0; i < n; i++) {
+      re[i] /= n;
+      im[i] /= n;
+    }
+  }
+}
+function signal() {
+  if (pasted) {
+    return Float64Array.from({ length: SIZE }, (_, i) => pasted[i] ?? 0);
+  }
+  let seed = 7;
+  const rough = () => {                            // 매번 같은 잡음이 나오게 직접 만든 난수
+    seed = seed * 16807 % 2147483647;
+    return seed / 2147483647 * 2 - 1;
+  };
+  return Float64Array.from({ length: SIZE }, (_, i) => {
+    const t = clock + i / option.rate;
+    return MACHINES[machine].reduce((sum, [name, hz, size]) => sum + Math.sin(2 * Math.PI * hz * t) * size * (name === '고장' ? option.fault : 1), 0) + rough() * option.noise;
+  });
+}
+// 크기: 창(한)을 씌워 끝이 잘린 티를 줄인 뒤 잰다
+function spectrum(wave) {
+  const re = wave.map((v, i) => v * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (SIZE - 1))));
+  const im = new Float64Array(SIZE);
+  fft(re, im);
+  return Array.from({ length: SIZE / 2 }, (_, i) => Math.hypot(re[i], im[i]) * 4 / SIZE);
+}
+function smooth(wave) {
+  const re = wave.slice();
+  const im = new Float64Array(SIZE);
+  fft(re, im);
+  for (let i = 0; i < SIZE; i++) {
+    if (Math.min(i, SIZE - i) > cut * SIZE / 2) {
+      re[i] = 0;
+      im[i] = 0;
+    }
+  }
+  fft(re, im, true);
+  return re;
+}
+// 양옆보다 높고 눈에 띄게 큰 봉우리
+function peaks(size) {
+  const most = Math.max(...size);
+  return size.map((v, i) => ({ v, i })).filter(({ v, i }) => i > 1 && v > most * 0.16 && v >= (size[i - 1] ?? 0) && v > (size[i + 1] ?? 0)
+    && v >= Math.max(...size.slice(Math.max(0, i - 6), i + 7))).sort((a, b) => b.v - a.v).slice(0, 6);
+}
+
+const lower = () => ({ x: 14, y: height * 0.46, w: width - 28, h: height * 0.54 - 30 });
+onDrag((x, y) => (y > lower().y && Math.abs(x - lower().x - cut * lower().w) < 12 ? { x: lower().x + cut * lower().w, y } : null),
+  (_, x) => { cut = Math.min(1, Math.max(0.01, (x - lower().x) / lower().w)); });
+for (const name of Object.keys(MACHINES)) {
+  addButton(name, () => {
+    machine = name;
+    pasted = null;
+  });
+}
+tableButtons(['값'], () => [...signal()].map((v) => [+v.toFixed(4)]), (rows) => { pasted = rows.map((r) => r[0]); });
+
+function draw(dt) {
+  clock += dt * 0.05;
+  clear('#f8f9fb');
+  const wave = signal();
+  const size = spectrum(wave);
+  const show = (list) => Array.from(list.slice(0, 400));
+  const lines = [{ name: '잰 값', color: cut < 1 ? '#ced4da' : '#1971c2', values: show(wave) }];
+  if (cut < 1) {
+    lines.push({ name: '거른 값', color: '#e03131', values: show(smooth(wave)) });
+  }
+  const most = Math.max(1, ...wave.map(Math.abs));
+  graph(14, 12, width - 28, height * 0.46 - 24, '파형 (' + Math.round(400 / option.rate * 1000) + 'ms)', lines, -most, most);
+
+  const a = lower();
+  const top = Math.max(0.1, ...size) * 1.25;
+  const hz = (i) => i * option.rate / SIZE;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(a.x, a.y, a.w, a.h);
+  ctx.strokeStyle = '#d5dae1';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(a.x, a.y, a.w, a.h);
+  ctx.fillStyle = '#4dabf7';
+  size.forEach((v, i) => {
+    const tall = v / top * (a.h - 10);
+    ctx.globalAlpha = i > cut * SIZE / 2 ? 0.25 : 1;
+    ctx.fillRect(a.x + a.w * i * 2 / SIZE, a.y + a.h - tall, Math.max(1, a.w * 2 / SIZE - 0.3), tall);
+  });
+  ctx.globalAlpha = 1;
+  for (let i = 0; i <= 5; i++) {
+    write(Math.round(option.rate / 2 * i / 5) + 'Hz', a.x + a.w * i / 5, a.y + a.h + 12, '#868e96', 11, i === 0 ? 'left' : i === 5 ? 'right' : 'center');
+  }
+  const found = peaks(size);
+  for (const p of found) {
+    const x = a.x + a.w * p.i * 2 / SIZE;
+    const y = a.y + a.h - p.v / top * (a.h - 10);
+    const known = !pasted && MACHINES[machine].find((m) => Math.abs(m[1] - hz(p.i)) < option.rate / SIZE * 2);
+    const bad = known && known[0] === '고장';
+    dot(x, y, 4, bad ? '#e03131' : '#1971c2');
+    write(hz(p.i).toFixed(1) + 'Hz' + (known ? ' ' + known[0] : ''), Math.min(x + 8, a.x + a.w - 90), y - 6, bad ? '#e03131' : '#1864ab', 12);
+  }
+  const x = a.x + cut * a.w;
+  line(x, a.y, x, a.y + a.h, '#e03131', 2);
+  box(x - 6, a.y + a.h / 2 - 14, 12, 28, '#e03131', 4);
+  write(cut < 1 ? Math.round(cut * option.rate / 2) + 'Hz 까지만' : '선을 왼쪽으로 끌면 걸러집니다', Math.max(a.x + 180, x - 10), a.y + 12, '#e03131', 12, 'right');
+}
+
+### 모터를 흔들림 없이 움직이기 (사다리꼴 · S자 속도)
+물건을 정해진 자리로 옮길 때의 속도 · 가속도를 계산합니다. 사다리꼴은 갑자기 밀어 물건이 흔들리고, S자는 천천히 밀어 덜 흔들립니다. 움직일 자리를 여러 개 적어 차례로 옮겨 볼 수 있습니다.
+@range speed 50 1000 10 최고 속도 (mm/s)
+@range accel 100 5000 50 가속도 (mm/s²)
+@range jerk 0 1 0.05 부드럽게 (0 사다리꼴, 1 S자)
+@range sway 1 10 0.1 물건이 흔들리는 빠르기 (Hz)
+---
+const option = { speed: 400, accel: 1600, jerk: 0.6, sway: 2.5 };
+
+const LONG = 600;                // 레일 길이(mm)
+let stops = [[500], [120], [360], [40]];   // 차례로 갈 자리(mm)
+let now = 0;
+let from = 40;
+let clock = 0;
+let swing = { x: 0, v: 0 };
+let log = [];
+let worst = 0;
+let last2 = [];                  // 지난 두 번의 비교
+
+/* ---------- 속도 계획 ---------- */
+// 올리는 시간 up, 달리는 시간 flat 을 구한다. 짧은 거리면 최고 속도까지 못 가고 바로 줄인다.
+function plan(far) {
+  const way = Math.abs(far);
+  const peak = Math.min(option.speed, Math.sqrt(way * option.accel));
+  const up = peak / option.accel * (1 + option.jerk * 0.5);       // S자는 평균 가속이 낮아 조금 더 걸린다
+  const flat = Math.max(0, (way - peak * up) / (peak || 1));
+  const top = flat > 0 ? peak : way / (up || 1);
+  return { up, flat, top, total: up * 2 + flat, sign: Math.sign(far) };
+}
+// 0~1 로 올라가는 모양. 부드럽게 쪽 값만큼 양 끝을 둥글린다: 곧은 선과 (1 - cos) / 2 를 섞는다
+const rise = (t) => t * (1 - option.jerk) + (1 - Math.cos(Math.PI * t)) / 2 * option.jerk;
+const riseSum = (t) => t * t / 2 * (1 - option.jerk) + (t / 2 - Math.sin(Math.PI * t) / (2 * Math.PI)) * option.jerk;
+const riseRate = (t) => (1 - option.jerk) + Math.PI / 2 * Math.sin(Math.PI * t) * option.jerk;
+function at(p, t) {
+  const { up, flat, top, total, sign } = p;
+  if (t >= total || !top) {
+    return { way: sign * (top * up + top * flat), v: 0, a: 0 };
+  }
+  if (t < up) {
+    return { way: sign * top * up * riseSum(t / up), v: sign * top * rise(t / up), a: sign * top / up * riseRate(t / up) };
+  }
+  if (t < up + flat) {
+    return { way: sign * (top * up / 2 + top * (t - up)), v: sign * top, a: 0 };
+  }
+  const left = total - t;
+  return { way: sign * (top * up / 2 + top * flat + top * up * (0.5 - riseSum(left / up))), v: sign * top * rise(left / up), a: -sign * top / up * riseRate(left / up) };
+}
+
+addButton('사다리꼴', () => { option.jerk = 0; });
+addButton('S자', () => { option.jerk = 1; });
+addButton('지금 자리 추가', () => stops.push([Math.round(from)]));
+addButton('아무 자리 추가', () => stops.push([Math.round(random(0, LONG))]));
+tableButtons(['갈 자리 (mm)'], () => stops, (rows) => {
+  stops = rows.map(([v]) => [Math.max(0, Math.min(LONG, v))]);
+  now = 0;
+  clock = 0;
+});
+
+function draw(dt) {
+  const goal = stops[now % stops.length][0];
+  const p = plan(goal - from);
+  let s = null;
+  for (let i = 0; i < 8; i++) {                       // 매달린 물건: 대차가 가속하면 반대로 쏠리는 진동
+    clock += dt / 8;
+    s = at(p, clock);
+    const w = 2 * Math.PI * option.sway;
+    swing.v += (-w * w * swing.x - 0.06 * w * swing.v - s.a) * dt / 8;
+    swing.x += swing.v * dt / 8;
+  }
+  log.push([s.v, s.a, swing.x]);
+  log = log.slice(-360);
+  const arrived = clock >= p.total;
+  if (arrived) {
+    worst = Math.max(worst, Math.abs(swing.x));
+  }
+  if (clock > p.total + 1.2) {
+    last2 = [...last2, { from, goal, total: p.total, worst, jerk: option.jerk }].slice(-4);
+    from = goal;
+    now = (now + 1) % stops.length;
+    clock = 0;
+    worst = 0;
+  }
+  clear('#f8f9fb');
+  const X = (mm) => 30 + (width - 60) * mm / LONG;
+  const railY = Math.max(52, height * 0.2);
+  box(20, railY, width - 40, 8, '#868e96', 2);
+  for (let mm = 0; mm <= LONG; mm += 50) {
+    line(X(mm), railY - 6, X(mm), railY, '#adb5bd');
+    write(String(mm), X(mm), railY - 14, '#868e96', 10, 'center');
+  }
+  stops.forEach(([mm], i) => {
+    const on = i === now % stops.length;
+    dot(X(mm), railY + 4, on ? 7 : 4, on ? '#e03131' : '#ffa8a8');
+  });
+  const x = X(from + s.way);
+  box(x - 26, railY - 4, 52, 18, '#1971c2', 4);
+  const lean = Math.max(-0.9, Math.min(0.9, swing.x / 40));
+  const long = height * 0.15;
+  const [bx, by] = [x + Math.sin(lean) * long, railY + 14 + Math.cos(lean) * long];
+  line(x, railY + 12, bx, by, '#495057', 2);
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(-lean);
+  box(-17, 0, 34, 24, '#f08c00', 3);
+  ctx.restore();
+  const gy = height * 0.5;
+  const gh = (height - gy - 10) / 3;
+  graph(10, gy, width - 20, gh - 4, '속도 (mm/s)', [{ color: '#1971c2', values: log.map((l) => l[0]), size: 360 }], -option.speed, option.speed);
+  graph(10, gy + gh, width - 20, gh - 4, '가속도 (mm/s²)', [{ color: '#e03131', values: log.map((l) => l[1]), size: 360 }], -option.accel * 1.6, option.accel * 1.6);
+  graph(10, gy + gh * 2, width - 20, gh - 4, '물건 흔들림 (mm)', [{ color: '#f08c00', values: log.map((l) => l[2]), size: 360 }], -30, 30);
+  panel(width - 232, railY + 20, ['이번 ' + Math.round(from) + ' → ' + goal + 'mm, ' + p.total.toFixed(2) + '초',
+    ...last2.slice(-3).map((l) => [(l.jerk > 0.5 ? 'S자' : '사다리꼴') + ' ' + l.total.toFixed(2) + '초, 멈춘 뒤 ±' + l.worst.toFixed(1) + 'mm', l.worst > 5 ? '#e03131' : '#2b8a3e'])], 12);
+}
+
+### 온도를 맞춰 두는 제어기 (PID)
+히터로 온도를 목표에 맞춥니다. P · I · D 값을 바꿔 가며 지나치거나 출렁이거나 못 미치는 모습을 보고, 문을 열어 온도를 떨어뜨렸을 때 얼마나 빨리 돌아오는지 잽니다.
+@range goal 40 250 5 목표 온도 (℃)
+@range p 0 20 0.1 P (지금 모자란 만큼)
+@range i 0 2 0.01 I (모자란 채 지난 만큼)
+@range d 0 60 1 D (다가오는 빠르기)
+@range delay 0 10 0.5 센서가 늦는 시간 (초)
+@range times 1 40 1 배속
+---
+const option = { goal: 150, p: 3, i: 0.06, d: 14, delay: 2, times: 12 };
+
+const ROOM = 24;
+const PRESETS = { '출렁임': { p: 14, i: 0.5, d: 0 }, '못 미침': { p: 1.5, i: 0, d: 0 }, '알맞음': { p: 3, i: 0.06, d: 14 }, '켜고 끄기만': { p: 20, i: 0, d: 0 } };
+const STEP = 0.1;
+let heat = ROOM;                 // 히터
+let air = ROOM;                  // 안쪽 공기
+let past = [];                   // 늦게 읽히는 센서
+let sum = 0;
+let before = ROOM;
+let power = 0;
+let door = 0;
+let clock = 0;
+let log = [];
+let since = 0;                   // 목표가 바뀐 때
+let highest = 0;
+let settled = null;
+let lastGoal = option.goal;
+let used = 0;
+
+function begin() {
+  since = clock;
+  highest = air;
+  settled = null;
+}
+function step() {
+  clock += STEP;
+  past.push(air);
+  const lag = Math.round(option.delay / STEP);
+  while (past.length > lag + 1) {
+    past.shift();
+  }
+  const seen = past[0];
+  /* ---------- 제어기 ---------- */
+  const miss = option.goal - seen;
+  const rate = (seen - before) / STEP;                 // D 는 잰 값의 빠르기로 본다. 목표를 바꿀 때 튀지 않게
+  before = seen;
+  const want = option.p * miss + sum - option.d * rate;
+  power = Math.max(0, Math.min(100, want));
+  if (want === power || Math.sign(miss) !== Math.sign(want - power)) {
+    sum += option.i * miss * STEP;                     // 히터가 이미 끝까지 갔으면 더 쌓지 않는다
+  }
+  sum = Math.max(-100, Math.min(100, sum));
+  /* ---------- 오븐 ---------- */
+  heat += (power * 0.16 - (heat - air) * 0.045) * STEP;
+  air += ((heat - air) * 0.03 - (air - ROOM) * (door > 0 ? 0.06 : 0.006)) * STEP;
+  door = Math.max(0, door - STEP);
+  used += power / 100 * 2 * STEP / 3600;               // 2kW 히터
+  highest = Math.max(highest, air);
+  if (Math.abs(air - option.goal) > option.goal * 0.02) {
+    settled = null;
+  } else if (settled === null) {
+    settled = clock - since;
+  }
+}
+for (const name of Object.keys(PRESETS)) {
+  addButton(name, () => {
+    Object.assign(option, PRESETS[name]);
+    sum = 0;
+  });
+}
+addButton('문 열기', () => {
+  door = 12;
+  begin();
+});
+addButton('식은 데서 다시', () => {
+  heat = ROOM;
+  air = ROOM;
+  before = ROOM;
+  past = [];
+  sum = 0;
+  log = [];
+  used = 0;
+  begin();
+});
+
+function draw(dt) {
+  if (lastGoal !== option.goal) {
+    lastGoal = option.goal;
+    begin();
+  }
+  const count = Math.max(1, Math.round(dt * option.times / STEP));
+  for (let k = 0; k < count; k++) {
+    step();
+    if (Math.round(clock / STEP) % 5 === 0) {
+      log.push([air, option.goal, power]);
+    }
+  }
+  log = log.slice(-900);
+  clear('#f8f9fb');
+  const w = Math.min(230, width * 0.34);
+  const h = height * 0.52;
+  // 오븐
+  const warm = Math.min(1, (air - ROOM) / 230);
+  box(14, 14, w, h, '#495057', 10);
+  box(28, 28, w - 28, h - 66, 'hsl(' + (40 - 30 * warm) + ',' + (30 + 65 * warm) + '%,' + (22 + 36 * warm) + '%)', 6);
+  for (let i = 0; i < 4; i++) {
+    const y = h - 62 + i * 0;
+    line(40 + i * (w - 52) / 4, y, 40 + (i + 0.7) * (w - 52) / 4, y, 'hsl(12,' + power + '%,' + (35 + power * 0.25) + '%)', 6);
+  }
+  box(w * 0.3, h * 0.38, w * 0.5, h * 0.16, '#ffe8cc', 8);
+  if (door > 0) {
+    box(28, 28, (w - 28) * 0.35, h - 66, 'rgba(208,235,255,.85)', 4);
+    write('문 열림', 34, 42, '#1864ab', 12);
+  }
+  write(air.toFixed(1) + '℃', 28, h - 8, '#ffa94d', Math.min(22, w * 0.11));
+  write('히터 ' + power.toFixed(0) + '%', w, h - 8, '#fff', 13, 'right');
+  const over = highest - option.goal;
+  const x = w + 30;
+  panel(x, 14, ['목표 ' + option.goal + '℃, 지금 차이 ' + (air - option.goal).toFixed(1) + '℃',
+    ['가장 높이 올라간 온도 ' + highest.toFixed(1) + '℃' + (over > 0.5 ? ' (' + over.toFixed(1) + '℃ 지나침)' : ''), over > option.goal * 0.05 ? '#e03131' : '#495057'],
+    settled === null ? ['아직 목표의 ±2% 안에 머물지 못함', '#e67700'] : [settled.toFixed(0) + '초 만에 자리 잡음', '#2b8a3e'], '쓴 전기 ' + used.toFixed(3) + ' kWh']);
+  const bars = [['P', option.p * (option.goal - before), '#1971c2'], ['I', sum, '#2f9e44'], ['D', power && -option.d * (log.length > 1 ? (log[log.length - 1][0] - log[log.length - 2][0]) * 2 : 0), '#e8590c']];
+  const wide = Math.max(20, (width - x - 60) / 2);
+  bars.forEach(([name, v, color], i) => {
+    const y = 130 + i * 24;
+    if (y < h) {
+      const size = Math.max(-1, Math.min(1, v / 100)) * wide;
+      write(name, x, y, color, 13);
+      line(x + 20 + wide, y - 9, x + 20 + wide, y + 9, '#ced4da');
+      box(x + 20 + wide + Math.min(0, size), y - 7, Math.abs(size), 14, color, 2);
+      write(v.toFixed(0), x + 20 + wide + size + (size < 0 ? -6 : 6), y, '#495057', 11, size < 0 ? 'right' : 'left');
+    }
+  });
+  const gy = h + 28;
+  graph(14, gy, width - 28, (height - gy) * 0.64 - 4, '온도 (℃)', [{ name: '목표', color: '#adb5bd', values: log.map((l) => l[1]), size: 900 }, { name: '지금', color: '#e03131', values: log.map((l) => l[0]), size: 900 }], 0, Math.max(option.goal * 1.35, 60));
+  graph(14, gy + (height - gy) * 0.64, width - 28, (height - gy) * 0.36 - 8, '히터 (%)', [{ color: '#f08c00', values: log.map((l) => l[2]), size: 900 }], 0, 100);
+}

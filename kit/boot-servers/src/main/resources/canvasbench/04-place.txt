@@ -1,0 +1,1704 @@
+## 좌석 · 지도 · 배치
+
+### 배송 차량 현황 지도 (지금 어디 · 늦는 차)
+차들이 도는 길과 지금 자리, 들를 곳을 지도에 보입니다. 차를 누르면 남은 곳과 도착 예정이, 들를 곳을 누르면 받는 사람이 뜹니다. 예정보다 늦으면 빨간색으로 바뀝니다. 배달 · 순회 점검 · 통학차에 씁니다.
+@range speed 1 20 1 빠르기
+---
+const option = { speed: 5 };
+
+const COLORS = ['#1971c2', '#2f9e44', '#9c36b5', '#e8590c', '#0c8599'];
+const [COLS, ROWS] = [13, 8];              // 찻길 칸
+let cars = [];
+let chosen = null;
+const spot = () => ({ x: Math.floor(random(0, COLS)), y: Math.floor(random(0, ROWS)) });
+function add() {
+  const no = cars.length;
+  const stops = Array.from({ length: 6 }, (_, i) => ({ ...spot(), name: ['가온빌딩', '누리상가', '다솜아파트', '라온센터', '마루공장', '바다마트'][i] + ' ' + (no + 1), done: '' }));
+  let [at, left] = [{ x: 6, y: 4 }, [...stops]];                       // 가까운 곳부터 들른다
+  const route = [];
+  while (left.length) {
+    left.sort((a, b) => far(at, a) - far(at, b));
+    at = left.shift();
+    route.push(at);
+  }
+  let plan = 540;
+  let from = { x: 6, y: 4 };
+  for (const s of route) {
+    plan += far(from, s) * 5 + 8;
+    s.plan = plan;
+    from = s;
+  }
+  cars.push({ name: no + 1 + '호차', who: ['김하늘', '박서준', '최지우', '강민재', '윤서아'][no % 5], phone: '010-0000-000' + (no + 1), stops: route, x: 6, y: 4, next: 0, wait: 0, slow: no === 1 ? 0.55 : random(0.85, 1.1) });
+}
+let clock = 540;                           // 분. 9시에 나간다
+const far = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+for (let i = 0; i < 4; i++) {
+  add();
+}
+for (let i = 0; i < 300; i++) {
+  move(0.25);
+}
+addButton('+ 차', () => cars.length < 5 && add());
+addButton('- 차', () => { if (cars.length > 1) { cars.pop(); chosen = null; } });
+addButton('처음부터', () => { clock = 540; const n = cars.length; cars = []; chosen = null; for (let i = 0; i < n; i++) { add(); } });
+const time = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+function move(minutes) {
+  clock += minutes;
+  for (const c of cars) {
+    const s = c.stops[c.next];
+    if (!s) {
+      continue;
+    }
+    if (c.wait > 0) {
+      c.wait -= minutes;
+      c.next += c.wait <= 0 ? 1 : 0;
+      continue;
+    }
+    let go = minutes / 5 * c.slow;                                     // 한 칸에 5분. 가로로 먼저, 그다음 세로로
+    const dx = Math.max(-go, Math.min(go, s.x - c.x));
+    c.x += dx;
+    go -= Math.abs(dx);
+    c.y += Math.max(-go, Math.min(go, s.y - c.y));
+    if (far(c, s) < 1e-6) {
+      s.done = clock;
+      c.wait = 8;
+    }
+  }
+}
+function eta(c, i) {                       // 지금부터 i 번째 들를 곳까지 걸릴 시간
+  let [t, at] = [clock + Math.max(0, c.wait), c];
+  for (let k = c.next + (c.wait > 0 ? 1 : 0); k <= i; k++) {
+    t += far(at, c.stops[k]) * 5 / c.slow + (k < i ? 8 : 0);
+    at = c.stops[k];
+  }
+  return t;
+}
+const late = (c) => { const i = c.next + (c.wait > 0 ? 1 : 0); return c.stops[i] ? Math.round(eta(c, i) - c.stops[i].plan) : 0; };
+const unit = () => ({ x: (width - 60) / (COLS - 1), y: (height - 70) / (ROWS - 1) });
+const P = (p) => ({ x: 30 + p.x * unit().x, y: 40 + p.y * unit().y });
+function pick(x, y) {
+  const near = (p, r) => Math.hypot(P(p).x - x, P(p).y - y) < r;
+  const car = cars.findLast((c) => near(c, 16));
+  const own = cars.find((c) => c.stops.some((s) => near(s, 10)));
+  return car ? { car } : own ? { car: own, stop: own.stops.find((s) => near(s, 10)) } : null;
+}
+onClick(pick, ({ car, stop }) => {
+  chosen = car;
+  modal.open({ title: stop ? stop.name : car.name + ' · ' + car.who, w: 400, h: stop ? 220 : 330, draw(x, y, w, h) {
+    if (stop) {
+      const gap = Math.round((stop.done || eta(car, car.stops.indexOf(stop))) - stop.plan);
+      modal.rows(x, y, w, [['차', car.name + ' (' + car.who + ')'], ['예정', time(stop.plan)], [stop.done ? '도착' : '도착 예상', time(stop.done || eta(car, car.stops.indexOf(stop)))], ['예정보다', gap > 0 ? gap + '분 늦음' : -gap + '분 빠름', gap > 10 ? '#e03131' : '#2b8a3e']]);
+    } else {
+      write(car.phone, x, y + 8, '#5b6776', 13);
+      write(car.stops.filter((s) => s.done).length + ' / ' + car.stops.length + '곳 끝남', x + w, y + 8, '#26303d', 13, 'right');
+      modal.rows(x, y + 22, w, car.stops.map((s, i) => { const t = s.done || eta(car, i); return [i + 1 + '. ' + s.name, (s.done ? '도착 ' : '예상 ') + time(t) + (t - s.plan > 10 ? ' (' + Math.round(t - s.plan) + '분 늦음)' : ''), s.done ? '#868e96' : t - s.plan > 10 ? '#e03131' : null]; }));
+    }
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw(dt) {
+  if (!modal.now) {
+    move(dt * option.speed / 2);
+  }
+  clear('#eef1ec');
+  const u = unit();
+  for (let x = 0; x < COLS - 1; x++) {                                 // 건물과 공원
+    for (let y = 0; y < ROWS - 1; y++) {
+      const p = P({ x, y });
+      box(p.x + 7, p.y + 7, Math.max(0, u.x - 14), Math.max(0, u.y - 14), (x * 7 + y * 5) % 11 === 0 ? '#d3ecc9' : (x * 3 + y) % 9 === 0 ? '#cfe4f5' : '#e2e5df', 5);
+    }
+  }
+  const hot = pointed(pick);
+  for (const c of cars) {
+    const color = COLORS[cars.indexOf(c)];
+    const dim = (hot && hot.car !== c) || (!hot && chosen && chosen !== c);
+    ctx.globalAlpha = dim ? 0.25 : 1;
+    let at = c;
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([7, 5]);
+    for (const s of c.stops.slice(c.next)) {                           // 앞으로 갈 길
+      const [a, b] = [P(at), P(s)];
+      line(a.x, a.y, b.x, a.y, color, 3);
+      line(b.x, a.y, b.x, b.y, color, 3);
+      at = s;
+    }
+    ctx.setLineDash([]);
+    c.stops.forEach((s, i) => {
+      const p = P(s);
+      dot(p.x, p.y, 10, s.done ? '#adb5bd' : '#fff');
+      ctx.strokeStyle = s.done ? '#adb5bd' : color;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      write(s.done ? '✓' : i + 1, p.x, p.y, s.done ? '#fff' : color, 11, 'center');
+    });
+    ctx.globalAlpha = 1;
+  }
+  for (const c of cars) {
+    const p = P(c);
+    const bad = late(c) > 10;
+    box(p.x - 22, p.y - 13, 44, 26, bad ? '#e03131' : COLORS[cars.indexOf(c)], 6);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    write(c.name, p.x, p.y, '#fff', 12, 'center');
+  }
+  const bad = cars.filter((c) => late(c) > 10);
+  box(0, 0, width, 24, 'rgba(255,255,255,.85)');
+  write(time(clock), 12, 13, '#26303d', 14);
+  write(bad.length ? '늦는 차: ' + bad.map((c) => c.name + ' ' + late(c) + '분').join(', ') : '모두 제시간', width - 12, 13, bad.length ? '#e03131' : '#2b8a3e', 13, 'right');
+  if (hot) {
+    balloon(hot.stop ? [hot.stop.name, '예정 ' + time(hot.stop.plan)] : [hot.car.name + ' · ' + hot.car.who, hot.car.stops[hot.car.next] ? '다음: ' + hot.car.stops[hot.car.next].name : '모두 끝남', [late(hot.car) > 10 ? late(hot.car) + '분 늦음' : '제시간', late(hot.car) > 10 ? '#e03131' : '#2b8a3e']]);
+  }
+  modal.draw();
+}
+
+### 사무실 자리 배치 (사람 찾기 · 끌어서 자리 바꾸기)
+자리마다 누가 앉는지 보고, 사람을 끌어 빈자리로 옮기거나 다른 사람과 바꿉니다. 부서 색과 빈자리 수가 함께 보이고, 자리를 누르면 이름 · 내선을 고칩니다. 이름을 찾으면 그 자리가 깜박입니다.
+---
+const option = {};
+
+const TEAMS = { 개발: '#a5d8ff', 영업: '#ffd8a8', 구매: '#b2f2bb', 인사: '#eebefa', 품질: '#ffec99' };
+const [W, H] = [940, 560];
+let desks = [];
+// 책상 묶음: 왼쪽 위 자리, 가로 수, 세로 줄 수
+[[60, 70, 4], [420, 70, 4], [60, 250, 4], [420, 250, 4], [60, 410, 3]].forEach(([x, y, n]) => {
+  for (let i = 0; i < n * 2; i++) {
+    desks.push({ no: desks.length + 1, x: x + i % n * 76, y: y + Math.floor(i / n) * 56, name: '', team: '', ext: '' });
+  }
+});
+['김하늘 개발', '이도윤 개발', '박서준 개발', '최지우 개발', '정예린 개발', '강민재 개발', '', '윤서아 개발', '임건우 영업', '한지민 영업', '오시우 영업', '', '서유진 영업', '남도현 영업', '문가은 영업', '배준호 영업', '신하린 구매', '노은우 구매', '안소율 구매', '', '', '유태오 구매', '', '', '차은서 인사', '조현우 인사', '', '홍다인 인사', '', '', '', '', '곽지호 품질', '민채원 품질', '표승민 품질', '하윤슬 품질'].forEach((t, i) => {
+  const [name = '', team = ''] = t.split(' ');
+  Object.assign(desks[i] || {}, { name, team, ext: name ? String(2000 + i) : '' });
+});
+let found = null;
+let foundAt = 0;
+let held = null;
+addButton('사람 찾기', () => typeOver(16, 16, 220, 34, '', (v) => { found = desks.find((d) => d.name && d.name.includes(v.trim())); foundAt = 6; }));
+addButton('+ 자리', () => desks.push({ no: Math.max(0, ...desks.map((d) => d.no)) + 1, x: 420 + desks.length * 5 % 250, y: 430, name: '', team: '', ext: '' }));
+tableButtons(['자리', '이름', '부서', '내선'], () => desks.map((d) => [d.no, d.name, d.team, d.ext]), (rows) => {
+  for (const [no, name, team, ext] of rows) {
+    Object.assign(desks.find((d) => d.no === no) || {}, { name, team, ext });
+  }
+});
+const scale = () => Math.min(width / W, height / H);
+const at = (x, y) => ({ x: (x - (width - W * scale()) / 2) / scale(), y: (y - (height - H * scale()) / 2) / scale() });
+const on = (p, skip) => desks.findLast((d) => d !== skip && p.x >= d.x && p.x <= d.x + 72 && p.y >= d.y && p.y <= d.y + 52);
+const pick = (x, y) => on(at(x, y));
+onDrag((x, y) => { const d = pick(x, y); return d && d.name ? { d, x: at(x, y).x, y: at(x, y).y, ox: x, oy: y } : null; }, (g, x, y) => {
+  // onDrag 가 뺀 잡은 자리의 차이를 되돌려 마우스 자리를 얻는다
+  const p = at(x + g.ox - g.x, y + g.oy - g.y);
+  held = { d: g.d, x: p.x, y: p.y, moved: held && held.moved || Math.hypot(p.x - g.x, p.y - g.y) > 6 };
+}, (g) => {
+  const to = held && held.moved && on(held, g.d);
+  if (to) {
+    for (const key of ['name', 'team', 'ext']) {
+      [g.d[key], to[key]] = [to[key], g.d[key]];
+    }
+  }
+  held = null;
+});
+onClick(pick, (d) => {
+  modal.open({ title: d.no + '번 자리', w: 380, h: 270, draw(x, y, w, h) {
+    field('이름', x, y, w, d.name, (v) => { d.name = v; });
+    field('내선', x, y + 36, w, d.ext, (v) => { d.ext = v; });
+    Object.keys(TEAMS).forEach((t, i) => modal.button(t, x + i * 64, y + 76, 58, () => { d.team = t; }, d.team === t));
+    modal.rows(x, y + 114, w, [['같은 부서', d.team ? desks.filter((o) => o.name && o.team === d.team).length + '명' : '-']]);
+    modal.button('자리 비우기', x, y + h - 28, 90, () => { Object.assign(d, { name: '', team: '', ext: '' }); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw(dt, time) {
+  foundAt -= dt;
+  clear('#eceff1');
+  const hot = pointed(pick);
+  const to = held && held.moved && on(held, held.d);
+  ctx.save();
+  ctx.translate((width - W * scale()) / 2, (height - H * scale()) / 2);
+  ctx.scale(scale(), scale());
+  box(20, 30, W - 40, H - 50, '#fff', 4);
+  ctx.strokeStyle = '#495057';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(20, 30, W - 40, H - 50);
+  for (const [name, x, y, w, h] of [['회의실', 760, 50, 140, 130], ['휴게실', 760, 200, 140, 110], ['창고', 760, 330, 140, 80], ['인쇄 · 복사', 760, 430, 140, 90]]) {
+    box(x, y, w, h, '#f8f9fa', 3);
+    ctx.strokeStyle = '#adb5bd';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    write(name, x + w / 2, y + h / 2, '#868e96', 14, 'center');
+  }
+  box(440, H - 24, 90, 8, '#fff');
+  write('출입문', 485, H - 36, '#868e96', 12, 'center');
+  for (const d of desks) {
+    const moving = held && held.moved && held.d === d;
+    box(d.x, d.y, 72, 52, d.name && !moving ? TEAMS[d.team] || '#dee2e6' : '#f8f9fa', 5);
+    ctx.strokeStyle = d === to ? '#2b8a3e' : d === hot ? '#212529' : '#ced4da';
+    ctx.lineWidth = d === to || d === hot ? 3 : 1;
+    ctx.stroke();
+    if (d === found && foundAt > 0 && Math.sin(time * 10) > 0) {
+      ctx.strokeStyle = '#e03131';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+    }
+    write(d.no, d.x + 6, d.y + 9, '#868e96', 9);
+    write(moving ? '' : d.name || '빈자리', d.x + 36, d.y + 27, d.name ? '#26303d' : '#ced4da', 13, 'center');
+    write(moving ? '' : d.ext, d.x + 36, d.y + 43, '#5b6776', 10, 'center');
+  }
+  if (held && held.moved) {
+    box(held.x - 36, held.y - 26, 72, 40, TEAMS[held.d.team] || '#dee2e6', 5);
+    write(held.d.name, held.x, held.y - 6, '#26303d', 14, 'center');
+  }
+  ctx.restore();
+  Object.entries(TEAMS).forEach(([t, c], i) => {
+    box(12 + i * 74, 8, 12, 12, c, 2);
+    write(t + ' ' + desks.filter((d) => d.name && d.team === t).length, 28 + i * 74, 15, '#495057', 12);
+  });
+  write('빈자리 ' + desks.filter((d) => !d.name).length + '개', width - 12, 15, '#26303d', 13, 'right');
+  if (hot) {
+    balloon(hot.name ? [hot.name, hot.team, '내선 ' + (hot.ext || '-'), ['끌어서 자리 바꾸기', '#7b8794']] : [hot.no + '번 빈자리', ['눌러서 사람 넣기', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 매장 테이블 현황 (주문 · 머문 시간 · 합석)
+테이블마다 비었는지, 먹는 중인지, 얼마나 머물렀는지 보입니다. 테이블을 누르면 주문을 더하고 계산하는 창이 뜨고, 끌면 자리가 바뀝니다. 오래 머문 곳은 색이 진해집니다. 식당 · 카페 · 당구장 · 스터디 카페에 씁니다.
+@range long 30 180 10 오래 머문 것으로 볼 시간 (분)
+---
+const option = { long: 90 };
+
+const MENU = [['김치찌개', 9000], ['된장찌개', 9000], ['제육볶음', 11000], ['냉면', 10000], ['만두', 6000], ['공깃밥', 1000], ['음료', 2000], ['소주', 5000]];
+const won = (v) => v.toLocaleString() + '원';
+let sold = 0;
+let tables = [[0.12, 0.2, 2], [0.28, 0.2, 2], [0.44, 0.2, 4], [0.62, 0.2, 4], [0.12, 0.5, 4], [0.3, 0.5, 4], [0.48, 0.5, 6], [0.7, 0.5, 6], [0.14, 0.8, 4], [0.34, 0.8, 4], [0.56, 0.8, 8]].map(([x, y, seats], i) => {
+  const busy = ![1, 5, 9].includes(i);
+  return { no: i + 1, x, y, seats, people: busy ? Math.min(seats, 2 + i % 4) : 0, began: busy ? i * 13 % 125 + 4 : 0, order: busy ? { [MENU[i % 5][0]]: 2, [MENU[(i + 3) % 8][0]]: 1 } : {} };
+});
+let clock = 130;                           // 분
+addButton('+ 테이블', () => tables.push({ no: Math.max(0, ...tables.map((t) => t.no)) + 1, x: 0.5, y: 0.35, seats: 4, people: 0, began: 0, order: {} }));
+addButton('- 테이블', () => {
+  const t = tables.findLast((v) => !v.people);
+  tables = tables.filter((v) => v !== t);
+});
+addButton('10분 뒤', () => { clock += 10; });
+const size = (t) => ({ w: 50 + Math.ceil(t.seats / 2) * 26, h: 62 });
+const at = (t) => ({ x: t.x * width, y: 30 + t.y * (height - 40) });
+const sum = (t) => MENU.reduce((s, [name, price]) => s + (t.order[name] || 0) * price, 0);
+const stay = (t) => Math.round(clock - t.began);
+const pick = (x, y) => tables.findLast((t) => Math.abs(at(t).x - x) < size(t).w / 2 && Math.abs(at(t).y - y) < size(t).h / 2);
+onDrag((x, y) => { const t = pick(x, y); return t ? { t, ...at(t) } : null; }, (g, x, y) => {
+  g.t.x = Math.max(0.05, Math.min(0.95, x / width));
+  g.t.y = Math.max(0.05, Math.min(0.92, (y - 30) / (height - 40)));
+});
+onClick(pick, (t) => {
+  modal.open({ title: t.no + '번 테이블 (' + t.seats + '인석)', w: 430, h: 400, draw(x, y, w, h) {
+    if (!t.people) {
+      write('몇 분이세요?', x, y + 10, '#5b6776', 13);
+      for (let i = 1; i <= t.seats; i++) {
+        modal.button(i + '명', x + (i - 1) % 6 * 64, y + 28 + Math.floor((i - 1) / 6) * 36, 58, () => Object.assign(t, { people: i, began: clock, order: {} }));
+      }
+    } else {
+      write(t.people + '명 · ' + stay(t) + '분째', x, y + 8, stay(t) > option.long ? '#e03131' : '#5b6776', 13);
+      MENU.forEach(([name, price], i) => {
+        const row = y + 24 + i * 29;
+        const n = t.order[name] || 0;
+        write(name, x, row + 13, n ? '#26303d' : '#adb5bd', 13);
+        write(won(price), x + 150, row + 13, '#868e96', 12, 'right');
+        modal.button('−', x + 170, row, 28, () => { t.order[name] = Math.max(0, n - 1); });
+        write(n, x + 214, row + 13, '#26303d', 14, 'center');
+        modal.button('+', x + 230, row, 28, () => { t.order[name] = n + 1; });
+        write(n ? won(n * price) : '', x + w, row + 13, '#26303d', 13, 'right');
+      });
+      write('합계 ' + won(sum(t)), x + w, y + h - 46, '#1971c2', 17, 'right');
+      modal.button('계산하고 비우기', x, y + h - 28, 122, () => { sold += sum(t); Object.assign(t, { people: 0, order: {} }); modal.close(); }, true);
+      const free = tables.find((o) => !o.people && o.seats >= t.people);
+      if (free) {
+        modal.button(free.no + '번으로 옮기기', x + 130, y + h - 28, 118, () => { Object.assign(free, { people: t.people, began: t.began, order: t.order }); Object.assign(t, { people: 0, order: {} }); modal.close(); });
+      }
+    }
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function draw(dt) {
+  clock += dt / 6;
+  clear('#f6f3ee');
+  const hot = pointed(pick);
+  for (const t of tables) {
+    const { x, y } = at(t);
+    const { w, h } = size(t);
+    const half = Math.ceil(t.seats / 2);
+    for (let i = 0; i < t.seats; i++) {                                // 의자. 앉은 수만큼 채운다
+      const cx = x + (i % half - (half - 1) / 2) * 26;
+      box(cx - 9, i < half ? y - h / 2 - 9 : y + h / 2 - 5, 18, 14, i < t.people ? '#495057' : '#d5cfc4', 5);
+    }
+    const k = Math.min(1, stay(t) / option.long);
+    box(x - w / 2, y - h / 2, w, h, t.people ? 'hsl(' + (150 - k * 140) + ' 65% ' + (82 - k * 12) + '%)' : '#fff', 8);
+    ctx.strokeStyle = t === hot ? '#212529' : '#c9c2b6';
+    ctx.lineWidth = t === hot ? 3 : 1.5;
+    ctx.stroke();
+    write(t.no, x - w / 2 + 12, y - h / 2 + 12, '#5b6776', 11, 'center');
+    write(t.people ? stay(t) + '분' : '빈자리', x, y - 6, t.people ? '#26303d' : '#adb5bd', 15, 'center');
+    write(t.people ? won(sum(t)) : t.seats + '인석', x, y + 14, '#5b6776', 11, 'center');
+  }
+  const busy = tables.filter((t) => t.people);
+  box(0, 0, width, 30, '#fff');
+  write('쓰는 테이블 ' + busy.length + ' / ' + tables.length + ' · 손님 ' + busy.reduce((s, t) => s + t.people, 0) + '명 · 아직 계산 안 한 금액 ' + won(busy.reduce((s, t) => s + sum(t), 0)), 12, 16, '#26303d', 13);
+  write('오늘 ' + won(sold), width - 12, 16, '#2b8a3e', 13, 'right');
+  if (hot) {
+    balloon(hot.people ? [hot.no + '번 · ' + hot.people + '명', ...Object.entries(hot.order).filter(([, n]) => n).map(([name, n]) => name + ' ' + n), won(sum(hot))] : [hot.no + '번 · 빈자리', hot.seats + '인석']);
+  }
+  modal.draw();
+}
+
+### 객실 · 병실 현황 (층별 방 · 기간 표)
+층별 방의 상태를 한눈에 보고, 방을 누르면 손님과 퇴실 시각이 뜨며 상태를 바꿉니다. 「기간으로 보기」는 방마다 언제까지 차 있는지 막대로 보여 주고 빈 칸을 누르면 예약됩니다. 호텔 · 병원 · 기숙사에 씁니다.
+---
+const option = {};
+
+const STATE = { 비었음: '#fff', 사용중: '#74c0fc', 퇴실예정: '#ffd43b', 청소중: '#b2f2bb', 수리중: '#ced4da' };
+const DAYS = 14;
+const NAMES = ['김하늘', '이도윤', '박서준', '최지우', '정예린', '강민재', '윤서아', '임건우', '한지민', '오시우'];
+let mode = '방';
+let rooms = [];
+let stays = [];                            // { room, from(며칠 뒤), days, name }
+for (let f = 5; f >= 2; f--) {
+  for (let i = 1; i <= 10; i++) {
+    const no = f * 100 + i;
+    const r = (i * 19 + f * 23) % 100;
+    rooms.push({ no, floor: f, type: i > 8 ? '특실' : i > 4 ? '2인실' : '1인실', state: r < 48 ? '사용중' : r < 60 ? '퇴실예정' : r < 72 ? '청소중' : r < 76 ? '수리중' : '비었음', memo: '' });
+    if (r < 60) {
+      stays.push({ room: no, from: -1, days: r < 48 ? 3 + r % 5 : 2, name: NAMES[r % 10] });
+    }
+    if (r % 3 === 0) {
+      stays.push({ room: no, from: 8 + r % 3, days: 2 + r % 2, name: NAMES[(r + 3) % 10] });
+    }
+  }
+}
+addButton('방으로 보기', () => { mode = '방'; });
+addButton('기간으로 보기', () => { mode = '기간'; });
+addButton('청소 모두 끝냄', () => rooms.forEach((r) => { r.state = r.state === '청소중' ? '비었음' : r.state; }));
+tableButtons(['방', '종류', '상태', '메모'], () => rooms.map((r) => [r.no, r.type, r.state, r.memo]), (rows) => {
+  rooms = rows.map(([no, type, state, memo]) => ({ no, floor: Math.floor(no / 100), type, state: STATE[state] ? state : '비었음', memo }));
+});
+const now = (r) => stays.find((s) => s.room === r.no && s.from <= 0 && s.from + s.days > 0);
+const floors = () => [...new Set(rooms.map((r) => r.floor))].sort((a, b) => b - a);
+const date = (d) => { const v = new Date(); v.setDate(v.getDate() + d); return v.getMonth() + 1 + '/' + v.getDate(); };
+function cell(r) {
+  const list = rooms.filter((o) => o.floor === r.floor);
+  const most = Math.max(...floors().map((f) => rooms.filter((o) => o.floor === f).length));
+  const [w, h] = [(width - 54) / most, (height - 50) / floors().length];
+  return { x: 46 + list.indexOf(r) * w, y: 40 + floors().indexOf(r.floor) * h, w: w - 6, h: h - 8 };
+}
+const rowH = () => (height - 46) / rooms.length;
+const X = (d) => 70 + d * (width - 78) / DAYS;
+function pick(x, y) {
+  if (mode === '방') {
+    return rooms.find((r) => { const c = cell(r); return x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h; });
+  }
+  const room = rooms[Math.floor((y - 42) / rowH())];
+  const day = Math.floor((x - 70) / (width - 78) * DAYS);
+  if (!room || y < 42 || day < 0 || day >= DAYS) {
+    return null;
+  }
+  const stay = stays.find((s) => s.room === room.no && s.from <= day && s.from + s.days > day);
+  return { room, day, stay };
+}
+onClick(pick, (v) => {
+  if (v.day === undefined) {
+    showRoom(v);
+  } else if (v.stay) {
+    showStay(v.stay);
+  } else {
+    const next = Math.min(DAYS, ...stays.filter((s) => s.room === v.room.no && s.from > v.day).map((s) => s.from));
+    const s = { room: v.room.no, from: v.day, days: Math.min(2, next - v.day), name: '새 예약' };
+    stays.push(s);
+    showStay(s);
+  }
+});
+function showRoom(r) {
+  modal.open({ title: r.no + '호 · ' + r.type, w: 440, h: 260, draw(x, y, w, h) {
+    const s = now(r);
+    modal.rows(x, y, w, [['상태', r.state], ['손님', s ? s.name : '없음'], ['나가는 날', s ? date(s.from + s.days) : '-']]);
+    field('메모', x, y + 84, w, r.memo, (v) => { r.memo = v; });
+    Object.keys(STATE).forEach((k, i) => modal.button(k, x + i * 82, y + 126, 76, () => { r.state = k; }, r.state === k));
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function showStay(s) {
+  const clash = () => stays.some((o) => o !== s && o.room === s.room && o.from < s.from + s.days && o.from + o.days > s.from);
+  modal.open({ title: s.room + '호 예약', w: 380, h: 240, draw(x, y, w, h) {
+    field('손님', x, y, w, s.name, (v) => { s.name = v || s.name; });
+    field('밤 수', x, y + 36, w, s.days, (v) => { const old = s.days; s.days = Math.max(1, Math.round(v)); s.days = clash() ? old : s.days; });
+    modal.rows(x, y + 76, w, [['들어오는 날', date(s.from)], ['나가는 날', date(s.from + s.days)]]);
+    modal.button('예약 지우기', x, y + h - 28, 92, () => { stays = stays.filter((o) => o !== s); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#f4f6f8');
+  const hot = pointed(pick);
+  const used = rooms.filter((r) => r.state === '사용중' || r.state === '퇴실예정').length;
+  write('찬 방 ' + used + ' / ' + rooms.length + ' (' + Math.round(used / rooms.length * 100) + '%)', width - 12, 18, '#26303d', 14, 'right');
+  if (mode === '방') {
+    Object.entries(STATE).forEach(([k, c], i) => {
+      box(12 + i * 88, 11, 14, 14, c, 3);
+      ctx.strokeStyle = '#adb5bd';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      write(k + ' ' + rooms.filter((r) => r.state === k).length, 31 + i * 88, 18, '#495057', 12);
+    });
+    floors().forEach((f) => { const r = cell(rooms.find((o) => o.floor === f)); write(f + '층', 22, r.y + r.h / 2, '#5b6776', 14, 'center'); });
+    for (const r of rooms) {
+      const c = cell(r);
+      box(c.x, c.y, Math.max(0, c.w), Math.max(0, c.h), STATE[r.state], 6);
+      ctx.strokeStyle = r === hot ? '#212529' : '#ced4da';
+      ctx.lineWidth = r === hot ? 3 : 1;
+      ctx.stroke();
+      write(r.no, c.x + 8, c.y + 15, '#26303d', Math.min(15, c.w / 4));
+      write(r.type, c.x + 8, c.y + 33, '#5b6776', Math.min(11, c.w / 5));
+      const s = now(r);
+      const text = r.state === '비었음' ? '' : r.state === '사용중' || r.state === '퇴실예정' ? (s ? s.name : '') : r.state;
+      write(text, c.x + 8, c.y + c.h - 30, '#26303d', Math.min(13, c.w / 5));
+      write(s && text === s.name ? '~ ' + date(s.from + s.days) : '', c.x + 8, c.y + c.h - 13, '#5b6776', Math.min(11, c.w / 6));
+    }
+    if (hot) {
+      balloon([hot.no + '호 · ' + hot.type, hot.state, ...(now(hot) ? [now(hot).name + ', ' + date(now(hot).from + now(hot).days) + ' 나감'] : []), ...(hot.memo ? [hot.memo] : [])]);
+    }
+  } else {
+    for (let d = 0; d < DAYS; d++) {
+      write(date(d), X(d) + (X(1) - X(0)) / 2, 30, d ? '#5b6776' : '#e03131', 11, 'center');
+    }
+    rooms.forEach((r, i) => {
+      box(0, 42 + i * rowH(), width, rowH(), hot && hot.room === r ? '#d0ebff' : i % 2 ? '#fff' : '#f8fafb');
+      write(r.no, 34, 42 + (i + 0.5) * rowH(), '#26303d', Math.min(12, rowH()), 'center');
+    });
+    for (let d = 0; d <= DAYS; d++) {
+      line(X(d), 42, X(d), height, '#e4e8ed');
+    }
+    for (const s of stays) {
+      const i = rooms.findIndex((r) => r.no === s.room);
+      const [a, b] = [Math.max(0, s.from), Math.min(DAYS, s.from + s.days)];
+      if (i >= 0 && b > a) {
+        box(X(a) + 2, 43 + i * rowH(), X(b) - X(a) - 4, Math.max(1, rowH() - 2), hot && hot.stay === s ? '#1971c2' : '#74c0fc', 3);
+        write(s.name, X(a) + 8, 42 + (i + 0.5) * rowH(), hot && hot.stay === s ? '#fff' : '#26303d', Math.min(11, rowH() * 0.9));
+      }
+    }
+    if (hot) {
+      balloon(hot.stay ? [hot.room.no + '호 ' + hot.stay.name, date(hot.stay.from) + ' ~ ' + date(hot.stay.from + hot.stay.days)] : [hot.room.no + '호 ' + date(hot.day) + ' 비었음', ['누르면 예약', '#7b8794']]);
+    }
+  }
+  modal.draw();
+}
+
+### 영화 좌석 예매
+사람 수를 고르고 누르면 나란히 잡아 줍니다. 등급별 값과 합계가 바로 나옵니다.
+@range people 1 8 1 사람 수
+---
+const option = { people: 2 };
+
+const SETS = {
+  '영화관': { rows: 9, cols: 16, aisle: [3, 11], screen: '화면', grade: (r) => r < 2 ? ['앞자리', 9000, '#74c0fc'] : r > 6 ? ['넓은 자리', 18000, '#ffa94d'] : ['보통', 14000, '#8ce99a'] },
+  '공연장': { rows: 11, cols: 20, aisle: [5, 13], screen: '무대', grade: (r) => r < 4 ? ['VIP', 120000, '#e599f7'] : r < 8 ? ['R', 90000, '#ffa94d'] : ['S', 60000, '#74c0fc'] },
+  '버스': { rows: 11, cols: 4, aisle: [1], screen: '앞', grade: () => ['일반', 23000, '#8ce99a'] }
+};
+let set = null;
+let taken = new Set();
+let mine = new Set();
+function load(name) {
+  set = SETS[name];
+  taken = new Set();
+  mine = new Set();
+  for (let i = 0; i < set.rows * set.cols; i++) {
+    if (Math.random() < 0.25) {
+      taken.add(i);
+    }
+  }
+}
+load('영화관');
+for (const name of Object.keys(SETS)) {
+  addButton(name, () => load(name));
+}
+addButton('고른 것 비우기', () => mine.clear());
+
+const size = () => Math.max(1, Math.min((width - 40) / (set.cols + set.aisle.length + 1), (height - 120) / set.rows, 44));
+const place = (i) => {
+  const c = i % set.cols;
+  const wide = (set.cols + set.aisle.length) * size();
+  return { x: (width - wide) / 2 + (c + set.aisle.filter((a) => c > a).length) * size(), y: 64 + Math.floor(i / set.cols) * size() };
+};
+const find = (x, y) => {
+  for (let i = 0; i < set.rows * set.cols; i++) {
+    const p = place(i);
+    if (x >= p.x && x < p.x + size() && y >= p.y && y < p.y + size()) {
+      return i;
+    }
+  }
+  return -1;
+};
+// 누른 자리부터 오른쪽으로, 모자라면 왼쪽으로 넓혀 같은 줄에서 나란히 찾는다
+function group(i) {
+  const row = Math.floor(i / set.cols);
+  for (let shift = 0; shift < option.people; shift++) {
+    const list = Array.from({ length: option.people }, (_, k) => i - shift + k);
+    if (list.every((s) => Math.floor(s / set.cols) === row && s >= 0 && !taken.has(s))) {
+      return list;
+    }
+  }
+  return [];
+}
+canvas.addEventListener('click', (e) => {
+  const i = find(e.offsetX, e.offsetY);
+  if (i >= 0) {
+    mine = mine.has(i) ? new Set() : new Set(group(i));
+  }
+});
+
+function draw() {
+  clear('#1d2330');
+  const s = size();
+  box(width * 0.2, 20, width * 0.6, 22, '#dfe6ee', 6);
+  write(set.screen, width / 2, 31, '#26303d', 14, 'center');
+  const hover = new Set(mouse.over ? group(find(mouse.x, mouse.y)) : []);
+  for (let i = 0; i < set.rows * set.cols; i++) {
+    const p = place(i);
+    const row = Math.floor(i / set.cols);
+    if (i % set.cols === 0) {
+      write(String.fromCharCode(65 + row), p.x - 10, p.y + s / 2, '#8fa0b5', Math.min(14, s * 0.5), 'center');
+    }
+    box(p.x + 2, p.y + 2, s - 4, s - 4, taken.has(i) ? '#39424f' : mine.has(i) ? '#ff6b6b' : set.grade(row)[2], s * 0.22);
+    if (hover.has(i) && !mine.has(i)) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    if (s > 22 && !taken.has(i)) {
+      write(i % set.cols + 1, p.x + s / 2, p.y + s / 2, '#1d2330', s * 0.34, 'center');
+    }
+  }
+  const names = [...mine].map((i) => String.fromCharCode(65 + Math.floor(i / set.cols)) + (i % set.cols + 1));
+  const sum = [...mine].reduce((t, i) => t + set.grade(Math.floor(i / set.cols))[1], 0);
+  write(names.length ? names.join(', ') + '  ' + sum.toLocaleString() + '원' : '자리를 누르세요', width / 2, height - 24, '#fff', 17, 'center');
+}
+
+### 주차장 빈자리
+차가 들어와 가장 가까운 빈자리로 갑니다. 자리를 누르면 차 번호 · 들어온 시각 · 요금이 뜨고, 내보내거나 막아 둘 수 있습니다.
+@range every 1 10 0.5 차가 오는 간격 (초)
+---
+const option = { every: 2.5 };
+
+const COLS = 9;
+const ROWS = 4;
+const COLORS = ['#e03131', '#1971c2', '#f8f9fa', '#495057', '#f08c00', '#2f9e44'];
+let spots = [];
+let cars = [];
+let wait = 0;
+let lost = 0;
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    spots.push({ r, c, kind: r === 0 && c < 2 ? '장애인' : r === 0 && c < 5 ? '전기' : '일반', car: null, closed: false });
+  }
+}
+const plate = () => Math.floor(random(10, 99)) + '가 ' + Math.floor(random(1000, 9999));
+const won = (ms) => Math.ceil(ms / 60000 / 10) * 500;          // 10분에 500원
+spots.forEach((s, i) => { s.car = i * 7 % 10 < 5 ? { color: COLORS[i % 6], parked: true, plate: plate(), at: Date.now() - random(5, 300) * 60000 } : null; });
+const cell = () => ({ w: (width - 90) / COLS, h: (height - 50) / 6 });
+const lane = (r) => 40 + (r < 2 ? 1.5 : 4.5) * cell().h;
+const place = (s) => ({ x: 70 + (s.c + 0.5) * cell().w, y: 40 + [0.5, 2.5, 3.5, 5.5][s.r] * cell().h });
+addButton('차 한 대 넣기', arrive);
+addButton('한 대 내보내기', () => leave(spots.filter((s) => s.car?.parked)[0]));
+
+function arrive() {
+  const free = spots.filter((s) => !s.car && !s.closed && s.kind === '일반').sort((a, b) => a.c + a.r * 2 - b.c - b.r * 2)[0];
+  if (!free) {
+    lost++;
+    return;
+  }
+  const [y, p] = [lane(free.r), place(free)];
+  const car = { plate: plate(), at: Date.now(), color: COLORS[Math.floor(random(0, 6))], x: 30, y: height + 30, path: [{ x: 30, y }, { x: p.x, y }, p], spot: free };
+  free.car = car;
+  cars.push(car);
+}
+function leave(s) {
+  if (s?.car?.parked) {
+    const p = place(s);
+    cars.push({ ...s.car, ...p, parked: false, out: true, path: [{ x: p.x, y: lane(s.r) }, { x: 50, y: lane(s.r) }, { x: 50, y: height + 60 }] });
+    s.car = null;
+  }
+}
+const pick = (x, y) => spots.find((q) => Math.abs(place(q).x - x) < cell().w / 2 && Math.abs(place(q).y - y) < cell().h / 2);
+onClick(pick, (s) => {
+  modal.open({ title: s.r * COLS + s.c + 1 + '번 자리 (' + s.kind + ')', w: 360, h: 230, draw(x, y, w, h) {
+    const car = s.car?.parked ? s.car : null;
+    const stay = car ? Date.now() - car.at : 0;
+    modal.rows(x, y, w, car ? [['차 번호', car.plate], ['들어온 시각', new Date(car.at).toTimeString().slice(0, 5)], ['머문 시간', Math.floor(stay / 3600000) + '시간 ' + Math.floor(stay / 60000) % 60 + '분'], ['요금', won(stay).toLocaleString() + '원', '#1971c2']] : [['상태', s.closed ? '막아 둠' : s.car ? '들어오는 중' : '비었음']]);
+    if (car) {
+      modal.button('내보내기', x, y + h - 28, 80, () => { leave(s); modal.close(); });
+    } else if (!s.car) {
+      modal.button(s.closed ? '다시 열기' : '막아 두기', x, y + h - 28, 80, () => { s.closed = !s.closed; });
+    }
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+
+function paintCar(x, y, angle, color) {
+  const size = Math.max(0.1, Math.min(cell().w / 46, cell().h / 74));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(size, size);
+  box(-26, -14, 52, 28, color, 9);
+  box(-10, -11, 24, 22, 'rgba(0,0,0,.35)', 5);
+  ctx.restore();
+}
+
+function draw(dt) {
+  wait += dt;
+  if (wait > option.every) {
+    wait = 0;
+    arrive();
+    if (Math.random() < 0.6) {
+      const parked = spots.filter((s) => s.car?.parked);
+      leave(parked[Math.floor(random(0, parked.length))]);
+    }
+  }
+  clear('#59626e');
+  for (const s of spots) {
+    const [p, { w, h }] = [place(s), cell()];
+    box(p.x - w / 2 + 2, p.y - h / 2 + 2, w - 4, h - 4, { 일반: '#6b7582', 전기: '#3f7d58', 장애인: '#3b6ea8' }[s.kind], 3);
+    ctx.strokeStyle = '#e9ecef';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    if (s.closed) {
+      write('✕', p.x, p.y, '#ffa8a8', 26, 'center');
+    } else if (s.car?.parked) {
+      paintCar(p.x, p.y, Math.PI / 2, s.car.color);
+    } else {
+      write({ 일반: s.r * COLS + s.c + 1, 전기: '⚡', 장애인: '♿' }[s.kind], p.x, p.y, '#dfe6ee', 15, 'center');
+    }
+  }
+  for (const c of cars) {
+    const to = c.path[0];
+    const far = Math.hypot(to.x - c.x, to.y - c.y);
+    const go = Math.min(far, 260 * dt);
+    c.angle = far > 1 ? Math.atan2(to.y - c.y, to.x - c.x) : c.angle;
+    c.x += Math.cos(c.angle || 0) * go;
+    c.y += Math.sin(c.angle || 0) * go;
+    paintCar(c.x, c.y, c.angle || 0, c.color);
+    if (far < 2) {
+      c.path.shift();
+    }
+    if (!c.path.length) {
+      c.parked = !c.out;
+      c.done = true;
+    }
+  }
+  cars = cars.filter((c) => !c.done);
+  const free = spots.filter((s) => !s.car && !s.closed).length;
+  write('빈자리 ' + free + ' / ' + spots.length + (lost ? ',  자리가 없어 돌아간 차 ' + lost : ''), 70, 20, free ? '#fff' : '#ffa8a8', 16);
+  const hot = pointed(pick);
+  if (hot) {
+    balloon(hot.car?.parked ? [hot.car.plate, won(Date.now() - hot.car.at).toLocaleString() + '원'] : [hot.closed ? '막아 둔 자리' : hot.car ? '들어오는 중' : '빈자리']);
+  }
+  modal.draw();
+}
+
+### 층별 배치도 (누르면 안내)
+매장 · 병원 · 사무실 안내판입니다. 이름을 찾으면 그 칸이 깜빡이고 입구에서 가는 길이 나옵니다. 칸을 누르면 담당 · 전화 · 기다리는 사람이 뜹니다.
+@text find 찾을 이름
+---
+const option = { find: '안과' };
+
+const FLOORS = {
+  '1층': [['접수', 0, 0, 3, 2], ['약국', 3, 0, 2, 2], ['안과', 7, 0, 3, 2], ['카페', 0, 3, 2, 3], ['소아과', 2, 4, 3, 2], ['화장실', 6, 4, 2, 2], ['승강기', 8, 3, 2, 3]],
+  '2층': [['내과', 0, 0, 4, 2], ['치과', 4, 0, 3, 2], ['피부과', 7, 0, 3, 2], ['검사실', 0, 4, 4, 2], ['상담실', 5, 4, 2, 2], ['승강기', 8, 3, 2, 3]]
+};
+const COLS = 10;
+const ROWS = 6;
+let floor = '1층';
+for (const name of Object.keys(FLOORS)) {
+  addButton(name, () => { floor = name; });
+}
+// 칸마다 붙는 안내. 실제로는 서버에서 받는다
+const INFO = { 접수: ['원무팀', '02-000-0100', 6], 약국: ['약제팀', '02-000-0110', 3], 안과: ['김하늘', '02-000-0120', 4], 카페: ['매점', '02-000-0130', 0], 소아과: ['이도윤', '02-000-0140', 9], 내과: ['박서준', '02-000-0200', 7], 치과: ['최지우', '02-000-0210', 2], 피부과: ['정예린', '02-000-0220', 5], 검사실: ['검사팀', '02-000-0230', 1], 상담실: ['상담팀', '02-000-0240', 0] };
+const pick = (px, py) => {
+  const s = scale();
+  const [x, y] = [(px - s.x) / s.u, (py - s.y) / s.u];
+  return FLOORS[floor].find(([, a, b, w, h]) => x > a && x < a + w && y > b && y < b + h);
+};
+onClick(pick, ([name]) => {
+  option.find = name;
+  const info = INFO[name];
+  if (info) {
+    modal.open({ title: name + ' (' + floor + ')', w: 340, h: 220, draw(x, y, w, h) {
+      modal.rows(x, y, w, [['담당', info[0]], ['전화', info[1]], ['기다리는 사람', info[2] + '명', info[2] > 5 ? '#e03131' : null], ['예상 대기', info[2] * 6 + '분']]);
+      modal.button('길 보기', x, y + h - 28, 76, modal.close, true);
+      modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+    } });
+  }
+});
+const scale = () => {
+  const u = Math.max(1, Math.min((width - 40) / COLS, (height - 90) / (ROWS + 0.5)));
+  return { u, x: (width - u * COLS) / 2, y: 50 };
+};
+
+// 방을 뺀 칸만 밟고 입구에서 방 옆 칸까지 퍼져 나간다
+function way(room) {
+  const wall = (x, y) => x < 0 || y < 0 || x >= COLS || y > ROWS || FLOORS[floor].some(([, a, b, w, h]) => x >= a && x < a + w && y >= b && y < b + h);
+  const start = [5, ROWS];
+  const before = new Map([[start.join(), null]]);
+  const queue = [start];
+  for (const [x, y] of queue) {
+    const [, a, b, w, h] = room;
+    const side = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => x + dx >= a && x + dx < a + w && y + dy >= b && y + dy < b + h);
+    if (side) {
+      const path = [[x + side[0] * 0.7, y + side[1] * 0.7]];
+      for (let p = [x, y]; p; p = before.get(p.join())) {
+        path.unshift(p);
+      }
+      return path.map(([px, py]) => [px + 0.5, py + 0.5]);
+    }
+    for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+      const next = [x + dx, y + dy];
+      if (!wall(...next) && !before.has(next.join())) {
+        before.set(next.join(), [x, y]);
+        queue.push(next);
+      }
+    }
+  }
+  return [];
+}
+
+function draw(dt, time) {
+  clear('#eef2f5');
+  const s = scale();
+  box(s.x - 8, s.y - 8, s.u * COLS + 16, s.u * (ROWS + 1) + 4, '#fff', 8);
+  const all = Object.entries(FLOORS).flatMap(([f, rooms]) => rooms.map((r) => ({ f, r })));
+  const word = option.find.trim();
+  const found = word ? all.find(({ f, r }) => f === floor && r[0].includes(word)) || all.find(({ r }) => r[0].includes(word)) : null;
+  for (const [name, x, y, w, h] of FLOORS[floor]) {
+    const on = found && found.f === floor && found.r[0] === name;
+    box(s.x + x * s.u + 2, s.y + y * s.u + 2, w * s.u - 4, h * s.u - 4, on ? (time % 1 < 0.6 ? '#ffe066' : '#fff3bf') : '#d8e6f3', 6);
+    write(name, s.x + (x + w / 2) * s.u, s.y + (y + h / 2) * s.u, '#26303d', Math.min(16, s.u * 0.4), 'center');
+  }
+  write('입구', s.x + 5.5 * s.u, s.y + (ROWS + 0.5) * s.u, '#e8590c', Math.min(15, s.u * 0.4), 'center');
+  if (found && found.f === floor) {
+    const path = way(found.r).map(([x, y]) => [s.x + x * s.u, s.y + y * s.u]);
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -time * 40;
+    path.slice(1).forEach((p, i) => line(...path[i], ...p, '#e8590c', 4));
+    ctx.setLineDash([]);
+    const end = path[path.length - 1];
+    if (end) {
+      dot(...end, 7, '#e8590c');
+    }
+  }
+  write(floor + (found ? ' · ' + found.r[0] + '은(는) ' + found.f + '에 있습니다' : word ? ' · 「' + word + '」 없음' : ''), 16, 24, '#26303d', 16);
+  const hot = pointed(pick);
+  if (hot && INFO[hot[0]]) {
+    balloon([hot[0], '기다리는 사람 ' + INFO[hot[0]][2] + '명']);
+  }
+  modal.draw();
+}
+
+### 지하철 노선도와 길 안내
+두 역을 차례로 누르면 가장 적게 걸리는 길을 찾습니다. 갈아타는 시간도 넣습니다.
+@range change 0 15 1 갈아타는 시간 (분)
+---
+const option = { change: 5 };
+
+const LINES = [
+  { name: '파랑선', color: '#1c7ed6', stops: [['강변', 60, 250], ['시장', 130, 250], ['중앙', 230, 200], ['시청', 330, 200], ['공원', 430, 200], ['대학', 520, 140], ['산성', 610, 140]] },
+  { name: '초록선', color: '#2f9e44', stops: [['항구', 120, 360], ['어시장', 120, 310], ['시장', 130, 250], ['병원', 130, 130], ['도서관', 230, 70], ['미술관', 340, 70], ['대학', 520, 140]] },
+  { name: '주황선', color: '#f76707', stops: [['남문', 330, 360], ['체육관', 330, 280], ['시청', 330, 200], ['미술관', 340, 70]] },
+  { name: '보라선', color: '#9c36b5', stops: [['체육관', 330, 280], ['호수', 460, 320], ['공항', 620, 320], ['산성', 610, 140]] }
+];
+const stations = new Map();
+for (const l of LINES) {
+  for (const [name, x, y] of l.stops) {
+    stations.set(name, { name, x, y, lines: [...(stations.get(name)?.lines || []), l] });
+  }
+}
+let from = '강변';
+let to = '공항';
+const view2 = () => Math.min(width / 680, height / 410);
+canvas.addEventListener('click', (e) => {
+  for (const s of stations.values()) {
+    if (Math.hypot(s.x * view2() - e.offsetX, s.y * view2() - e.offsetY) < 18 && s.name !== to) {
+      [from, to] = [to, s.name];
+    }
+  }
+});
+addButton('거꾸로', () => { [from, to] = [to, from]; });
+
+// 「역 + 지금 탄 노선」 을 한 자리로 보고 가장 짧은 시간을 찾는다
+function route() {
+  const time = new Map();
+  const before = new Map();
+  const queue = stations.get(from).lines.map((l) => ({ station: from, line: l, t: 0 }));
+  queue.forEach((q) => time.set(q.station + q.line.name, 0));
+  while (queue.length) {
+    queue.sort((a, b) => a.t - b.t);
+    const now = queue.shift();
+    if (now.station === to) {
+      const path = [now];
+      while (before.has(path[0].station + path[0].line.name)) {
+        path.unshift(before.get(path[0].station + path[0].line.name));
+      }
+      return { t: now.t, path };
+    }
+    const i = now.line.stops.findIndex((s) => s[0] === now.station);
+    const next = [i - 1, i + 1].filter((k) => now.line.stops[k]).map((k) => ({ station: now.line.stops[k][0], line: now.line, t: now.t + 3 }));
+    next.push(...stations.get(now.station).lines.filter((l) => l !== now.line).map((l) => ({ station: now.station, line: l, t: now.t + option.change })));
+    for (const n of next) {
+      const key = n.station + n.line.name;
+      if (n.t < (time.get(key) ?? Infinity)) {
+        time.set(key, n.t);
+        before.set(key, now);
+        queue.push(n);
+      }
+    }
+  }
+  return null;
+}
+
+function draw(dt, time) {
+  clear('#fff');
+  const found = route();
+  ctx.save();
+  ctx.scale(Math.max(0.01, view2()), Math.max(0.01, view2()));
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const l of LINES) {
+    ctx.strokeStyle = l.color + '40';
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    l.stops.forEach(([, x, y]) => ctx.lineTo(x, y));
+    ctx.stroke();
+  }
+  found.path.slice(1).forEach((p, i) => {
+    const [a, b] = [stations.get(found.path[i].station), stations.get(p.station)];
+    line(a.x, a.y, b.x, b.y, p.line.color, 10);
+  });
+  ctx.lineCap = 'butt';
+  const on = new Set(found.path.map((p) => p.station));
+  for (const s of stations.values()) {
+    const big = s.lines.length > 1;
+    dot(s.x, s.y, big ? 11 : 7, '#26303d');
+    dot(s.x, s.y, big ? 8 : 5, s.name === from || s.name === to ? '#ffd43b' : '#fff');
+    write(s.name, s.x, s.y + 22, on.has(s.name) ? '#26303d' : '#9aa7b5', on.has(s.name) ? 15 : 13, 'center');
+  }
+  const k = time * 2 % found.path.length;
+  const [a, b] = [stations.get(found.path[Math.floor(k)].station), stations.get(found.path[Math.min(found.path.length - 1, Math.floor(k) + 1)].station)];
+  dot(a.x + (b.x - a.x) * (k % 1), a.y + (b.y - a.y) * (k % 1), 6, '#e03131');
+  ctx.restore();
+  const changes = found.path.filter((p, i) => i && p.line !== found.path[i - 1].line).map((p) => p.station + '에서 ' + p.line.name);
+  write(from + ' → ' + to + ' : ' + found.t + '분' + (changes.length ? ', ' + changes.join(', ') + ' 갈아타기' : ', 갈아타지 않음'), 14, 22, '#26303d', 15);
+}
+
+### 길이 있는 도시 (건물 놓기 · 차 · 로봇)
+아래 버튼으로 건물 · 나무를 넣고, 끌어 옮기고, 눌러서 고른 뒤 지웁니다. 로봇은 길을 다시 찾아 돌아갑니다. 빈 곳을 끌면 화면이 움직이고 휠로 확대합니다.
+@range cars 0 24 1 자동차 수
+@range robots 0 20 1 로봇 수
+@range speed 0 3 0.1 속도
+@range night 0 1 0.05 밤
+@raw
+---
+const option = { cars: 12, robots: 8, speed: 1, night: 0 };
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let width = 0;
+let height = 0;
+
+const SIZE = 13;          // 타일 수 (가로 · 세로)
+const TILE_W = 64;        // 마름모 타일 하나의 너비
+const TILE_H = 32;        // 마름모 타일 하나의 높이
+const ROAD_GAP = 4;       // 길은 4칸마다 하나
+const ROAD_COST = 4;      // 로봇이 찻길을 덜 밟도록 비싸게 친다
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+
+const view = { x: 0, y: 0, zoom: 1, moved: false };
+
+/* ---------- 좌표 ---------- */
+// 타일 좌표 → 화면(확대 · 이동 전)
+function toIso(x, y, z = 0) {
+  return [(x - y) * TILE_W / 2, (x + y) * TILE_H / 2 - z];
+}
+
+// 마우스 좌표 → 바닥의 타일 좌표
+function toTile(px, py) {
+  const sx = (px - view.x) / view.zoom / (TILE_W / 2);
+  const sy = (py - view.y) / view.zoom / (TILE_H / 2);
+  return [(sx + sy) / 2, (sy - sx) / 2];
+}
+
+/* ---------- 도시 ---------- */
+function isRoad(x, y) {
+  return x % ROAD_GAP === 0 || y % ROAD_GAP === 0;
+}
+
+const buildings = [
+  { x: 1, y: 1, w: 2, d: 2, h: 128, color: [66, 133, 190] },
+  { x: 3, y: 3, w: 1, d: 1, h: 52, color: [240, 180, 90] },
+  { x: 5, y: 1, w: 1, d: 2, h: 84, color: [232, 120, 100] },
+  { x: 7, y: 2, w: 1, d: 1, h: 110, color: [120, 190, 175] },
+  { x: 9, y: 1, w: 2, d: 1, h: 60, color: [245, 205, 120] },
+  { x: 11, y: 3, w: 1, d: 1, h: 92, color: [150, 140, 200] },
+  { x: 1, y: 5, w: 1, d: 1, h: 70, color: [235, 150, 130] },
+  { x: 2, y: 7, w: 2, d: 1, h: 46, color: [130, 185, 215] },
+  { x: 9, y: 5, w: 2, d: 2, h: 150, color: [90, 110, 150] },
+  { x: 1, y: 9, w: 2, d: 2, h: 58, color: [245, 190, 150] },
+  { x: 5, y: 9, w: 1, d: 1, h: 100, color: [225, 110, 120] },
+  { x: 7, y: 11, w: 1, d: 1, h: 64, color: [110, 175, 205] },
+  { x: 9, y: 10, w: 1, d: 2, h: 76, color: [250, 200, 110] },
+  { x: 11, y: 9, w: 1, d: 1, h: 120, color: [140, 195, 170] }
+];
+// 나무도 한 칸짜리 물건이다. 똑같이 끌고 지운다.
+for (const [x, y] of [[3, 1], [5, 5], [6, 5], [7, 5], [5, 7], [7, 7], [6, 3], [3, 11], [11, 11], [11, 7], [3, 5], [6, 11], [9, 3]]) {
+  buildings.push({ x, y, w: 1, d: 1, h: 30, tree: true });
+}
+
+function buildingAt(x, y, except) {
+  for (const b of buildings) {
+    if (b !== except && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.d) {
+      return b;
+    }
+  }
+  return null;
+}
+
+// 놓을 수 있는 자리인지: 지도 안, 찻길 아님, 다른 물건 없음
+function canPlace(b, x, y) {
+  for (let i = x; i < x + b.w; i++) {
+    for (let j = y; j < y + b.d; j++) {
+      if (i < 0 || j < 0 || i >= SIZE || j >= SIZE || isRoad(i, j) || buildingAt(i, j, b)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/* ---------- 자동차 · 로봇 ---------- */
+const CAR_COLORS = [[230, 70, 70], [250, 190, 50], [70, 140, 230], [245, 245, 245], [60, 70, 90], [90, 190, 130]];
+let cars = [];
+let robots = [];
+
+function random(n) {
+  return Math.floor(Math.random() * n);
+}
+
+// 타일을 차지한 것들. 교차로는 한 대만, 길은 방향마다 한 대만 들어간다.
+function isBusy(x, y, dir, self) {
+  const crossing = x % ROAD_GAP === 0 && y % ROAD_GAP === 0;
+  for (const c of cars) {
+    if (c === self) {
+      continue;
+    }
+    const here = (c.x === x && c.y === y) || (c.nx === x && c.ny === y);
+    if (here && (crossing || dir < 0 || c.dir === dir)) {
+      return true;
+    }
+  }
+  return dir >= 0 && robots.some((r) => (r.x === x && r.y === y) || (r.nx === x && r.ny === y));
+}
+
+function addCar() {
+  for (let i = 0; i < 200; i++) {
+    const x = random(SIZE);
+    const y = random(SIZE);
+    const alongX = y % ROAD_GAP === 0;
+    const alongY = x % ROAD_GAP === 0;
+    if (alongX === alongY) {
+      continue;
+    }
+    const dir = alongX ? random(2) * 2 : random(2) * 2 + 1;
+    if (!isBusy(x, y, dir, null)) {
+      cars.push({ x, y, nx: x, ny: y, t: 1, dir, from: dir, wait: 0, color: CAR_COLORS[random(CAR_COLORS.length)], pace: 1.5 + Math.random() * 0.8 });
+      return;
+    }
+  }
+}
+
+function moveCar(c, dt) {
+  if (c.t < 1) {
+    c.t = Math.min(1, c.t + dt * c.pace);
+    if (c.t === 1) {
+      c.x = c.nx;
+      c.y = c.ny;
+    }
+    return;
+  }
+  // 되돌아가지 않고 갈 수 있는 방향 가운데 비어 있는 곳. 오래 막히면 되돌아가는 것도 된다(사방이 서로 막는 것을 푼다)
+  c.wait += dt;
+  const ways = [];
+  for (let d = 0; d < 4; d++) {
+    const nx = c.x + DIRS[d][0];
+    const ny = c.y + DIRS[d][1];
+    if ((c.wait > 2 || d !== (c.dir + 2) % 4) && nx >= 0 && ny >= 0 && nx < SIZE && ny < SIZE && isRoad(nx, ny) && !isBusy(nx, ny, d, c)) {
+      ways.push(d);
+    }
+  }
+  if (ways.length) {
+    c.from = c.dir;
+    c.dir = ways[random(ways.length)];
+    c.nx = c.x + DIRS[c.dir][0];
+    c.ny = c.y + DIRS[c.dir][1];
+    c.t = 0;
+    c.wait = 0;
+  }
+}
+
+// 다익스트라: 건물 · 나무는 막히고 찻길은 비싸다
+function findPath(sx, sy, ex, ey) {
+  const cost = new Map([[sy * SIZE + sx, 0]]);
+  const from = new Map();
+  const open = [[0, sx, sy]];
+  while (open.length) {
+    open.sort((a, b) => b[0] - a[0]);
+    const [now, x, y] = open.pop();
+    if (x === ex && y === ey) {
+      const path = [];
+      let key = ey * SIZE + ex;
+      while (from.has(key)) {
+        path.unshift([key % SIZE, Math.floor(key / SIZE)]);
+        key = from.get(key);
+      }
+      return path;
+    }
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE || buildingAt(nx, ny)) {
+        continue;
+      }
+      const next = now + (isRoad(nx, ny) ? ROAD_COST : 1);
+      const key = ny * SIZE + nx;
+      if (!cost.has(key) || next < cost.get(key)) {
+        cost.set(key, next);
+        from.set(key, y * SIZE + x);
+        open.push([next, nx, ny]);
+      }
+    }
+  }
+  return [];
+}
+
+function freeTile() {
+  for (let i = 0; i < 500; i++) {
+    const x = random(SIZE);
+    const y = random(SIZE);
+    if (!isRoad(x, y) && !buildingAt(x, y)) {
+      return [x, y];
+    }
+  }
+  return [0, 0];
+}
+
+function addRobot() {
+  const [x, y] = freeTile();
+  robots.push({ x, y, nx: x, ny: y, t: 1, path: [], rest: Math.random() * 2, walk: 0, front: true, color: CAR_COLORS[random(CAR_COLORS.length)] });
+}
+
+function moveRobot(r, dt) {
+  if (r.t < 1) {
+    r.t = Math.min(1, r.t + dt * 1.1);
+    r.walk += dt * 9;
+    if (r.t === 1) {
+      r.x = r.nx;
+      r.y = r.ny;
+    }
+    return;
+  }
+  if (r.rest > 0) {
+    r.rest -= dt;
+    return;
+  }
+  if (!r.path.length) {
+    r.path = findPath(r.x, r.y, ...freeTile());
+    r.rest = r.path.length ? 0 : 1;
+    return;
+  }
+  const [nx, ny] = r.path[0];
+  if (buildingAt(nx, ny)) {
+    r.path = [];       // 길이 막혔으면 다시 찾는다
+    return;
+  }
+  if (isRoad(nx, ny) && isBusy(nx, ny, -1, null)) {
+    return;            // 차가 지나갈 때까지 기다린다
+  }
+  r.path.shift();
+  r.front = nx > r.x || ny > r.y;
+  r.nx = nx;
+  r.ny = ny;
+  r.t = 0;
+  if (!r.path.length) {
+    r.rest = 1 + Math.random() * 2;
+  }
+}
+
+/* ---------- 그리기 ---------- */
+// 밤이 될수록 어둡고 푸르게
+function shade(color, light) {
+  const n = option.night;
+  const r = color[0] * light * (1 - n * 0.72);
+  const g = color[1] * light * (1 - n * 0.66);
+  const b = color[2] * light * (1 - n * 0.45) + n * 14;
+  return 'rgb(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ')';
+}
+
+function polygon(points, fill) {
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i][0], points[i][1]);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+// 상자: 보이는 세 면(왼쪽 · 오른쪽 · 윗면)만 그린다
+function box(x, y, z, w, d, h, color) {
+  polygon([toIso(x, y + d, z), toIso(x + w, y + d, z), toIso(x + w, y + d, z + h), toIso(x, y + d, z + h)], shade(color, 0.72));
+  polygon([toIso(x + w, y + d, z), toIso(x + w, y, z), toIso(x + w, y, z + h), toIso(x + w, y + d, z + h)], shade(color, 0.88));
+  polygon([toIso(x, y, z + h), toIso(x + w, y, z + h), toIso(x + w, y + d, z + h), toIso(x, y + d, z + h)], shade(color, 1.06));
+}
+
+function drawWindows(b) {
+  const floors = Math.floor((b.h - 12) / 16);
+  const margin = 0.16;
+  for (let side = 0; side < 2; side++) {
+    const columns = (side ? b.d : b.w) * 3;
+    const size = (side ? b.d : b.w) / columns;
+    for (let f = 0; f < floors; f++) {
+      const z = 8 + f * 16;
+      for (let c = 0; c < columns; c++) {
+        const a = (c + margin) * size;
+        const e = (c + 1 - margin) * size;
+        // 창마다 정해진 값으로 켜짐 · 꺼짐을 고른다(매번 바뀌지 않게)
+        const lit = (c * 7 + f * 13 + side * 5 + b.h) % 10 < 6;
+        const fill = option.night > 0.35 && lit ? 'rgba(255,214,120,' + (0.35 + option.night * 0.6) + ')' : shade([205, 230, 245], side ? 0.95 : 0.8);
+        const points = side
+          ? [toIso(b.x + b.w, b.y + a, z), toIso(b.x + b.w, b.y + e, z), toIso(b.x + b.w, b.y + e, z + 9), toIso(b.x + b.w, b.y + a, z + 9)]
+          : [toIso(b.x + a, b.y + b.d, z), toIso(b.x + e, b.y + b.d, z), toIso(b.x + e, b.y + b.d, z + 9), toIso(b.x + a, b.y + b.d, z + 9)];
+        polygon(points, fill);
+      }
+    }
+  }
+}
+
+function drawBuilding(b) {
+  if (b.tree) {
+    drawTree(b.x, b.y);
+    return;
+  }
+  const gap = 0.08;
+  const inner = { ...b, x: b.x + gap, y: b.y + gap, w: b.w - gap * 2, d: b.d - gap * 2 };
+  box(inner.x, inner.y, 0, inner.w, inner.d, b.h, b.color);
+  drawWindows(inner);
+  box(inner.x + inner.w * 0.3, inner.y + inner.d * 0.3, b.h, inner.w * 0.3, inner.d * 0.3, 9, [190, 196, 204]);
+}
+
+function drawTree(x, y) {
+  box(x + 0.45, y + 0.45, 0, 0.1, 0.1, 12, [130, 95, 70]);
+  const [sx, sy] = toIso(x + 0.5, y + 0.5, 20);
+  ctx.fillStyle = shade([86, 158, 96], 0.85);
+  ctx.beginPath();
+  ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shade([120, 190, 115], 1);
+  ctx.beginPath();
+  ctx.arc(sx + 2.5, sy - 3.5, 8, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// 우측통행: 가는 방향의 오른쪽으로 비켜 달린다
+function carPlace(c) {
+  const turn = Math.min(1, c.t * 2.5);
+  const offset = (d) => [-DIRS[d][1] * 0.2, DIRS[d][0] * 0.2];
+  const a = offset(c.from);
+  const b = offset(c.dir);
+  return [
+    c.x + (c.nx - c.x) * c.t + 0.5 + a[0] + (b[0] - a[0]) * turn,
+    c.y + (c.ny - c.y) * c.t + 0.5 + a[1] + (b[1] - a[1]) * turn
+  ];
+}
+
+function drawCar(c) {
+  const [x, y] = carPlace(c);
+  const alongX = c.dir % 2 === 0;
+  const w = alongX ? 0.46 : 0.22;
+  const d = alongX ? 0.22 : 0.46;
+  box(x - w / 2, y - d / 2, 2, w, d, 7, c.color);
+  box(x - w * 0.28, y - d * 0.36, 9, w * 0.56, d * 0.72, 5, [200, 225, 240]);
+  if (option.night > 0.3) {
+    const [dx, dy] = DIRS[c.dir];
+    const near = toIso(x + dx * 0.24, y + dy * 0.24, 4);
+    const left = toIso(x + dx * 1.2 - dy * 0.26, y + dy * 1.2 + dx * 0.26, 0);
+    const right = toIso(x + dx * 1.2 + dy * 0.26, y + dy * 1.2 - dx * 0.26, 0);
+    polygon([near, left, right], 'rgba(255,240,170,' + option.night * 0.3 + ')');
+  }
+}
+
+function drawRobot(r) {
+  const x = r.x + (r.nx - r.x) * r.t + 0.5;
+  const y = r.y + (r.ny - r.y) * r.t + 0.5;
+  const step = Math.sin(r.walk) * 2;
+  const up = Math.abs(Math.cos(r.walk)) * 1.5;
+  box(x - 0.08, y - 0.02, Math.max(0, step), 0.06, 0.06, 5, [90, 98, 112]);
+  box(x + 0.03, y - 0.02, Math.max(0, -step), 0.06, 0.06, 5, [90, 98, 112]);
+  box(x - 0.13, y - 0.1, 5 + up, 0.26, 0.2, 11, r.color);
+  box(x - 0.11, y - 0.09, 17 + up, 0.22, 0.18, 8, [236, 240, 245]);
+  if (r.front) {
+    ctx.fillStyle = option.night > 0.3 ? '#7df3ff' : '#22324a';
+    for (const at of [0.045, 0.15]) {
+      const [ex, ey] = toIso(x - 0.11 + at, y + 0.09, 22 + up);
+      ctx.fillRect(ex - 1, ey - 1, 2.4, 2.4);
+    }
+  }
+  const [ax, ay] = toIso(x, y, 25 + up);
+  ctx.strokeStyle = shade([90, 98, 112], 1);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ax, ay);
+  ctx.lineTo(ax, ay - 5);
+  ctx.stroke();
+  ctx.fillStyle = '#ff5a4f';
+  ctx.beginPath();
+  ctx.arc(ax, ay - 6, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawGround() {
+  box(0, 0, -14, SIZE, SIZE, 14, [170, 150, 125]);
+  for (let x = 0; x < SIZE; x++) {
+    for (let y = 0; y < SIZE; y++) {
+      const road = isRoad(x, y);
+      const color = road ? [104, 112, 124] : (x + y) % 2 ? [168, 208, 140] : [176, 215, 148];
+      polygon([toIso(x, y), toIso(x + 1, y), toIso(x + 1, y + 1), toIso(x, y + 1)], shade(color, 1));
+      if (!road || (x % ROAD_GAP === 0 && y % ROAD_GAP === 0)) {
+        continue;
+      }
+      const alongX = y % ROAD_GAP === 0;
+      const a = alongX ? toIso(x + 0.25, y + 0.5) : toIso(x + 0.5, y + 0.25);
+      const b = alongX ? toIso(x + 0.75, y + 0.5) : toIso(x + 0.5, y + 0.75);
+      ctx.strokeStyle = shade([240, 225, 160], 1);
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+    }
+  }
+}
+
+// 가림 순서: 내 뒤에 있는 것을 먼저 그린다. 크기가 다른 건물도 어긋나지 않는다.
+function drawInOrder(items) {
+  const done = new Set();
+  const visit = (a) => {
+    if (done.has(a)) {
+      return;
+    }
+    done.add(a);
+    for (const b of items) {
+      const behind = b !== a && b.x0 < a.x1 && b.y0 < a.y1 && (b.x1 <= a.x0 || b.y1 <= a.y0);
+      if (behind) {
+        visit(b);
+      }
+    }
+    a.draw();
+  };
+  items.sort((a, b) => a.x0 + a.y0 - b.x0 - b.y0);
+  for (const item of items) {
+    visit(item);
+  }
+}
+
+let drag = null;
+let selected = null;
+
+function draw() {
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  const n = option.night;
+  const mix = (a, b) => Math.round(a + (b - a) * n);
+  sky.addColorStop(0, 'rgb(' + mix(196, 14) + ',' + mix(226, 20) + ',' + mix(244, 44) + ')');
+  sky.addColorStop(1, 'rgb(' + mix(240, 40) + ',' + mix(246, 46) + ',' + mix(246, 82) + ')');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  ctx.translate(view.x, view.y);
+  ctx.scale(view.zoom, view.zoom);
+  drawGround();
+
+  const items = [];
+  for (const b of buildings) {
+    if (!drag || drag.item !== b) {
+      items.push({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.d, draw: () => drawBuilding(b) });
+    }
+  }
+  for (const c of cars) {
+    const [x, y] = carPlace(c);
+    items.push({ x0: x - 0.12, y0: y - 0.12, x1: x + 0.12, y1: y + 0.12, draw: () => drawCar(c) });
+  }
+  for (const r of robots) {
+    const x = r.x + (r.nx - r.x) * r.t + 0.5;
+    const y = r.y + (r.ny - r.y) * r.t + 0.5;
+    items.push({ x0: x - 0.1, y0: y - 0.1, x1: x + 0.1, y1: y + 0.1, draw: () => drawRobot(r) });
+  }
+  if (selected && !(drag && drag.item)) {
+    const b = selected;
+    polygon([toIso(b.x, b.y), toIso(b.x + b.w, b.y), toIso(b.x + b.w, b.y + b.d), toIso(b.x, b.y + b.d)], 'rgba(47,111,237,.75)');
+  }
+  drawInOrder(items);
+
+  if (drag && drag.item) {
+    const b = drag.item;
+    const ok = canPlace(b, drag.x, drag.y);
+    polygon([toIso(drag.x, drag.y), toIso(drag.x + b.w, drag.y), toIso(drag.x + b.w, drag.y + b.d), toIso(drag.x, drag.y + b.d)],
+      ok ? 'rgba(40,170,90,.55)' : 'rgba(230,50,50,.6)');
+    ctx.globalAlpha = 0.85;
+    drawBuilding({ ...b, x: drag.x, y: drag.y });
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+/* ---------- 마우스 ---------- */
+// 건물의 화면 모양(육각형) 안을 눌렀는지. 앞에 있는 것부터 본다.
+function pick(px, py) {
+  const sorted = [...buildings].sort((a, b) => b.x + b.w + b.y + b.d - a.x - a.w - a.y - a.d);
+  for (const b of sorted) {
+    const path = new Path2D();
+    const points = [toIso(b.x, b.y, b.h), toIso(b.x + b.w, b.y, b.h), toIso(b.x + b.w, b.y, 0), toIso(b.x + b.w, b.y + b.d, 0), toIso(b.x, b.y + b.d, 0), toIso(b.x, b.y + b.d, b.h)];
+    points.forEach((p, i) => (i ? path.lineTo(...p) : path.moveTo(...p)));
+    path.closePath();
+    ctx.save();
+    ctx.resetTransform();
+    const hit = ctx.isPointInPath(path, (px - view.x) / view.zoom, (py - view.y) / view.zoom);
+    ctx.restore();
+    if (hit) {
+      return b;
+    }
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.focus();
+  canvas.setPointerCapture(e.pointerId);
+  const item = pick(e.offsetX, e.offsetY);
+  const [tx, ty] = toTile(e.offsetX, e.offsetY);
+  selected = item;
+  drag = item
+    ? { item, x: item.x, y: item.y, gapX: tx - item.x, gapY: ty - item.y }
+    : { px: e.offsetX - view.x, py: e.offsetY - view.y };
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag) {
+    canvas.style.cursor = pick(e.offsetX, e.offsetY) ? 'grab' : 'default';
+    return;
+  }
+  canvas.style.cursor = 'grabbing';
+  if (drag.item) {
+    const [tx, ty] = toTile(e.offsetX, e.offsetY);
+    drag.x = Math.round(tx - drag.gapX);
+    drag.y = Math.round(ty - drag.gapY);
+  } else {
+    view.x = e.offsetX - drag.px;
+    view.y = e.offsetY - drag.py;
+    view.moved = true;
+  }
+});
+
+function drop() {
+  if (drag && drag.item && canPlace(drag.item, drag.x, drag.y)) {
+    drag.item.x = drag.x;
+    drag.item.y = drag.y;
+    findAgain();
+  }
+  drag = null;
+}
+
+// 물건이 바뀌면 로봇은 길을 다시 찾는다. 건물에 깔린 로봇은 빈 곳으로 옮긴다.
+function findAgain() {
+  for (const r of robots) {
+    r.path = [];
+    if (buildingAt(r.nx, r.ny)) {
+      const [x, y] = freeTile();
+      Object.assign(r, { x, y, nx: x, ny: y, t: 1 });
+    }
+  }
+}
+canvas.addEventListener('pointerup', drop);
+canvas.addEventListener('pointercancel', () => { drag = null; });
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const zoom = Math.min(4, Math.max(0.3, view.zoom * Math.exp(-e.deltaY * 0.0012)));
+  // 마우스 아래 지점이 그대로 있도록 옮긴다
+  view.x = e.offsetX - (e.offsetX - view.x) * zoom / view.zoom;
+  view.y = e.offsetY - (e.offsetY - view.y) * zoom / view.zoom;
+  view.zoom = zoom;
+  view.moved = true;
+}, { passive: false });
+
+/* ---------- 추가 버튼 ---------- */
+const bar = document.createElement('div');
+bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:8px;background:#f3f5f8;border-top:1px solid #d5dae1';
+canvas.after(bar);
+
+function addButton(label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.style.cssText = 'cursor:pointer;min-height:34px;padding:4px 12px;border:1px solid #c5ccd6;border-radius:8px;background:#fff;color:#1f2933;font:600 14px sans-serif';
+  button.addEventListener('click', () => {
+    action();
+    canvas.focus();         // 바로 Delete 키를 쓸 수 있게 캔버스로 돌아간다
+  });
+  bar.append(button);
+  return button;
+}
+
+// 지도 가운데에서 가장 가까운 빈자리에 놓는다
+function add(item) {
+  let best = null;
+  for (const [w, d] of [[item.w, item.d], [item.d, item.w]]) {
+    const turned = { ...item, w, d };
+    for (let x = 0; x < SIZE; x++) {
+      for (let y = 0; y < SIZE; y++) {
+        const far = Math.hypot(x - SIZE / 2, y - SIZE / 2);
+        if (canPlace(turned, x, y) && (!best || far < best.far)) {
+          best = { item: { ...turned, x, y }, far };
+        }
+      }
+    }
+  }
+  full.textContent = best ? '' : '빈자리가 없습니다';
+  if (best) {
+    buildings.push(best.item);
+    selected = best.item;
+    findAgain();
+  }
+}
+
+function remove() {
+  if (selected) {
+    buildings.splice(buildings.indexOf(selected), 1);
+    selected = null;
+    drag = null;
+    full.textContent = '';
+    findAgain();
+  }
+}
+
+const WALLS = [[66, 133, 190], [240, 180, 90], [232, 120, 100], [120, 190, 175], [150, 140, 200]];
+addButton('+ 집', () => add({ w: 1, d: 1, h: 40 + random(30), color: WALLS[random(WALLS.length)] }));
+addButton('+ 높은 건물', () => add({ w: 1, d: 1, h: 100 + random(60), color: WALLS[random(WALLS.length)] }));
+addButton('+ 넓은 건물', () => add({ w: 2, d: 1, h: 50 + random(40), color: WALLS[random(WALLS.length)] }));
+addButton('+ 나무', () => add({ w: 1, d: 1, h: 30, tree: true }));
+const removeButton = addButton('지우기', remove);
+const full = document.createElement('span');
+full.style.cssText = 'align-self:center;font:600 14px sans-serif;color:#b3261e;background:#fff;border-radius:6px';
+bar.append(full);
+
+canvas.tabIndex = 0;
+canvas.style.outline = 'none';
+canvas.addEventListener('keydown', (e) => {
+  if (e.key === 'Delete') {
+    remove();
+  }
+});
+
+/* ---------- 시작 ---------- */
+function resize() {
+  const ratio = window.devicePixelRatio || 1;
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (!view.moved) {
+    view.zoom = Math.min(width / (SIZE * TILE_W + 30), height / (SIZE * TILE_H + 150));
+    view.x = width / 2;
+    view.y = (height - SIZE * TILE_H * view.zoom) / 2 + 40 * view.zoom;
+  }
+}
+const watcher = new ResizeObserver(resize);
+watcher.observe(canvas);
+resize();
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000) * option.speed;
+  last = now;
+  while (cars.length < option.cars) {
+    const before = cars.length;
+    addCar();
+    if (cars.length === before) {
+      break;
+    }
+  }
+  cars.length = Math.min(cars.length, option.cars);
+  while (robots.length < option.robots) {
+    addRobot();
+  }
+  robots.length = Math.min(robots.length, option.robots);
+  for (const c of cars) {
+    moveCar(c, dt);
+  }
+  for (const r of robots) {
+    moveRobot(r, dt);
+  }
+  draw();
+  removeButton.disabled = !selected;
+  removeButton.style.opacity = selected ? 1 : 0.5;
+  frame = requestAnimationFrame(loop);
+}
+let frame = requestAnimationFrame(loop);
+
+### 땅 넓이와 각도 재기 (㎡ · 평)
+땅 모서리를 끌거나 좌표를 붙여 넣으면 넓이를 ㎡ 와 평으로, 변의 길이와 모서리 각도까지 계산합니다. 변 가운데를 누르면 모서리가 하나 늘고, 두 번 누르면 지워집니다. 삼각형으로 나눈 모습도 봅니다.
+@range grid 1 20 1 눈금 (m)
+@range split 0 1 1 삼각형으로 나누기 (0 끔, 1 켬)
+---
+const option = { grid: 5, split: 1 };
+
+const LANDS = {
+  '모난 땅': [[4, 6], [32, 2], [47, 14], [43, 34], [24, 29], [8, 36]],
+  'ㄱ자 땅': [[3, 3], [40, 3], [40, 20], [22, 20], [22, 36], [3, 36]],
+  '건물 바닥': [[2, 8], [14, 8], [14, 2], [36, 2], [36, 8], [48, 8], [48, 30], [30, 30], [30, 36], [20, 36], [20, 30], [2, 30]]
+};
+let land = LANDS['모난 땅'].map(([x, y]) => ({ x, y }));      // 단위 m
+const PYEONG = 400 / 121;        // 1평 = 400/121 ㎡
+
+function layout() {
+  const xs = land.map((p) => p.x);
+  const ys = land.map((p) => p.y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  view.fit(Math.max(...xs) - left || 1, Math.max(...ys) - top || 1, Math.min(70, height * 0.16));
+  view.x -= left * view.zoom;
+  view.y -= top * view.zoom;
+}
+/* ---------- 계산 ---------- */
+// 신발끈 공식. 꼭짓점이 시계 방향이면 +, 반대면 -
+const signed = (p) => p.reduce((s, a, i) => s + a.x * p[(i + 1) % p.length].y - p[(i + 1) % p.length].x * a.y, 0) / 2;
+function corner(i) {
+  const n = land.length;
+  const [a, b, c] = [land[(i + n - 1) % n], land[i], land[(i + 1) % n]];
+  const turn = Math.atan2(a.y - b.y, a.x - b.x) - Math.atan2(c.y - b.y, c.x - b.x);
+  const inside = ((signed(land) > 0 ? turn : -turn) * 180 / Math.PI + 720) % 360;
+  return { inside, mid: Math.atan2(c.y - b.y, c.x - b.x) + (signed(land) > 0 ? 1 : -1) * inside * Math.PI / 360 };
+}
+const side = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+function crossing() {                               // 변끼리 엇갈리면 넓이가 뜻이 없다
+  const n = land.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      const [a, b, c, d] = [land[i], land[i + 1], land[j], land[(j + 1) % n]];
+      if (d !== a && side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+// 귀 자르기: 안에 다른 꼭짓점이 없는 볼록한 모서리를 하나씩 삼각형으로 떼어 낸다
+function triangles() {
+  const rest = signed(land) > 0 ? [...land] : [...land].reverse();
+  const out = [];
+  while (rest.length > 3) {
+    const i = rest.findIndex((b, k) => {
+      const a = rest[(k + rest.length - 1) % rest.length];
+      const c = rest[(k + 1) % rest.length];
+      return side(a, b, c) > 1e-9 && rest.every((p) => p === a || p === b || p === c || side(a, b, p) < 0 || side(b, c, p) < 0 || side(c, a, p) < 0);
+    });
+    if (i < 0) {
+      return out;
+    }
+    out.push([rest[(i + rest.length - 1) % rest.length], rest[i], rest[(i + 1) % rest.length]]);
+    rest.splice(i, 1);
+  }
+  return [...out, rest];
+}
+
+dragView((x, y, hover) => {
+  const near = (p, r) => Math.hypot(p.x - x, p.y - y) < r / view.zoom;
+  const found = land.find((p) => near(p, 13));
+  const i = found ? -1 : land.findIndex((p, k) => near({ x: (p.x + land[(k + 1) % land.length].x) / 2, y: (p.y + land[(k + 1) % land.length].y) / 2 }, 10));
+  if (i >= 0 && !hover) {
+    const fresh = { x, y };
+    land.splice(i + 1, 0, fresh);
+    return fresh;
+  }
+  return found || i >= 0 && land[i];
+}, (p, x, y) => {
+  p.x = Math.round(x * 10) / 10;
+  p.y = Math.round(y * 10) / 10;
+});
+canvas.addEventListener('dblclick', (e) => {
+  const q = view.at(e.offsetX, e.offsetY);
+  const i = land.findIndex((p) => Math.hypot(p.x - q.x, p.y - q.y) < 13 / view.zoom);
+  if (i >= 0 && land.length > 3) {
+    land.splice(i, 1);
+  }
+});
+for (const name of Object.keys(LANDS)) {
+  addButton(name, () => {
+    land = LANDS[name].map(([x, y]) => ({ x, y }));
+    layout();
+  });
+}
+tableButtons(['X (m)', 'Y (m)'], () => land.map((p) => [p.x, p.y]), (rows) => {
+  if (rows.length > 2) {
+    land = rows.map(([x, y]) => ({ x, y }));
+    layout();
+  }
+});
+
+function draw() {
+  clear('#fbfcfd');
+  const px = 1 / view.zoom;
+  const a = view.at(0, 0);
+  const b = view.at(width, height);
+  const gap = option.grid * Math.max(1, Math.ceil((b.x - a.x) / option.grid / 60));
+  view.start();
+  for (let x = Math.ceil(a.x / gap) * gap; x < b.x; x += gap) {
+    line(x, a.y, x, b.y, '#eef1f4', px);
+  }
+  for (let y = Math.ceil(a.y / gap) * gap; y < b.y; y += gap) {
+    line(a.x, y, b.x, y, '#eef1f4', px);
+  }
+  const broken = crossing();
+  poly(land, broken ? '#ffe3e3' : '#e6fcf5', broken ? '#e03131' : '#099268', 2.5 * px);
+  if (option.split && !broken) {
+    triangles().forEach((t) => {
+      ctx.setLineDash([5 * px, 4 * px]);
+      poly(t, null, '#63e6be', px);
+      ctx.setLineDash([]);
+      write(Math.abs(signed(t)).toFixed(1), (t[0].x + t[1].x + t[2].x) / 3, (t[0].y + t[1].y + t[2].y) / 3, '#0ca678', 12 * px, 'center');
+    });
+  }
+  land.forEach((p, i) => {
+    const q = land[(i + 1) % land.length];
+    const long = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    const out = signed(land) > 0 ? 1 : -1;
+    const [nx, ny] = [(q.y - p.y) / long * out, -(q.x - p.x) / long * out];
+    const angle = Math.atan2(q.y - p.y, q.x - p.x);
+    ctx.save();
+    ctx.translate((p.x + q.x) / 2 + nx * 14 * px, (p.y + q.y) / 2 + ny * 14 * px);
+    ctx.rotate(Math.cos(angle) < -0.001 ? angle + Math.PI : angle);
+    write(long.toFixed(2) + 'm', 0, 0, '#212529', 13 * px, 'center');
+    ctx.restore();
+    const c = corner(i);
+    write(c.inside.toFixed(1) + '°', p.x + Math.cos(c.mid) * 26 * px, p.y + Math.sin(c.mid) * 26 * px, '#e8590c', 11 * px, 'center');
+    dot((p.x + q.x) / 2, (p.y + q.y) / 2, 3.5 * px, '#96f2d7');
+    dot(p.x, p.y, 6 * px, '#099268');
+    dot(p.x, p.y, 2.5 * px, '#fff');
+  });
+  view.end();
+  const size = Math.abs(signed(land));
+  const round = land.reduce((s, p, i) => s + Math.hypot(land[(i + 1) % land.length].x - p.x, land[(i + 1) % land.length].y - p.y), 0);
+  panel(10, 10, broken ? [['변이 서로 엇갈렸습니다', '#e03131']]
+    : ['넓이 ' + size.toFixed(2) + ' ㎡', ['= ' + (size / PYEONG).toFixed(2) + ' 평', '#099268'], '둘레 ' + round.toFixed(2) + ' m', '모서리 ' + land.length + '개']);
+}

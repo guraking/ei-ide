@@ -566,45 +566,51 @@ function draw() {
   write(shapes.map((s) => s.name + ' ' + s.count + '번').join(', '), 14, 20, '#26303d', 15);
 }
 
-### 도움말 풍선 띄우기
-점에 마우스를 올리면 값이 나옵니다. 오른쪽 끝에서는 왼쪽으로 뒤집혀 잘리지 않습니다.
+### 풍선과 상세 창 넣기 (가장 짧은 틀)
+마우스를 올리면 풍선, 누르면 상세 창이 뜨는 가장 짧은 코드입니다. 다른 화면에 넣을 때 pick · onClick · balloon · modal 네 가지를 그대로 옮기면 됩니다. 상세 창에서 값을 고치거나 지웁니다.
 ---
-const rows = [['1월', 42], ['2월', 55], ['3월', 48], ['4월', 71], ['5월', 66], ['6월', 90], ['7월', 84]];
+const option = {};
 
-function place(i) {
-  return { x: 60 + i * (width - 120) / (rows.length - 1), y: height - 60 - rows[i][1] / 100 * (height - 120) };
+let items = [['펌프 1', 42, '가동'], ['펌프 2', 55, '가동'], ['밸브 3', 18, '멈춤'], ['모터 4', 71, '점검'], ['모터 5', 66, '가동'], ['팬 6', 90, '가동']].map(([name, value, state]) => ({ name, value, state }));
+const STATE = { 가동: '#2b8a3e', 멈춤: '#868e96', 점검: '#e67700' };
+addButton('+ 추가', () => items.push({ name: '새 장비 ' + (items.length + 1), value: 50, state: '멈춤' }));
+// 1. 물건마다 자리를 돌려주는 함수
+function place(item) {
+  const cols = Math.max(1, Math.floor(width / 190));
+  const i = items.indexOf(item);
+  return { x: 20 + i % cols * 190, y: 20 + Math.floor(i / cols) * 110, w: 170, h: 90 };
 }
-
-function bubble(x, y, texts) {
-  ctx.font = '14px sans-serif';
-  const w = Math.max(...texts.map((t) => ctx.measureText(t).width)) + 24;
-  const h = texts.length * 22 + 14;
-  const left = x + 14 + w > width ? x - 14 - w : x + 14;
-  const top = Math.min(height - h - 4, Math.max(4, y - h / 2));
-  ctx.shadowColor = 'rgba(0,0,0,.25)';
-  ctx.shadowBlur = 10;
-  box(left, top, w, h, '#1f2937', 6);
-  ctx.shadowColor = 'transparent';
-  texts.forEach((t, i) => write(t, left + 12, top + 18 + i * 22, '#fff'));
-}
-
+// 2. 마우스 자리에 있는 물건을 찾는 함수
+const pick = (x, y) => items.find((item) => { const p = place(item); return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h; });
+// 3. 누르면 상세 창
+onClick(pick, (item) => {
+  modal.open({ title: item.name, w: 360, h: 260, draw(x, y, w, h) {
+    modal.badge(x, y, [item.state, STATE[item.state]]);
+    field('이름', x, y + 36, w, item.name, (v) => { item.name = v || item.name; });
+    field('값', x, y + 72, w, item.value, (v) => { item.value = v; });
+    Object.keys(STATE).forEach((s, i) => modal.button(s, x + i * 64, y + 114, 58, () => { item.state = s; }, item.state === s));
+    modal.button('지우기', x, y + h - 28, 66, () => { items = items.filter((o) => o !== item); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
 function draw() {
-  clear('#fff');
-  rows.forEach((r, i) => {
-    const p = place(i);
-    if (i) {
-      const before = place(i - 1);
-      line(before.x, before.y, p.x, p.y, '#4f8df7', 3);
-    }
-    write(r[0], p.x, height - 30, '#5b6b80', 13, 'center');
-  });
-  rows.forEach((r, i) => dot(place(i).x, place(i).y, 5, '#4f8df7'));
-  const near = rows.findIndex((r, i) => mouse.over && Math.hypot(place(i).x - mouse.x, place(i).y - mouse.y) < 20);
-  if (near >= 0) {
-    const p = place(near);
-    dot(p.x, p.y, 9, '#eb5757');
-    bubble(p.x, p.y, [rows[near][0], '판매 ' + rows[near][1] + '만 원']);
+  clear('#f4f6f8');
+  const hot = pointed(pick);               // 마우스를 올려 둔 물건
+  for (const item of items) {
+    const p = place(item);
+    box(p.x, p.y, p.w, p.h, '#fff', 8);
+    ctx.strokeStyle = item === hot ? '#1971c2' : '#d5dae1';
+    ctx.lineWidth = item === hot ? 2.5 : 1;
+    ctx.stroke();
+    dot(p.x + 18, p.y + 22, 6, STATE[item.state]);
+    write(item.name, p.x + 32, p.y + 22, '#26303d', 15);
+    write(item.value, p.x + p.w - 14, p.y + 60, '#26303d', 24, 'right');
   }
+  // 4. 풍선은 물건을 다 그린 뒤, 상세 창은 맨 마지막
+  if (hot) {
+    balloon([hot.name, '값 ' + hot.value, [hot.state, STATE[hot.state]]]);
+  }
+  modal.draw();
 }
 
 ### 점 사이를 부드럽게 오가기

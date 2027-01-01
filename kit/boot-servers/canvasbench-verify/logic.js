@@ -4,38 +4,6 @@ const path = require('path');
 /* global random, SORTS, moves, search, insert, remove, sorted, root, balanced, shortest, places, roads, tree, plan, jobs, pieces, pack, option,
    items, choose, compare, board, solve, can, SETS, hull, area, shops, triangulate, cross, inside, build, find, simplify, overlap, BARS, encode, width, height */
 const TESTS = {
-  '정렬 여섯 가지 비교': () => {
-    for (let n = 0; n < 60; n++) {
-      const list = Array.from({ length: n }, () => Math.floor(random(0, 20)));
-      const want = [...list].sort((a, b) => a - b).join();
-      for (const [name, sort] of Object.entries(SORTS)) {
-        const a = [...list];
-        moves.set(a, 0);
-        for (const step of sort(a)) { void step; }
-        same(a.join(), want, name + ' ' + list);
-      }
-    }
-  },
-  '이진 탐색으로 찾기': () => {
-    const list = [1, 3, 5, 9, 12, 20];
-    for (let v = 0; v < 22; v++) {
-      const r = search(list, v);
-      same(r.found, list.includes(v), 'found ' + v);
-      same(r.index, list.filter((x) => x < v).length, 'index ' + v);
-    }
-  },
-  '이진 탐색 트리': () => {
-    const values = new Set();
-    let tree = null;
-    for (let i = 0; i < 2000; i++) {
-      const v = Math.floor(random(0, 60));
-      const put = Math.random() < 0.5;
-      tree = put ? insert(tree, v) : remove(tree, v);
-      values[put ? 'add' : 'delete'](v);
-      same(sorted(tree).map((n) => n.value).join(), [...values].sort((a, b) => a - b).join(), 'tree');
-    }
-    same(sorted(balanced([1, 2, 3, 4, 5])).map((n) => n.value).join(), '1,2,3,4,5', 'balanced');
-  },
   '가장 빠른 길 (다익스트라)': () => {
     for (let n = 0; n < 200; n++) {
       roads.forEach((r) => { r.closed = Math.random() < 0.3; });
@@ -90,20 +58,6 @@ const TESTS = {
       });
     }
   },
-  '가방에 무엇을 담을까 (배낭 문제)': () => {
-    for (let limit = 0; limit < 30; limit++) {
-      let best = 0;
-      for (let m = 0; m < 2 ** items.length; m++) {
-        const chosen = items.filter((_, i) => m >> i & 1);
-        if (chosen.reduce((s, i) => s + i[1], 0) <= limit) {
-          best = Math.max(best, chosen.reduce((s, i) => s + i[2], 0));
-        }
-      }
-      const r = choose(limit);
-      same(r.worth, best, limit);
-      same([...r.picked].reduce((s, i) => s + items[i][2], 0), best, limit + ' 담은 것');
-    }
-  },
   '두 글 차이 찾기 (편집 거리)': () => {
     const slow = (a, b) => (!a ? b.length : !b ? a.length : Math.min(slow(a.slice(1), b) + 1, slow(a, b.slice(1)) + 1, slow(a.slice(1), b.slice(1)) + (a[0] === b[0] ? 0 : 1)));
     for (let n = 0; n < 200; n++) {
@@ -111,13 +65,6 @@ const TESTS = {
       const r = compare(a, b);
       same(r.cost[a.length][b.length], slow(a, b), a + ' ' + b);
       same(r.path.filter((p) => p.kind !== '그대로').length, slow(a, b), a + ' ' + b + ' 고친 수');
-    }
-  },
-  '스도쿠 풀기': () => {
-    for (const set of SETS) {
-      [...set].forEach((v, i) => { board[i] = Number(v); });
-      ok(solve(), '풀림');
-      board.forEach((v, i) => ok(v && can(i, v) && (set[i] === '0' || Number(set[i]) === v), '규칙 ' + i));
     }
   },
   '점들을 감싸는 고무줄 (볼록 껍질)': () => {

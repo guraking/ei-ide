@@ -1,0 +1,645 @@
+## 이벤트 · 홍보
+
+### 복권처럼 긁기
+덮인 곳을 긁으면 아래 그림이 나옵니다. 반 넘게 긁으면 모두 벗겨집니다. 이벤트 페이지에 씁니다.
+@text prize 숨긴 글
+@range size 10 70 1 긁는 굵기
+---
+const option = { prize: '축하합니다! 커피 한 잔', size: 36 };
+
+const W = 400;
+const H = 180;
+const cover = document.createElement('canvas');
+cover.width = W;
+cover.height = H;
+const pen = cover.getContext('2d', { willReadFrequently: true });
+let place = { x: 0, y: 0 };
+let from = null;
+let open = 0;
+
+function reset() {
+  pen.globalCompositeOperation = 'source-over';
+  const silver = pen.createLinearGradient(0, 0, W, H);
+  silver.addColorStop(0, '#b8c0cc');
+  silver.addColorStop(0.5, '#e4e8ee');
+  silver.addColorStop(1, '#a9b2bf');
+  pen.fillStyle = silver;
+  pen.fillRect(0, 0, W, H);
+  pen.fillStyle = '#6b7684';
+  pen.font = '700 22px sans-serif';
+  pen.textAlign = 'center';
+  pen.fillText('여기를 긁어 보세요', W / 2, H / 2 + 8);
+  open = 0;
+}
+reset();
+
+function scratch(to) {
+  pen.globalCompositeOperation = 'destination-out';        // 칠한 자리가 투명해진다
+  pen.lineWidth = option.size;
+  pen.lineCap = 'round';
+  pen.beginPath();
+  pen.moveTo(from.x - place.x, from.y - place.y);
+  pen.lineTo(to.x - place.x, to.y - place.y);
+  pen.stroke();
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  from = { x: e.offsetX, y: e.offsetY };
+  scratch(from);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (from) {
+    const to = { x: e.offsetX, y: e.offsetY };
+    scratch(to);
+    from = to;
+  }
+});
+canvas.addEventListener('pointerup', () => {
+  from = null;
+  const data = pen.getImageData(0, 0, W, H).data;
+  let empty = 0;
+  for (let i = 3; i < data.length; i += 40) {
+    empty += data[i] < 128;
+  }
+  open = empty / (data.length / 40);
+  if (open > 0.5) {
+    pen.clearRect(0, 0, W, H);
+    open = 1;
+  }
+});
+addButton('다시 덮기', reset);
+
+function layout() {
+  place = { x: (width - W) / 2, y: (height - H) / 2 };
+}
+
+function draw() {
+  clear('#7b2d8b');
+  box(place.x - 10, place.y - 10, W + 20, H + 20, '#ffd43b', 14);
+  box(place.x, place.y, W, H, '#fff', 4);
+  write(option.prize, width / 2, height / 2, '#7b2d8b', 26, 'center');
+  ctx.drawImage(cover, place.x, place.y);
+  write(Math.round(open * 100) + '% 벗겨짐', width / 2, place.y + H + 34, '#fff', 15, 'center');
+}
+
+### 색종이 터뜨리기
+저장 완료 · 목표 달성 때 잠깐 띄우는 효과입니다. 누른 자리에서 터집니다.
+@range count 20 400 10 색종이 수
+---
+const option = { count: 160 };
+
+const COLORS = ['#ff6b6b', '#ffd43b', '#51cf66', '#339af0', '#cc5de8', '#ff922b'];
+let papers = [];
+function pop(x, y, angle = -Math.PI / 2, spread = 1.1) {
+  for (let i = 0; i < option.count && papers.length < 2500; i++) {
+    const a = angle + random(-spread, spread);
+    const speed = random(200, 850);
+    papers.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, turn: random(0, 6), spin: random(-9, 9), flip: random(0, 6), w: random(6, 12), h: random(4, 8), color: COLORS[i % COLORS.length] });
+  }
+}
+canvas.addEventListener('click', (e) => pop(e.offsetX, e.offsetY));
+addButton('가운데서 터뜨리기', () => pop(width / 2, height * 0.7));
+addButton('양쪽에서 쏘기', () => {
+  pop(0, height * 0.8, -0.9, 0.35);
+  pop(width, height * 0.8, -Math.PI + 0.9, 0.35);
+});
+let first = true;
+
+function draw(dt) {
+  if (first) {
+    pop(width / 2, height * 0.7);
+    first = false;
+  }
+  clear('#fff');
+  write('저장했습니다 🎉', width / 2, height / 2, '#26303d', 28, 'center');
+  for (const p of papers) {
+    p.vx *= 1 - 1.8 * dt;
+    p.vy = p.vy * (1 - 1.8 * dt) + 560 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.turn += p.spin * dt;
+    p.flip += 9 * dt;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.turn);
+    ctx.scale(1, Math.cos(p.flip));                // 뒤집히며 떨어지는 것처럼 보인다
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    ctx.restore();
+  }
+  papers = papers.filter((p) => p.y < height + 20);
+}
+
+### 눈 · 비 · 벚꽃
+날씨 효과입니다. 바람을 바꿀 수 있고, 화면 위에 얹기 좋게 배경만 바꾸면 됩니다.
+@range count 20 800 10 개수
+@range wind -200 200 5 바람
+---
+const option = { count: 260, wind: 40 };
+
+const KINDS = {
+  '눈': { back: ['#1b2a41', '#4a6486'], speed: [30, 90], size: [1.5, 4.5] },
+  '비': { back: ['#22303c', '#3d5263'], speed: [600, 900], size: [0.8, 1.6] },
+  '벚꽃': { back: ['#bfe3f5', '#fdeef3'], speed: [35, 80], size: [4, 8] }
+};
+let kind = '눈';
+let list = [];
+for (const name of Object.keys(KINDS)) {
+  addButton(name, () => {
+    kind = name;
+    list = [];
+  });
+}
+
+function make(anywhere) {
+  const k = KINDS[kind];
+  return { x: random(-60, width + 60), y: anywhere ? random(0, height) : -20, speed: random(...k.speed), size: random(...k.size), phase: random(0, 6), turn: random(-3, 3) };
+}
+
+function draw(dt, time) {
+  const back = ctx.createLinearGradient(0, 0, 0, height);
+  back.addColorStop(0, KINDS[kind].back[0]);
+  back.addColorStop(1, KINDS[kind].back[1]);
+  clear(back);
+  while (list.length < option.count) {
+    list.push(make(true));
+  }
+  list.length = option.count;
+  list.forEach((p, i) => {
+    const sway = kind === '비' ? 0 : Math.sin(time * 1.5 + p.phase) * 25;
+    const wind = option.wind * (kind === '비' ? 1 : p.size / 4) + sway;
+    p.x += wind * dt;
+    p.y += p.speed * dt;
+    if (p.y > height + 20 || p.x < -80 || p.x > width + 80) {
+      list[i] = make(false);
+    }
+    if (kind === '눈') {
+      dot(p.x, p.y, p.size, 'rgba(255,255,255,.85)');
+    } else if (kind === '비') {
+      line(p.x, p.y, p.x - wind * 0.022, p.y - p.speed * 0.022, 'rgba(190,215,235,.6)', p.size);
+    } else {
+      ctx.fillStyle = 'hsl(345 85% ' + (80 + p.phase) + '%)';
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, p.size, p.size * Math.abs(Math.cos(time * 2 + p.phase)) + 0.5, time * p.turn, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+### 가까운 점끼리 선 잇기
+떠다니는 점이 가까워지면 선으로 이어집니다. 첫 화면 배경에 많이 쓰는 효과입니다.
+@range count 10 220 1 점 개수
+@range reach 40 220 5 이어질 거리
+---
+const option = { count: 80, reach: 120 };
+
+const dots = [];
+
+function draw(dt) {
+  while (dots.length < option.count) {
+    dots.push({ x: random(0, width), y: random(0, height), vx: random(-30, 30), vy: random(-30, 30) });
+  }
+  dots.length = option.count;
+  clear('#0c1426');
+  for (const p of dots) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.x < 0 || p.x > width) {
+      p.vx = Math.abs(p.vx) * (p.x < 0 ? 1 : -1);
+    }
+    if (p.y < 0 || p.y > height) {
+      p.vy = Math.abs(p.vy) * (p.y < 0 ? 1 : -1);
+    }
+  }
+  const all = mouse.over ? [...dots, mouse] : dots;
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      const far = Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y);
+      if (far < option.reach) {
+        line(all[i].x, all[i].y, all[j].x, all[j].y, 'rgba(120,180,255,' + (1 - far / option.reach) * 0.7 + ')', 1);
+      }
+    }
+    dot(all[i].x, all[i].y, 2.2, '#b9d7ff');
+  }
+}
+
+### 흘러가는 물결 배경
+사인 물결을 겹쳐 만든 부드러운 배경입니다. 머리말 아래나 로그인 화면에 씁니다.
+@range layers 1 8 1 겹
+@range tall 5 90 1 물결 높이
+@range hue 0 360 1 색
+---
+const option = { layers: 5, tall: 34, hue: 205 };
+
+addButton('다른 색', () => { option.hue = Math.round(random(0, 360)); });
+
+function draw(dt, time) {
+  const back = ctx.createLinearGradient(0, 0, 0, height);
+  back.addColorStop(0, 'hsl(' + option.hue + ' 80% 92%)');
+  back.addColorStop(1, 'hsl(' + option.hue + ' 70% 80%)');
+  clear(back);
+  for (let n = 0; n < option.layers; n++) {
+    const base = height * (0.4 + 0.5 * n / option.layers);
+    ctx.fillStyle = 'hsl(' + (option.hue + n * 9) + ' 70% ' + (70 - n * 7) + '% / .55)';
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width + 8; x += 8) {
+      ctx.lineTo(x, base + Math.sin(x * 0.008 + time * (0.5 + n * 0.14) + n * 2) * option.tall + Math.sin(x * 0.019 - time * 0.7 + n) * option.tall * 0.35);
+    }
+    ctx.lineTo(width + 8, height);
+    ctx.fill();
+  }
+}
+
+### 흩어졌다 모이는 글자
+마우스를 지나가면 글자가 흩어졌다 다시 모입니다. 누르면 터집니다.
+@text text 보일 글자
+@range gap 3 12 1 점 간격 (작을수록 촘촘)
+@range radius 20 200 5 마우스가 밀어내는 크기
+@range spring 0.01 0.2 0.01 돌아오는 힘
+@raw
+---
+const option = { text: 'CANVAS', gap: 5, radius: 90, spring: 0.05 };
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let width = 0;
+let height = 0;
+
+const FRICTION = 0.86;
+const MAX_PARTICLES = 9000;      // 점이 너무 많으면 간격을 저절로 넓힌다
+let particles = [];
+let built = '';
+const mouse = { x: -9999, y: -9999 };
+
+// 보이지 않는 캔버스에 글자를 쓰고, 칠해진 자리마다 점을 하나씩 둔다
+function build() {
+  const text = option.text.trim() || ' ';
+  const board = document.createElement('canvas');
+  board.width = Math.max(1, Math.round(width));
+  board.height = Math.max(1, Math.round(height));
+  const pen = board.getContext('2d', { willReadFrequently: true });
+  let size = height * 0.6;
+  pen.font = '900 ' + size + 'px sans-serif';
+  size = Math.min(size, size * width * 0.86 / pen.measureText(text).width);
+  pen.font = '900 ' + size + 'px sans-serif';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  pen.fillText(text, width / 2, height / 2);
+  const data = pen.getImageData(0, 0, board.width, board.height).data;
+
+  let gap = Number(option.gap);
+  let spots = [];
+  do {
+    spots = [];
+    for (let y = 0; y < board.height; y += gap) {
+      for (let x = 0; x < board.width; x += gap) {
+        if (data[(y * board.width + x) * 4 + 3] > 128) {
+          spots.push([x, y]);
+        }
+      }
+    }
+    gap++;
+  } while (spots.length > MAX_PARTICLES);
+
+  // 있던 점은 새 자리로 날아가게 다시 쓴다
+  particles = spots.map(([x, y], i) => {
+    const old = particles[i];
+    return {
+      x: old ? old.x : Math.random() * width,
+      y: old ? old.y : Math.random() * height,
+      vx: 0,
+      vy: 0,
+      homeX: x,
+      homeY: y,
+      size: (gap - 1) * 0.42,
+      color: 'hsl(' + Math.round(335 - x / width * 150) + ',92%,' + Math.round(70 - y / height * 14) + '%)'
+    };
+  });
+  built = signature();
+}
+
+function signature() {
+  return [option.text, option.gap, width, height].join('|');
+}
+
+function move(p) {
+  const dx = p.x - mouse.x;
+  const dy = p.y - mouse.y;
+  const d = Math.hypot(dx, dy) || 1;
+  if (d < option.radius) {
+    const push = (1 - d / option.radius) * 7;
+    p.vx += dx / d * push;
+    p.vy += dy / d * push;
+  }
+  p.vx = (p.vx + (p.homeX - p.x) * option.spring) * FRICTION;
+  p.vy = (p.vy + (p.homeY - p.y) * option.spring) * FRICTION;
+  p.x += p.vx;
+  p.y += p.vy;
+}
+
+function draw() {
+  ctx.fillStyle = '#0c0b1c';
+  ctx.fillRect(0, 0, width, height);
+  for (const p of particles) {
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  mouse.x = e.offsetX;
+  mouse.y = e.offsetY;
+});
+canvas.addEventListener('pointerleave', () => {
+  mouse.x = -9999;
+  mouse.y = -9999;
+});
+canvas.addEventListener('pointerdown', (e) => {
+  for (const p of particles) {
+    const dx = p.x - e.offsetX;
+    const dy = p.y - e.offsetY;
+    const d = Math.hypot(dx, dy) || 1;
+    const power = 2600 / (d + 40) * (0.5 + Math.random());
+    p.vx += dx / d * power;
+    p.vy += dy / d * power;
+  }
+});
+
+function resize() {
+  const ratio = window.devicePixelRatio || 1;
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+const watcher = new ResizeObserver(resize);
+watcher.observe(canvas);
+resize();
+
+function loop() {
+  if (built !== signature()) {
+    build();
+  }
+  for (const p of particles) {
+    move(p);
+  }
+  draw();
+  frame = requestAnimationFrame(loop);
+}
+let frame = requestAnimationFrame(loop);
+
+### 곡선을 따라 흐르는 글자
+글자를 곡선 위에 하나씩 기울여 놓습니다. 점을 끌어 길을 바꿉니다.
+@text text 글
+@range size 12 60 1 글자 크기
+@range speed -200 200 5 흐르는 빠르기
+---
+const option = { text: '캔버스 위를 흘러가는 글자입니다 ★ ', size: 28, speed: 50 };
+
+const points = [[40, 240], [180, 60], [330, 340], [480, 80], [690, 230]].map(([x, y]) => ({ x, y }));
+dragPoints(() => points);
+addButton('+ 점', () => points.length < 12 && points.push({ x: random(40, width - 40), y: random(40, height - 40) }));
+addButton('- 점', () => points.length > 2 && points.pop());
+
+// 곡선을 잘게 나눈 점과 지금까지의 길이
+function path() {
+  const out = [];
+  let length = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p0, p1, p2, p3] = [points[Math.max(0, i - 1)], points[i], points[i + 1], points[Math.min(points.length - 1, i + 2)]];
+    for (let t = 0; t < 1; t += 0.02) {
+      const at = (k) => 0.5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t ** 3);
+      const now = { x: at('x'), y: at('y') };
+      const last = out[out.length - 1];
+      length += last ? Math.hypot(now.x - last.x, now.y - last.y) : 0;
+      out.push({ ...now, length });
+    }
+  }
+  return out;
+}
+
+function draw(dt, time) {
+  clear('#fff9f0');
+  const list = path();
+  const all = list[list.length - 1].length;
+  ctx.strokeStyle = '#ffd8a8';
+  ctx.lineWidth = option.size * 1.3;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  list.forEach((p) => ctx.lineTo(p.x, p.y));
+  ctx.stroke();
+  const letters = [...(option.text || ' ')];
+  ctx.font = option.size + 'px sans-serif';
+  const widths = letters.map((c) => ctx.measureText(c).width);
+  const long = Math.max(1, widths.reduce((s, w) => s + w, 0));
+  let at = (time * option.speed % long + long) % long - long;
+  let k = 0;
+  while (at < all) {
+    for (let i = 0; i < letters.length; i++) {
+      const mid = at + widths[i] / 2;
+      if (mid > 0 && mid < all) {
+        while (k < list.length - 2 && list[k + 1].length < mid) {
+          k++;
+        }
+        const [a, b] = [list[k], list[k + 1]];
+        const t = (mid - a.length) / Math.max(0.001, b.length - a.length);
+        ctx.save();
+        ctx.translate(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        write(letters[i], 0, 0, '#d9480f', option.size, 'center');
+        ctx.restore();
+      }
+      at += widths[i];
+    }
+  }
+  points.forEach((p) => dot(p.x, p.y, 6, '#495057'));
+}
+
+### 많이 나온 낱말 구름
+글에서 낱말을 세어 많이 나온 것일수록 크게, 겹치지 않게 놓습니다. 설문 · 리뷰 모아 보기에 씁니다.
+@range most 10 80 1 낱말 수
+---
+const option = { most: 45 };
+
+const TEXTS = {
+  '쇼핑 리뷰': '배송 배송 배송 배송 배송 배송 빨라요 빨라요 빨라요 빨라요 포장 포장 포장 꼼꼼 꼼꼼 품질 품질 품질 품질 가격 가격 가격 가격 가격 만족 만족 만족 만족 만족 만족 색상 색상 크기 크기 크기 교환 교환 환불 친절 친절 친절 재구매 재구매 재구매 재구매 선물 선물 튼튼 가벼움 디자인 디자인 디자인 냄새 소음 설명서 추천 추천 추천 추천 사진 사진 아쉬움',
+  '개발 이야기': '배포 배포 배포 배포 코드 코드 코드 코드 코드 코드 코드 테스트 테스트 테스트 테스트 리뷰 리뷰 리뷰 버그 버그 버그 버그 버그 로그 로그 로그 쿼리 쿼리 쿼리 쿼리 화면 화면 화면 설계 설계 설계 일정 일정 일정 일정 일정 회의 회의 커밋 커밋 커밋 캐시 인덱스 인덱스 서버 서버 서버 타입 타입 함수 함수 브랜치 브랜치 병합 충돌 문서 커피 커피 커피',
+  '여행': '바다 바다 바다 바다 바다 바다 산 산 산 숙소 숙소 숙소 숙소 맛집 맛집 맛집 맛집 맛집 사진 사진 사진 사진 비행기 비행기 기차 기차 노을 노을 노을 시장 시장 카페 카페 카페 산책 산책 걷기 지도 짐 짐 날씨 날씨 날씨 추억 추억 추억 추억 친구 친구 가족 가족 가족'
+};
+let text = TEXTS['쇼핑 리뷰'];
+let placed = [];
+let made = '';
+for (const name of Object.keys(TEXTS)) {
+  addButton(name, () => { text = TEXTS[name]; });
+}
+addButton('글 넣기', () => typeOver(20, 20, width - 40, height - 40, text, (now) => { text = now.trim() || text; }));
+
+// 가운데에서 나선을 그리며 빈자리를 찾는다
+function place() {
+  const counts = new Map();
+  for (const word of text.split(/[\s,.!?"'()]+/).filter((w) => w.length > 1 || /[가-힣]/.test(w))) {
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  const words = [...counts].sort((a, b) => b[1] - a[1]).slice(0, option.most);
+  const top = words[0]?.[1] || 1;
+  placed = [];
+  for (const [word, count] of words) {
+    const size = 13 + Math.sqrt(count / top) ** 2 * Math.min(width, height) * 0.15;
+    ctx.font = size + 'px sans-serif';
+    const upright = placed.length % 5 === 3;
+    const long = ctx.measureText(word).width + 6;
+    const [w, h] = upright ? [size, long] : [long, size];
+    for (let a = 0; a < 200; a += 0.15) {
+      const [x, y] = [width / 2 + Math.cos(a) * a * 3.2, height / 2 + Math.sin(a) * a * 2];
+      const inside = x - w / 2 > 0 && y - h / 2 > 0 && x + w / 2 < width && y + h / 2 < height;
+      if (inside && !placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < (p.h + h) / 2)) {
+        placed.push({ word, count, x, y, w, h, size, upright, grow: 0 });
+        break;
+      }
+    }
+  }
+}
+
+function draw(dt) {
+  const now = [text, option.most, width, height].join();
+  if (now !== made) {
+    made = now;
+    place();
+  }
+  clear('#fff');
+  placed.forEach((p, i) => {
+    p.grow = Math.min(1, p.grow + dt * Math.max(1, 5 - i * 0.05));
+    const on = mouse.over && Math.abs(mouse.x - p.x) < p.w / 2 && Math.abs(mouse.y - p.y) < p.h / 2;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.upright ? -Math.PI / 2 : 0);
+    ctx.scale(p.grow, p.grow);
+    write(p.word, 0, 0, on ? '#e03131' : 'hsl(' + (200 + i * 29 % 150) + ' 60% 42%)', p.size, 'center');
+    ctx.restore();
+    if (on) {
+      write(p.word + ' ' + p.count + '번', 14, 22, '#26303d', 15);
+    }
+  });
+}
+
+### 바늘 시계와 세계 시각
+초침이 부드럽게 도는 시계입니다. 도시를 더하면 그 나라 시각과 낮밤을 함께 보여 줍니다.
+---
+const CITIES = [['서울', 'Asia/Seoul'], ['뉴욕', 'America/New_York'], ['런던', 'Europe/London'], ['도쿄', 'Asia/Tokyo'], ['두바이', 'Asia/Dubai'], ['시드니', 'Australia/Sydney'], ['로스앤젤레스', 'America/Los_Angeles'], ['파리', 'Europe/Paris']];
+let count = 3;
+addButton('+ 도시', () => { count = Math.min(CITIES.length, count + 1); });
+addButton('- 도시', () => { count = Math.max(1, count - 1); });
+
+// 시간대 이름을 쓰면 서머 타임도 저절로 맞는다
+function clock(zone) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false, hourCycle: 'h23' }).formatToParts(new Date());
+  const [h, m, s] = parts.filter((p) => p.type !== 'literal').map((p) => Number(p.value));
+  return { h, m, s: s + Date.now() % 1000 / 1000 };
+}
+
+function draw() {
+  clear('#f4f6f9');
+  const cols = Math.ceil(Math.sqrt(count * Math.max(0.2, width / Math.max(1, height))));
+  const rows = Math.ceil(count / cols);
+  for (let i = 0; i < count; i++) {
+    const [w, h] = [width / cols, height / rows];
+    const r = Math.max(1, Math.min(w, h - 50) / 2 - 12);
+    const [cx, cy] = [(i % cols + 0.5) * w, Math.floor(i / cols) * h + (h - 50) / 2 + 4];
+    const t = clock(CITIES[i][1]);
+    const night = t.h < 6 || t.h >= 18;
+    dot(cx, cy, r, night ? '#1f2a44' : '#fff');
+    ctx.strokeStyle = '#3b4a63';
+    ctx.lineWidth = Math.max(1, r * 0.04);
+    ctx.stroke();
+    const at = (turn, far) => [cx + Math.sin(turn * Math.PI * 2) * r * far, cy - Math.cos(turn * Math.PI * 2) * r * far];
+    const ink = night ? '#e8eefc' : '#26303d';
+    for (let k = 0; k < 60; k++) {
+      line(...at(k / 60, 0.94), ...at(k / 60, k % 5 ? 0.9 : 0.84), ink, k % 5 ? 1 : 2);
+    }
+    for (let k = 1; k <= 12; k++) {
+      write(k, ...at(k / 12, 0.7), ink, r * 0.15, 'center');
+    }
+    ctx.lineCap = 'round';
+    line(cx, cy, ...at((t.h % 12 + t.m / 60) / 12, 0.48), ink, r * 0.06);
+    line(cx, cy, ...at((t.m + t.s / 60) / 60, 0.7), ink, r * 0.04);
+    line(...at(t.s / 60 + 0.5, 0.15), ...at(t.s / 60, 0.8), '#e03131', Math.max(1, r * 0.015));
+    ctx.lineCap = 'butt';
+    dot(cx, cy, r * 0.04, '#e03131');
+    write(CITIES[i][0], cx, cy + r + 15, '#26303d', 15, 'center');
+    write([t.h, t.m].map((v) => String(v).padStart(2, '0')).join(':'), cx, cy + r + 33, '#5b6776', 13, 'center');
+  }
+}
+
+### 도는 지구본
+점으로 만든 지구에 도시를 찍고 항로를 잇습니다. 끌면 돌아갑니다.
+@range spin 0 60 1 도는 빠르기
+---
+const option = { spin: 8 };
+
+const CITIES = [['서울', 37.5, 127], ['도쿄', 35.7, 139.7], ['싱가포르', 1.3, 103.8], ['두바이', 25.2, 55.3], ['런던', 51.5, -0.1], ['뉴욕', 40.7, -74], ['시드니', -33.9, 151.2], ['상파울루', -23.5, -46.6], ['로스앤젤레스', 34, -118.2]];
+let routes = [[0, 4], [0, 5], [0, 2], [2, 6], [3, 4], [5, 7], [0, 8]];
+// 땅을 대강 나타낸 네모들 [위도 아래, 위, 경도 왼쪽, 오른쪽]
+const LAND = [[8, 72, -10, 60], [10, 75, 60, 140], [35, 70, 125, 145], [-10, 20, 95, 120], [-35, 35, -17, 42], [-38, -12, 113, 153], [15, 70, -125, -65], [50, 70, -165, -60], [-55, 10, -80, -38], [60, 82, -55, -22]];
+const view2 = { x: -127 * 4, y: 25 * 4 };
+addButton('+ 항로', () => routes.push([Math.floor(random(0, CITIES.length)), Math.floor(random(0, CITIES.length))]));
+addButton('- 항로', () => routes.pop());
+onDrag(() => view2, (v, x, y) => {
+  v.x = x;
+  v.y = Math.max(-320, Math.min(320, y));
+});
+
+// 위도 · 경도를 앞을 보는 공 위의 자리로. z 가 0 보다 작으면 뒤쪽이다
+function place(lat, lon, up = 1) {
+  const [a, b, tilt] = [lat * Math.PI / 180, (lon + view2.x / 4) * Math.PI / 180, view2.y / 4 * Math.PI / 180];
+  const [x, y, z] = [Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)];
+  const r = Math.max(0, Math.min(width, height) / 2 - 30) * up;
+  return { x: width / 2 + x * r, y: height / 2 - (y * Math.cos(tilt) - z * Math.sin(tilt)) * r, z: y * Math.sin(tilt) + z * Math.cos(tilt) };
+}
+
+function draw(dt, time) {
+  view2.x += option.spin * dt * 4;
+  clear('#071426');
+  const r = Math.max(1, Math.min(width, height) / 2 - 30);
+  const sea = ctx.createRadialGradient(width / 2 - r * 0.3, height / 2 - r * 0.3, r * 0.1, width / 2, height / 2, r);
+  sea.addColorStop(0, '#2a6fb0');
+  sea.addColorStop(1, '#0c2f57');
+  dot(width / 2, height / 2, r, sea);
+  for (let lat = -84; lat <= 84; lat += 4) {
+    const step = 4 / Math.max(0.15, Math.cos(lat * Math.PI / 180));
+    for (let lon = -180; lon < 180; lon += step) {
+      const p = place(lat, lon);
+      if (p.z > 0 && LAND.some(([a, b, c, d]) => lat >= a && lat <= b && lon >= c && lon <= d)) {
+        dot(p.x, p.y, 1 + p.z * 1.3, '#9be7a8');
+      }
+    }
+  }
+  routes.forEach(([a, b], n) => {
+    const [p, q] = [CITIES[a], CITIES[b]];
+    let before = null;
+    const shift = ((q[2] - p[2] + 540) % 360) - 180;                // 날짜 변경선을 넘는 짧은 쪽으로
+    for (let t = 0; t <= 1.001; t += 0.04) {
+      const now = place(p[1] + (q[1] - p[1]) * t, p[2] + shift * t, 1 + Math.sin(t * Math.PI) * 0.18);
+      if (before && before.z > -0.1 && now.z > -0.1) {
+        line(before.x, before.y, now.x, now.y, '#ffd166', 1.5);
+      }
+      before = now;
+    }
+    const t = (time * 0.2 + n * 0.3) % 1;
+    const plane = place(p[1] + (q[1] - p[1]) * t, p[2] + shift * t, 1 + Math.sin(t * Math.PI) * 0.18);
+    if (plane.z > 0) {
+      dot(plane.x, plane.y, 4, '#fff');
+    }
+  });
+  for (const [name, lat, lon] of CITIES) {
+    const p = place(lat, lon);
+    if (p.z > 0) {
+      dot(p.x, p.y, 4, '#ff6b6b');
+      write(name, p.x + 8, p.y - 8, '#fff', 12);
+    }
+  }
+}
