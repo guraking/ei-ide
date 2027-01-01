@@ -542,10 +542,11 @@ public final class QueryBenchDialog extends DialogWrapper {
     info.revalidate();
   }
 
-  /** DB 에러는 쉬운 설명과 고칠 법을 먼저, 원문을 그 아래에 보인다. */
+  /** DB 에러는 안 고른 이름(그 때문일 때) · 쉬운 설명 · 고칠 법을 먼저, 원문을 그 아래에 보인다. */
   private void failed(String message) {
     DbErrors.Help help = DbErrors.explain(bench.kind(), 0, null, message, sql.getText());
-    say(help == null ? "읽지 못했습니다: " + message : help.title() + "\n" + help.fix() + "\n" + message, true);
+    String text = help == null ? "읽지 못했습니다: " + message : help.title() + "\n" + help.fix() + "\n" + message;
+    say(names.blankIn(message) ? "아직 안 고른 이름이 있습니다. 오른쪽에서 내 테이블 · 칼럼을 먼저 고르세요.\n" + text : text, true);
   }
 
   /** 지금 문장을 되돌리기에 남긴다(빈 칸 · 같은 문장은 남기지 않는다). */

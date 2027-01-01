@@ -225,9 +225,24 @@ final class NamesPanel {
   }
 
   private void named() {
-    int blank = 0;
-    for (String key : fields.keySet()) if (mine.getOrDefault(key, "").isBlank()) blank++;
+    int blank = blanks().size();
     left.setText(blank == 0 ? "" : "안 고른 이름 " + blank + "개");
+  }
+
+  /** DB 에러가 아직 안 고른 이름 때문인지. ORA-00942 는 글에 테이블 이름이 없다. */
+  boolean blankIn(String error) {
+    String text = error.toUpperCase(Locale.ROOT);
+    for (String key : blanks()) {
+      if (text.contains(key.substring(key.indexOf('.') + 1)) || text.contains("ORA-00942") && key.indexOf('.') < 0) return true;
+    }
+    return false;
+  }
+
+  /** 아직 안 고른 이름의 키. */
+  private List<String> blanks() {
+    List<String> blank = new ArrayList<>();
+    for (String key : fields.keySet()) if (mine.getOrDefault(key, "").isBlank()) blank.add(key);
+    return blank;
   }
 
   private Meta.Table table(String name) {
