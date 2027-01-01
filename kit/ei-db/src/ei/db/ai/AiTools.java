@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -473,6 +474,16 @@ public final class AiTools {
     List<String> alike = alike(f);
     for (String one : alike) if (one.endsWith("/" + f)) return null;
     return alike.subList(0, Math.min(ALIKE, alike.size()));
+  }
+
+  /** 확장자를 뺀 이름이 stem 인 파일들의 이름. */
+  Set<String> named(String stem) {
+    Set<String> out = new TreeSet<>();
+    for (String one : files.keySet()) {
+      String name = name(one);
+      if (name.startsWith(stem) && name.lastIndexOf('.') == stem.length() && AiMd.source(name)) out.add(name);
+    }
+    return out;
   }
 
   /** 경로 끝이 같은 파일들. 없으면 이름이 같은 파일들. */

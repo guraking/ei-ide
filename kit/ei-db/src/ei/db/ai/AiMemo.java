@@ -360,7 +360,7 @@ public final class AiMemo {
       back(msgs.size(), bare.text());
       return new Settled(null, new Said(bare.text(), false), notices);
     }
-    String shaped = AiMd.shaped(bare.lines() > 0 ? AiMd.known(bare.text()) : bare.text());
+    String shaped = named(AiMd.shaped(bare.lines() > 0 ? AiMd.known(bare.text()) : bare.text()), false);
     String before = was != null && AiMd.same(was, shaped) ? was : null;
     String md = AiMd.asking(shaped, before);
     List<String> gone = before == null ? List.of() : AiMd.gone(before, md, question);
@@ -380,6 +380,8 @@ public final class AiMemo {
     }
     List<String> absent = absent(md);
     if (!absent.isEmpty()) AiCuts.note("없는 파일", "다시 물어도 고칠 곳에 남음: " + String.join(" / ", absent));
+    List<String> fileless = AiMd.fileless(md);
+    if (!fileless.isEmpty()) AiCuts.note("파일 없는 줄", "다시 물어도 고칠 파일을 적지 않음: " + String.join(" / ", fileless));
     back(msgs.size(), md);
     return new Settled(md, new Said(md, false), notices);
   }
@@ -418,7 +420,7 @@ public final class AiMemo {
   private List<String> wrong(String text, String question, @Nullable String was, boolean wants) {
     if (!AiMd.is(text)) return wants || AiMd.coded(text) ? List.of(AiMd.AGAIN) : List.of();
     List<String> out = new ArrayList<>();
-    String md = AiMd.shaped(AiMd.bare(text).text());
+    String md = AiMd.named(AiMd.shaped(AiMd.bare(text).text()), this::stems, false);
     if (was != null && AiMd.same(was, md)) {
       List<String> gone = AiMd.gone(was, md, question);
       if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
@@ -428,6 +430,16 @@ public final class AiMemo {
     else for (String line : AiItems.lines(AiItems.missing(question, md))) out.add("요청의 " + line + " 이(가) 정리에 없다. 고칠 것이 없으면 그 번호와 까닭을 「손대지 않는 곳」 에 적는다.");
     List<String> absent = absent(md);
     if (!absent.isEmpty()) out.add("「고칠 곳」 에 적은 경로에 그런 파일이 없다. glob 으로 찾고 읽어 본 뒤 맞는 경로로 고친다. 새로 만들 파일이면 그 줄에 새 파일이라고 적는다: " + String.join(" / ", absent));
+    List<String> fileless = AiMd.fileless(md);
+    if (!fileless.isEmpty()) out.add("고칠 파일을 적지 않은 줄이 있다. 줄마다 맨 앞에 파일 이름을 확장자까지 적는다. 이름이 같고 확장자가 다른 파일이 있으면 고칠 것을 골라 적는다. 모르면 도구로 찾는다. 새로 만들 파일이면 새 파일이라고, DB 에 할 일이면 「DB: 」 라고 적는다: " + String.join(" / ", fileless));
+    return out;
+  }
+
+  private Set<String> stems(String stem) { return tools == null ? Set.of() : tools.named(stem); }
+
+  private String named(String md, boolean all) {
+    String out = AiMd.named(md, this::stems, all);
+    if (!out.equals(md)) AiCuts.note("파일 이름", "확장자 없이 적은 이름을 소스의 파일로 봄: " + String.join(", ", AiMd.targets(out)));
     return out;
   }
 
@@ -467,10 +479,11 @@ public final class AiMemo {
   // ── 코드 ──
 
   /**
-   * 정리 md 대로 고친 코드를 파일 하나씩 받아 그때마다 hands 로 소스에 넣는다. 맞지 않으면 바로 고치게 하고, 다 쓰면 한 번 되짚게 한다.
-   * 한꺼번에 여러 파일을 쓴 답도 받는다. md 가 비었으면 정리 없이 바로 쓰는 일이다.
+   * 정리 paper 대로 고친 코드를 파일 하나씩 받아 그때마다 hands 로 소스에 넣는다. 맞지 않으면 바로 고치게 하고, 다 쓰면 한 번 되짚게 한다.
+   * 한꺼번에 여러 파일을 쓴 답도 받는다. paper 가 비었으면 정리 없이 바로 쓰는 일이다.
    */
-  public Coded code(String md, Hands hands) throws IOException, InterruptedException {
+  public Coded code(String paper, Hands hands) throws IOException, InterruptedException {
+    String md = named(paper, true);
     Map<String, String> passed = new LinkedHashMap<>();
     Said r = headed(say());
     if (!stop.get() && !written(r.text())) {

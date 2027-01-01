@@ -1249,6 +1249,7 @@ public final class AnswerWholeCheck {
     // 더 자세히 쓴 주석은 빠진 것이 아니다.
     eq(AnswerLoss.of("a.js", "/** 저장 */\nfunction a() {}\n", "/** 값을 저장하고 다시 조회한다 */\nfunction a() {}\n"), List.of());
     has(AnswerLoss.of("a.js", "/** 저장 */\nfunction a() {}\n", "/** 조회 */\nfunction a() {}\n").toString(), "빠진 주석: 저장");
+    eq(AnswerLoss.of("a.js", "function a() {\n  // TODO Auto-generated method stub\n}\n", "function a() {\n}\n"), List.of());
   }
 
   /** 통째로 쓴 답의 빠진 것이 want 하나인가. want 가 null 이면 없어야 한다. */

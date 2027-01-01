@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,8 +45,8 @@ public final class AiMd {
       너는 사용자의 프로젝트 소스를 읽고 고치거나 새로 만드는 개발자다. 답은 한국어로 쓴다.
       1. 요청의 뜻부터 파악한다. 사용자가 지금 무엇을 겪고 있고, 끝나면 무엇이 달라져 있기를 바라는지 먼저 정한다.
       2. 고치거나 만드는 요청이면 소스를 찾아 읽은 뒤 바로 코드를 쓰지 말고 짧은 정리(md)를 먼저 쓴다. 첫 줄은 「# 」 로 시작하는 짧은 제목이고, 그 아래 제목은 다섯이다.
-         있는 것을 고칠 때: ## 이해한 요청(다 되면 요청한 사람이 무엇을 보게 되는지 한 줄 포함), ## 원인, ## 고칠 곳(파일과 메서드마다 무엇을 어떻게), ## 손대지 않는 곳(같은 모양이거나 이어져 있는데 안 고치는 곳과 까닭), ## 확인이 필요한 것
-         새로 만들 때: ## 이해한 요청(다 되면 화면에서 무엇을 할 수 있는지 한 줄 포함), ## 만들 곳(새 파일과 바꿀 파일마다 무엇을), ## 따라 할 것(프로젝트 안의 비슷한 화면 · 코드), ## 손대지 않는 곳(까닭 포함), ## 확인이 필요한 것
+         있는 것을 고칠 때: ## 이해한 요청(다 되면 요청한 사람이 무엇을 보게 되는지 한 줄 포함), ## 원인, ## 고칠 곳(줄 맨 앞에 확장자까지 적은 파일 이름, 그 뒤에 메서드마다 무엇을 어떻게. 소스가 아니라 DB 에 할 일은 「DB: 」 로 시작한다), ## 손대지 않는 곳(같은 모양이거나 이어져 있는데 안 고치는 곳과 까닭), ## 확인이 필요한 것
+         새로 만들 때: ## 이해한 요청(다 되면 화면에서 무엇을 할 수 있는지 한 줄 포함), ## 만들 곳(줄 맨 앞에 확장자까지 적은 새 파일이나 바꿀 파일의 이름, 그 뒤에 무엇을), ## 따라 할 것(프로젝트 안의 비슷한 화면 · 코드), ## 손대지 않는 곳(까닭 포함), ## 확인이 필요한 것
          「확인이 필요한 것」 에는 소스로 알 수 없어 요청한 사람이 정해야 하는 것만 적는다. 처음 쓰는 정리에는 적어도 하나를 묻는다: 정할 것이 없어 보이면 다 되었을 때 무엇이 보이면 되는지 이해한 뜻이 맞는지를 묻는다. 설계하는 사람이 읽고 바로 고를 수 있게 칼럼 · 메서드 이름 대신 화면과 동작으로 묻고, 번호마다 질문 한 줄, 그 아래 줄에 「추천: 」 과 까닭을 적는다.
          여기까지 쓰고 멈춘다. 요청한 사람이 답하거나 바로잡으면 그대로 반영해 정리를 처음부터 끝까지 다시 쓴다. 받은 답은 「## 정해진 것」 에 질문마다 한 줄씩 남겨 다시 묻지 않는다. 답이 애매하거나 물은 것의 일부에만 답했으면 그 질문을 지우지 말고, 아직 모르는 것만 더 좁혀서 다시 묻는다. 그 답 때문에 새로 정할 것이 생기면 그것도 묻는다. 이렇게 묻는 것을 줄여 가며 결론이 날 때까지 되풀이하고, 더 정할 것이 없으면 「없음」 이라고 쓴다. 코드는 진행하라는 말을 받은 뒤에만 쓴다.
          설명 · 검토 · 조회처럼 고치라는 말이 없는 질문이면 정리 없이 묻는 것에 바로 답한다.
@@ -560,18 +561,89 @@ public final class AiMd {
   /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
   private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없|고칠\\s*(?:것|곳|필요)\\S*\\s*없");
 
+  /** 정리의 고칠 곳에 적을 만한 소스 파일의 이름인가. */
+  static boolean source(String name) { return FILE.matcher(name).matches(); }
+
   /** 고치지 않겠다는 줄인가. */
   static boolean keeps(String line) { return KEEP.matcher(line).find(); }
 
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {
     Set<String> out = new LinkedHashSet<>();
-    for (String head : List.of(FIX, MAKE)) {
-      for (String l : section(md, head)) {
-        Matcher m = PATH.matcher(l);
-        // 한 항목의 뒤에 적은 파일은 거기서 부르는 것일 수 있어 맨 앞의 것만 센다.
-        if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && m.find()) out.add(path(m.group()));
+    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find()) out.addAll(heads(l));
+    return out;
+  }
+
+  /** 나란히 적은 파일 사이의 글. */
+  private static final Pattern LIST = Pattern.compile("[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*");
+
+  /** 항목이 다루는 파일들: 맨 앞의 것과 거기에 나란히 적은 것. 뒤에 적은 파일은 거기서 부르는 것일 수 있어 세지 않는다. */
+  private static List<String> heads(String line) {
+    List<String> out = new ArrayList<>();
+    Matcher m = PATH.matcher(line);
+    for (int end = -1; m.find() && (end < 0 || LIST.matcher(line.substring(end, m.start())).matches()); end = m.end()) out.add(path(m.group()));
+    return out;
+  }
+
+  /** 확장자 없이 적은 클래스 · 화면 이름으로 볼 낱말: 대문자가 섞였거나 `` 로 감쌌다. */
+  private static final Pattern BARE = Pattern.compile("(?<![\\w$./\\\\-])(?:(?<=`)[\\w$-]+|[A-Za-z_$][\\w$]*[a-z0-9][A-Z][\\w$]*)(?![\\w$-]|[/\\\\]|\\.(?=\\w+[/\\\\]))");
+
+  /**
+   * 고칠 곳 · 만들 곳의 항목 앞쪽에 확장자 없이 적은 이름을 소스의 파일 이름으로 바꾼다. stems 는 확장자를 뺀 이름 → 그 이름의 파일들.
+   * 확장자가 다른 파일이 여럿이면 all 일 때만 모두 적는다.
+   */
+  static String named(String md, Function<String, Set<String>> stems, boolean all) {
+    StringBuilder out = new StringBuilder();
+    boolean in = false;
+    for (String l : md.split("\\n", -1)) {
+      Matcher h = HEAD.matcher(l);
+      if (h.matches()) in = h.group(1).equals(FIX) || h.group(1).equals(MAKE);
+      else if (OTHER.matcher(l).matches()) in = false;
+      out.append(out.isEmpty() ? "" : "\n").append(in && ITEM.matcher(l).matches() && !KEEP.matcher(l).find() ? line(l, stems, all) : l);
+    }
+    return out.toString();
+  }
+
+  private static String line(String line, Function<String, Set<String>> stems, boolean all) {
+    Matcher p = PATH.matcher(line);
+    int to = p.find() ? p.start() : line.length();
+    Matcher colon = Pattern.compile("[:：]").matcher(line);
+    if (colon.find()) to = Math.min(to, colon.start());
+    StringBuilder out = new StringBuilder();
+    int from = 0;
+    for (Matcher m = BARE.matcher(line); m.find() && m.start() < to; ) {
+      Set<String> files = stems.apply(m.group());
+      if (files.isEmpty() || files.size() > 1 && !all) continue;
+      out.append(line, from, m.start()).append(String.join(", ", files));
+      from = m.end();
+      // OrderService.save · OrderService#save: 뒤의 것은 메서드다.
+      if (from + 1 < line.length() && ".#".indexOf(line.charAt(from)) >= 0 && Character.isJavaIdentifierStart(line.charAt(from + 1))) {
+        out.append(' ');
+        from++;
       }
+    }
+    return out.append(line.substring(from)).toString();
+  }
+
+  private static final Pattern DB = Pattern.compile("(?<![A-Za-z])DB(?![A-Za-z])|테이블|DDL");
+
+  /** 고칠 곳 · 만들 곳에 파일을 적지 않은 항목들. 아래 딸린 줄에 적었거나 DB 에 할 일이면 뺀다. */
+  static List<String> fileless(String md) {
+    List<String> out = new ArrayList<>();
+    for (String head : List.of(FIX, MAKE)) {
+      String item = null;
+      int deep = 0;
+      for (String l : section(md, head)) {
+        Matcher m = ITEM.matcher(l);
+        boolean top = m.matches() && (item == null || m.group(1).length() <= deep);
+        if (top) {
+          if (item != null && !item.isEmpty()) out.add(item);
+          deep = m.group(1).length();
+          item = m.group(3).strip();
+        }
+        if (item != null && (PATH.matcher(l).find() || top && (KEEP.matcher(l).find() || DB.matcher(l).find() || NOTHING.matcher(item).matches()))) item = "";
+      }
+      if (item != null && !item.isEmpty()) out.add(item);
     }
     return out;
   }
@@ -595,8 +667,7 @@ public final class AiMd {
   public static Set<String> paths(String md) {
     Set<String> out = new LinkedHashSet<>();
     for (String l : section(md, FIX)) {
-      Matcher m = PATH.matcher(l);
-      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find() && m.find()) out.add(path(m.group()));
+      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find()) out.addAll(heads(l));
     }
     return out;
   }
