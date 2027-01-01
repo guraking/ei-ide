@@ -183,6 +183,8 @@
         </group>
         <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: 예제 찾기. 고른 짧은 글이나 커서 아래 어노테이션으로 찾은 채 연다. 다른 메뉴에는 넣지 않는다. -->
         <action id="KingGura.Examples" class="local.bootservers.example.ExamplesAction" icon="AllIcons.Actions.Find"/>
+        <!-- 주 메뉴 Moa · 에디터 우클릭 Moa ▸: 캔버스 작업대. Canvas 로 그리는 예제를 돌려 보고 복사한다. 다른 메뉴에는 넣지 않는다. -->
+        <action id="KingGura.CanvasBench" class="local.bootservers.canvas.CanvasBenchAction" icon="AllIcons.Graph.Layout"/>
         <!-- 정규식 작업대: Moa 메뉴에만 둔다. 에디터에서 고른 문자열이 테스트 문자열이 된다. -->
         <action id="KingGura.RegexBench" class="local.bootservers.RegexBenchAction" icon="AllIcons.Actions.Regex"/>
         <!-- 입력 검증 작업대: Moa ▸ 작업대(주 메뉴 · 편집기 우클릭)에만 둔다. 편집기에서 고른 글이 첫 시험 값이 된다. -->
@@ -203,6 +205,7 @@
         <group id="KingGura.Workbenches">
             <separator/>
             <reference ref="KingGura.Examples"/>
+            <reference ref="KingGura.CanvasBench"/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.CronBench"/>
@@ -257,6 +260,7 @@
         <group id="BootServers.MoaWorkbenches">
             <separator/>
             <reference ref="KingGura.Examples"/>
+            <reference ref="KingGura.CanvasBench"/>
             <reference ref="KingGura.RegexBench"/>
             <reference ref="KingGura.ValidationBench"/>
             <reference ref="KingGura.CronBench"/>
