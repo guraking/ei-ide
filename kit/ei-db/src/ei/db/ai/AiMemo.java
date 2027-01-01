@@ -610,6 +610,15 @@ public final class AiMemo {
       }
       rest = rest(md, p, passed);
     }
+    // 다른 파일만 써서 넘긴 것은 그 파일만 짚어 한 번 더 시킨다.
+    for (String f : List.copyOf(passed.keySet())) {
+      if (!passed.get(f).isEmpty() || !left(md, p.files(), passed).containsKey(f)) continue;
+      Said s = going() ? more("[Moa] 정리에 있는 " + f + " 을(를) 아직 쓰지 않았다. 이번에는 이 파일만 쓴다. 정말 고칠 것이 없으면 까닭을 한 줄로 적는다.") : null;
+      if (!going()) break;
+      if (written(s.text())) p = put(hands, s);
+      else passed.put(f, s.text().strip().lines().findFirst().orElse(""));
+      AiCuts.note("고치지 않은 파일", "짚어서 다시 시킴: " + f + (left(md, p.files(), passed).containsKey(f) ? " / 그래도 쓰지 않음" : " / 씀"));
+    }
     String asked = "";
     for (int go = 0; go < BUILDS && going() && !p.later().isBlank() && !p.later().equals(asked); go++) {
       asked = p.later();

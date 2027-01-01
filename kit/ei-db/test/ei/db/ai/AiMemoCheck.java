@@ -192,10 +192,13 @@ public final class AiMemoCheck {
     desk = new Desk();
     c = memo(tools, "진행", CODE, "- src/Order.vue: 이미 잠그고 있어 고칠 것이 없습니다.", "그대로").code(MD, desk);
     eq(c.left(), Map.of("src/Order.vue", "src/Order.vue: 이미 잠그고 있어 고칠 것이 없습니다."));
-    // 남은 파일 대신 같은 파일만 또 쓰면 그만 묻는다.
-    c = memo(tools, "진행", CODE, CODE, CODE, "그대로").code(MD, new Desk());
+    // 남은 파일 대신 같은 파일만 또 쓰면 그 파일만 짚어 한 번 더 시키고 그만 묻는다.
+    c = memo(tools, "진행", CODE, CODE, CODE, CODE, "그대로").code(MD, new Desk());
     eq(c.left(), Map.of("src/Order.vue", ""));
-    eq(GOT.size(), 4);
+    eq(GOT.size(), 5);
+    has(GOT.get(3), "src/Order.vue 을(를) 아직 쓰지 않았다");
+    eq(memo(tools, "진행", CODE, CODE, CODE, VUE, "그대로").code(MD, new Desk()).left(), Map.of());
+    eq(memo(tools, "진행", CODE, CODE, CODE, "이미 되어 있다.", "그대로").code(MD, new Desk()).left(), Map.of("src/Order.vue", "이미 되어 있다."));
     // 다른 파일과 맞지 않는 것은 다 쓴 뒤에 고치게 하고, 그대로면 되풀이해 묻지 않는다.
     desk = new Desk();
     desk.later = "Order.vue 가 부르는 lock 이 없다";
