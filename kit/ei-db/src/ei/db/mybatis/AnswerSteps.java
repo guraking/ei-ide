@@ -21,6 +21,7 @@ import ei.db.ai.AiMemo;
 import ei.db.ai.AiRetry;
 import ei.db.ai.AiRules;
 import ei.db.ai.AiSource;
+import ei.db.ai.AiTalks;
 import ei.db.ai.AiTools;
 import ei.db.ai.ide.AiSourceService;
 import ei.db.ai.ide.RealMethods;
@@ -35,6 +36,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -113,6 +115,10 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
   /** 방금 넣지 못한 묶음 · 코드와, 다시 물어도 넣지 못하고 넘어간 것. */
   private List<String> failed = List.of();
   private final List<String> missed = new ArrayList<>();
+  /** 넣지 못한 묶음 → 바로 위에 적은 말. */
+  private final Map<String, String> heads = new HashMap<>();
+  /** 앞에서 고쳤지만 그 사이 소스가 바뀌어 잇지 않은 파일의 이름. */
+  private final List<String> stale = new ArrayList<>();
   /** 깨져서 넣지 않은 파일의 이름. 고쳐 쓰면 빠진다. */
   private final Set<String> torn = new LinkedHashSet<>();
   /** AI 에게 이미 알린 것. */
@@ -151,12 +157,25 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     removes = Plan.removes(request) || AiMd.removes(md);
     for (Work w : start) {
       if (fresh(w)) keep(w);
-      else AiCuts.note("앞 답", "그 사이 파일이 바뀌어 앞에서 고친 것을 잇지 않음: " + w.path());
+      else {
+        stale.add(w.name());
+        AiCuts.note("앞 답", "그 사이 파일이 바뀌어 앞에서 고친 것을 잇지 않음: " + w.path());
+      }
     }
   }
 
-  /** 앞에서 멈춘 일을 잇는다: 그때 고친 파일은 이미 쓴 것이다. */
-  public void resume() { touched.addAll(work.keySet()); }
+  /** 앞에서 멈춘 일을 잇는다: 그때 고친 파일과, 사용자가 이미 적용한 파일(applied)은 다 쓴 것이다. */
+  public void resume(Collection<String> applied) {
+    touched.addAll(work.keySet());
+    touched.addAll(applied);
+  }
+
+  /** 지금까지 고친 것을 대화와 같이 남길 모양. */
+  public List<AiTalks.Edit> edits() {
+    List<AiTalks.Edit> out = new ArrayList<>();
+    for (Work w : work.values()) if (w.changed()) out.add(new AiTalks.Edit(w.path(), w.sample().getPath(), w.file() == null, !inside(w.path()), false, w.before(), w.after()));
+    return out;
+  }
 
   /** 소스가 고치기 시작할 때 그대로인가. */
   public static boolean fresh(Work w) {
@@ -185,7 +204,7 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
   @Override
   public AiMemo.Put put(String answer, boolean fix) throws InterruptedException {
     try {
-      return placed(AiEdits.unnumbered(answer), fix);
+      return placed(answer, fix);
     }
     catch (ProcessCanceledException e) {
       // 멈춰도 그때까지 고친 것은 남는다.
@@ -204,7 +223,10 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     Originals from = originals(answer);
     List<String> texts = new ArrayList<>();
     for (AnswerWhole.Source s : from.sources) texts.add(s.text());
-    for (Work w : work.values()) answer = AnswerWhole.unrepeated(answer, w.before(), w.after(), texts);
+    String plain = AiEdits.unnumbered(answer, texts);
+    if (!plain.equals(answer)) AiCuts.note("줄 번호", "SEARCH 에 베껴 쓴 줄 번호를 뗌");
+    answer = plain;
+    for (Work w : work.values()) answer = AnswerWhole.unrepeated(answer, w.before(), source(w), from.sources);
     Map<String, String> names = AnswerNew.nameless(answer, request, from.sources);
     String text = names.isEmpty() ? answer : AnswerNew.named(answer, names, from.sources);
     Map<String, AnswerApply.Made> news = created(text, from);
@@ -214,6 +236,7 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     AnswerWhole.Result r = AnswerWhole.of(text, from.sources, talk, fresh);
     Set<String> bad = new LinkedHashSet<>();
     Set<String> left = new LinkedHashSet<>(r.failed());
+    for (String f : left) heads.put(f, AnswerWhole.told(text, f));
     left.removeIf(this::had);
     left.addAll(nameless);
     Set<String> done = new HashSet<>(fresh);
@@ -235,13 +258,35 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
       commit(s.path(), from.files.get(p.source()), p.code().stripTrailing() + "\n", bad);
       done.add(p.code());
     }
-    for (AnswerApply.Made m : news.values()) commit(m.path(), null, m.sample(), m.code().stripTrailing() + "\n", bad);
+    for (AnswerApply.Made m : news.values()) {
+      String code = m.code().stripTrailing() + "\n";
+      Work w = work.get(m.path());
+      // 방금 만든 파일을 일부만 다시 썼으면 그 부분만 바꾼다.
+      if (w != null && !AnswerLoss.of(w.name(), w.after(), code).isEmpty() && !w.after().equals(code)) {
+        String part = MapperDoc.isMapperText(w.after()) || w.path().endsWith(".java") ? merged(w, m.code(), w.path().endsWith(".java")) : null;
+        AiCuts.note("새 파일", m.path() + (part == null ? " 을(를) 줄여 다시 써서 넣지 않음" : " 에 다시 쓴 부분만 바꿈"));
+        if (part == null) {
+          left.add(m.code());
+          continue;
+        }
+        code = part;
+      }
+      commit(m.path(), null, m.sample(), code, bad);
+    }
     unmarked(text, done, left, bad);
     imports();
 
     // 짚은 묶음을 답이 말없이 빠뜨렸으면 아직 넣지 못한 것이다.
     if (!fix) missed.addAll(failed);
-    else if (AiEdits.blocks(text).size() < failed.size()) for (String f : failed) if (AiEdits.marked(f) && !had(f)) left.add(f);
+    else {
+      boolean fewer = AiEdits.blocks(text).size() < failed.stream().filter(AiEdits::marked).count();
+      for (String f : failed) {
+        if (left.contains(f) || resent(f, text) || had(f)) continue;
+        // 묶음마다 하나씩 다시 썼으면 다르게 고쳐 쓴 것이다.
+        if (fewer || !AiEdits.marked(f)) left.add(f);
+        else AiCuts.note("넣지 못한 묶음", "다르게 고쳐 쓴 것으로 보고 넘김: " + f);
+      }
+    }
     failed = List.copyOf(left);
     for (String path : step.keySet()) torn.remove(name(path));
     torn.addAll(bad);
@@ -289,17 +334,33 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
     if (tools != null) tools.put(AiSourceService.get(project).source().relative(Path.of(w.path())), Path.of(w.path()), w.after());
   }
 
-  /** 자리를 찾지 못한 묶음의 바꾼 줄이, 앞에서 고친 파일에 이미 들어 있는가. */
+  private static AnswerWhole.Source source(Work w) { return new AnswerWhole.Source(w.name(), w.path(), w.after(), false); }
+
+  /** 자리를 찾지 못한 묶음이 바꿀 것이, 앞에서 고친 파일에 이미 들어 있는가. */
   private boolean had(String block) {
-    String to = AnswerWhole.to(block);
-    if (to.isBlank()) return false;
     for (Work w : work.values()) {
-      if (AnswerWhole.spots(w.after(), to).isEmpty() || !AnswerWhole.spots(w.before(), to).isEmpty()) continue;
-      AiCuts.note("이미 넣은 묶음", w.name() + " 에 이미 들어 있어 넘김: " + to.strip());
+      if (!AnswerWhole.put(block, heads.getOrDefault(block, ""), w.before(), source(w))) continue;
+      AiCuts.note("이미 넣은 묶음", w.name() + " 에 이미 들어 있어 넘김: " + block.strip());
       return true;
     }
     return false;
   }
+
+  /** 넣지 못한 것을 answer 가 다시 썼는가. 묶음은 한 줄이라도, 통째로 적은 코드는 줄의 절반이 같으면 다시 쓴 것이다. */
+  static boolean resent(String code, String answer) {
+    Set<String> now = new HashSet<>();
+    for (String l : answer.split("\n")) now.add(l.strip());
+    int all = 0;
+    int same = 0;
+    for (String l : code.split("\n")) {
+      if (!WORD.matcher(l).find() || AiEdits.marked(l)) continue;
+      all++;
+      if (now.contains(l.strip())) same++;
+    }
+    return same > 0 && (AiEdits.marked(code) || same * 2 >= all);
+  }
+
+  private static final Pattern WORD = Pattern.compile("[\\w가-힣]{3}");
 
   /** 묶음 표시 없이 통째로 적은 메서드 · 필드 · 쿼리를 넣는다. 넣을 곳을 모르면 left 에 더한다. done 은 이미 넣은 코드들. */
   private void unmarked(String text, Set<String> done, Set<String> left, Set<String> bad) throws IOException, InterruptedException {
@@ -318,7 +379,7 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
       boolean java = b.lang().equalsIgnoreCase("java");
       if (!java && !AnswerMerge.applicable(b.lang(), code)) {
         // 어느 파일의 것도 아닌 SQL · 명령 · 보기는 답으로 보인다.
-        if (pasted.values().stream().noneMatch(p -> p.strip().equals(code.strip()))) loose.add("```" + b.lang() + "\n" + code.stripTrailing() + "\n```");
+        if (pasted.values().stream().noneMatch(p -> p.strip().equals(code.strip())) && step.keySet().stream().map(work::get).noneMatch(w -> w != null && AnswerFront.has(w.after(), code))) loose.add("```" + b.lang() + "\n" + code.stripTrailing() + "\n```");
         continue;
       }
       String head = above;
@@ -539,7 +600,12 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
   @Override
   public String built() throws InterruptedException {
     List<TryCompile.Source> sources = sources();
-    if (sources.isEmpty()) return "";
+    if (sources.isEmpty()) {
+      // 고친 자바를 모두 되돌렸으면 앞의 에러도 없던 것이다.
+      ran = null;
+      ranWork = Map.of();
+      return "";
+    }
     try {
       if (build == null) build = new TryBuild(project);
       TryBuild.Result r = waited(() -> build.run(sources, say, stop), stop);
@@ -625,6 +691,7 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
       rest.append("**").append(EiDbBundle.message("ai.files.missed", codes.size())).append("**\n");
       for (String f : codes) rest.append('\n').append(AiEdits.marked(f) ? AnswerWhole.shown(f, "") : "```\n" + f.stripTrailing() + "\n```\n");
     }
+    if (!stale.isEmpty()) check.add(EiDbBundle.message("ai.files.stale", String.join(", ", stale)));
     if (!torn.isEmpty()) check.add(EiDbBundle.message("ai.files.torn", String.join(", ", torn)));
     if (!outside.isEmpty()) check.add(EiDbBundle.message("ai.files.outside", String.join(", ", editable), String.join(", ", outside.stream().map(AnswerSteps::name).toList())));
     try {

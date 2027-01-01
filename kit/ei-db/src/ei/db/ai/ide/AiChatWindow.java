@@ -196,8 +196,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private static final String MIN_MARK = ".min.";
   /** import 별칭(paths · baseUrl)을 읽는 설정 파일, 앞의 것부터. */
   private static final List<String> ALIAS_CONFIGS = List.of("jsconfig.json", "tsconfig.json");
-  /** 말로 하는 답은 이만큼 쓴 뒤부터 보인다(글자). 도구를 부르기 전에 적는 말은 이보다 짧다. */
-  private static final int SAID_LEAST = 400;
   /** 질문 필드의 처음 줄 수와, 커질 수 있는 창 높이의 비율. */
   private static final int INPUT_ROWS = 2;
   private static final double INPUT_SHARE = 0.4;
@@ -270,6 +268,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   private AiFilesPanel panel;
   /** 코드를 쓰다 멈춘 정리. 다시 진행하면 남은 파일부터 쓴다. */
   private volatile String halted = "";
+  /** halted 의 파일 가운데 이미 소스에 적용한 것의 경로. */
+  private Set<String> done = Set.of();
   /** 이번에 지금까지 고친 파일 수. */
   private volatile int fixed;
   /** 답을 받지 못하고 끝났다. 적어 둔 다음 말을 보내지 않는다. */
@@ -297,10 +297,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /**
    * 질문 하나. given: 다른 화면에서 준 글(없으면 null), go: 정리대로 코드를 쓰라는 말인가, pics: 그림,
-   * live · past · old: 앞에서 주고받은 글 · 화면에 보인 앞 대화 · 그보다 앞의 요약, aside: 먼저 알릴 것, paper: 이야기하는 정리(없으면 null), works: 앞에서 고치고 아직 적용하지 않은 파일들.
+   * live · past · old: 앞에서 주고받은 글 · 화면에 보인 앞 대화 · 그보다 앞의 요약, aside: 먼저 알릴 것, paper: 이야기하는 정리(없으면 null), works: 앞에서 고치고 아직 적용하지 않은 파일들, done: 멈춘 일을 이을 때 이미 적용한 파일들의 경로.
    */
   private record Ask(String shown, String question, String given, Want want, boolean go, List<String> pics, List<AiChat.Message> live, List<AiChat.Message> past, String old, String aside,
-                     AiMemo.Paper paper, Map<Path, Integer> read, String effort, DbConfig db, boolean aboutDb, boolean source, List<AnswerSteps.Work> works) {
+                     AiMemo.Paper paper, Map<Path, Integer> read, String effort, DbConfig db, boolean aboutDb, boolean source, List<AnswerSteps.Work> works, List<String> done) {
     /** 코드를 받는 차례인가. */
     boolean code() { return go || want == Want.CODE; }
     /** 정리 파일에 남길 요청 글. */
@@ -443,7 +443,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     bind(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "ai.send", this::ask);
     input.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.SHIFT_DOWN_MASK), DefaultEditorKit.insertBreakAction);
     send.addActionListener(e -> {
-      if (busy) halt();
+      if (busy) {
+        halt();
+        giveBackAll();
+      }
       else ask();
     });
     return p;
@@ -470,6 +473,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 새 대화: 받는 중인 답은 멈추고, 새 대화의 기록에 넣지 않는다. */
   private void clear() {
     halt();
+    giveBackAll();
+    // 비교 창에서 고친 것은 지금 대화에 남긴다.
+    if (panel != null) panel.retire();
+    panel = null;
     turn = null;
     history.clear();
     live = new ArrayList<>();
@@ -480,9 +487,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     memoTo = 0;
     tokens.show(AiTokens.NONE);
     sentParts = List.of();
-    if (panel != null) panel.lock(true);
-    panel = null;
     halted = "";
+    done = Set.of();
     talkFile = new AtomicReference<>();
     images.clear();
     updateImageInfo();
@@ -847,7 +853,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
       startEngine(null);
       return;
     }
-    if (busy) halt();
+    if (busy) {
+      halt();
+      giveBackAll();
+    }
     switching = true;
     updateButtons();
     ApplicationManager.getApplication().executeOnPooledThread(() -> {
@@ -1101,13 +1110,19 @@ public final class AiChatWindow extends JPanel implements Disposable {
     showLater();
   }
 
-  /** 답이 끝난 뒤: 적어 둔 다음 말을 보낸다. 멈췄거나 답을 받지 못했으면 입력 필드에 돌려놓는다. */
+  /** 적어 둔 다음 말을 모두 입력 필드에 돌려놓는다. */
+  private void giveBackAll() {
+    if (later.isEmpty()) return;
+    List<Later> all = List.copyOf(later);
+    later.clear();
+    giveBack(all);
+  }
+
+  /** 답이 끝난 뒤: 적어 둔 다음 말을 보낸다. 답을 받지 못했으면 입력 필드에 돌려놓는다. 멈춘 뒤에 남은 것은 멈추고 나서 적은 말이라 보낸다. */
   private void sendLater() {
     if (later.isEmpty() || busy) return;
-    if (stop.get() || broken) {
-      List<Later> all = List.copyOf(later);
-      later.clear();
-      giveBack(all);
+    if (broken && !stop.get()) {
+      giveBackAll();
       return;
     }
     Later one = later.remove(0);
@@ -1195,7 +1210,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (panel != null && (go || want == Want.CODE)) panel.lock(true);
     AiTranscript.Turn mine = transcript.ask(shown + (pics.isEmpty() ? "" : " " + EiDbBundle.message("ai.image.count", pics.size())), pics);
     turn = mine;
-    Ask a = new Ask(shown, question, given, want, go, pics, List.copyOf(live), List.copyOf(history.subList(memoTo, history.size())), memo, aside, given == null ? paper : null, readFiles, effort(), db, aboutDb, source, panel == null ? List.of() : panel.files().left());
+    Set<String> applied = new LinkedHashSet<>();
+    if (go && paper.md().equals(halted)) {
+      applied.addAll(done);
+      applied.addAll(applied());
+      done = applied;
+    }
+    Ask a = new Ask(shown, question, given, want, go, pics, List.copyOf(live), List.copyOf(history.subList(memoTo, history.size())), memo, aside, given == null ? paper : null, readFiles, effort(), db, aboutDb, source, panel == null ? List.of() : panel.files().left(), List.copyOf(applied));
     CancellablePromise<Attached> read = ReadAction.nonBlocking(() -> {
         Attached x = new Attached(new ArrayList<>(), new StringBuilder(), new StringBuilder(), new ArrayList<>(), currentFile());
         try {
@@ -1286,7 +1307,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     AiMemo.Paper now = a.paper() == null ? null : a.paper().fresh();
     if (now == a.paper()) return a;
     return new Ask(a.shown(), a.question(), a.given(), a.want(), a.go(), a.pics(), a.live(), a.past(), a.old(),
-                   a.aside() + (a.go() ? "" : AiMd.edited(now.md())), now, a.read(), a.effort(), a.db(), a.aboutDb(), a.source(), a.works());
+                   a.aside() + (a.go() ? "" : AiMd.edited(now.md())), now, a.read(), a.effort(), a.db(), a.aboutDb(), a.source(), a.works(), a.done());
   }
 
   /** 에디터에서 고치고 아직 저장하지 않은 파일의 지금 글. */
@@ -1332,13 +1353,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
     StringBuilder b = new StringBuilder(a.aside());
     if (tools != null) {
       List<String> waiting = new ArrayList<>();
+      List<String> stale = new ArrayList<>();
       for (AnswerSteps.Work w : a.works()) {
-        if (!AnswerSteps.fresh(w)) continue;
         String name = AiSourceService.get(project).source().relative(Path.of(w.path()));
+        if (!AnswerSteps.fresh(w)) {
+          AiCuts.note("앞 답", "그 사이 파일이 바뀌어 앞에서 고친 것을 보이지 않음: " + name);
+          stale.add(name);
+          continue;
+        }
         tools.put(name, Path.of(w.path()), w.after());
         waiting.add(name);
       }
       if (!waiting.isEmpty()) b.append("[앞에서 고쳤지만 사용자가 아직 적용하지 않은 파일] 도구로 읽으면 고친 글이 보인다: ").append(String.join(", ", waiting)).append('\n');
+      if (!stale.isEmpty()) b.append("[앞에서 고쳤지만 그 사이 소스가 바뀌어 버린 파일] 앞에서 고친 것은 없던 일이다. 지금 소스를 다시 읽는다: ").append(String.join(", ", stale)).append('\n');
+      if (!a.done().isEmpty()) b.append("[앞에서 멈춘 일] 이 파일들은 이미 고쳐 소스에 들어 있다. 다시 쓰지 않는다: ").append(String.join(", ", a.done().stream().map(p -> AiSourceService.get(project).source().relative(Path.of(p))).toList())).append('\n');
       b.append(tools.changed(a.read()));
     }
     VirtualFile current = attach ? x.current() : null;
@@ -1386,11 +1414,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
     boolean said = explains(a);
     return new AiMemo.View() {
       private boolean thinking = true;
-      /** 아직 화면에 보이지 않은 글. */
-      private final StringBuilder held = new StringBuilder();
-      private boolean shown;
 
-      /** 말로 하는 답만 쓰는 대로 보인다. 도구를 부르기 전에 짧게 적은 말과, 고쳐 쓸 수 있는 정리 · 코드는 보이지 않는다. */
+      /** 쓰는 중인 글은 보이지 않고 무엇을 하는지만 알린다. 뒤에 도구를 부르거나 다시 물으면 답이 아니게 된다. */
       @Override
       public void piece(AiChat.Piece piece) {
         if (piece.thinking()) {
@@ -1400,13 +1425,6 @@ public final class AiChatWindow extends JPanel implements Disposable {
         }
         if (thinking) doing(a.code() ? "ai.files.writing" : said ? "ai.writing" : "ai.files.settling");
         thinking = false;
-        if (!said) return;
-        held.append(piece.text());
-        if (!shown && (held.length() < SAID_LEAST || held.toString().stripLeading().startsWith("#"))) return;
-        shown = true;
-        String text = held.toString();
-        held.setLength(0);
-        onTurn(t -> t.append(text));
       }
 
       private void doing(String key) {
@@ -1415,10 +1433,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
       }
 
       private void next(String why) {
-        held.setLength(0);
-        shown = false;
         thinking = true;
-        onTurn(t -> t.again(why));
+        onTurn(t -> t.waiting(why));
       }
 
       @Override public void read(int percent) { onTurn(t -> t.waiting(EiDbBundle.message(percent < 100 ? "ai.reading" : "ai.thinking", percent))); }
@@ -1489,7 +1505,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 답 아래에 무엇을 하면 되는지와 단추를 단다. whole 이면 방금 보인 답이 그 정리다. */
   private void footer(AiTranscript.Turn t, AiMemo.Paper p, boolean whole) {
     int left = AiMd.questions(p.md());
-    t.hint(left == 0 ? EiDbBundle.message(whole ? "ai.md.ready" : "ai.md.ready.still") : EiDbBundle.message(whole ? "ai.md.left" : "ai.md.left.still", left));
+    t.hint(p.md().equals(halted) ? EiDbBundle.message("ai.md.rest") : left == 0 ? EiDbBundle.message(whole ? "ai.md.ready" : "ai.md.ready.still") : EiDbBundle.message(whole ? "ai.md.left" : "ai.md.left.still", left));
     List<AiChip> buttons = new ArrayList<>(List.of(goButton(p.md())));
     if (left > 0) buttons.add(AiChip.outlined(EiDbBundle.message("ai.md.copy"), () -> {
       CopyPasteManager.getInstance().setContents(new StringSelection(AiMd.copy(p.md())));
@@ -1542,13 +1558,17 @@ public final class AiChatWindow extends JPanel implements Disposable {
     AnswerSteps.Done d;
     try (AnswerSteps steps = new AnswerSteps(project, this, stop::get, k.current(), a.go() ? made.request() : a.question(), md, k.before(), a.works(), editable, tools, k::files,
                                              code -> a.db() == null ? null : checked(a.db(), code), () -> indexed() ? AiSourceService.get(project).source() : null, text -> onTurn(t -> t.waiting(text)))) {
-      if (a.go() && a.paper().md().equals(halted)) steps.resume();
+      if (a.go() && a.paper().md().equals(halted)) steps.resume(a.done());
       c = k.line().code(md, new AiMemo.Hands() {
         @Override
         public AiMemo.Put put(String answer, boolean fix) throws InterruptedException {
           onTurn(t -> t.waiting(EiDbBundle.message("ai.files.checking")));
           AiMemo.Put p = steps.put(answer, fix);
           fixed = p.files().size();
+          List<AiTalks.Edit> now = steps.edits();
+          ApplicationManager.getApplication().invokeLater(() -> {
+            if (turn == mine) keepPart(a, made, md, now);
+          });
           return p;
         }
 
@@ -1562,6 +1582,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
     List<String> check = new ArrayList<>();
     if (!same) {
       c.left().forEach((file, why) -> check.add(why.isBlank() ? EiDbBundle.message("ai.md.missing", file) : EiDbBundle.message("ai.files.left", file, why)));
+      if (!c.half().isEmpty()) check.add(EiDbBundle.message("ai.files.half", String.join(", ", c.half().stream().map(f -> f.substring(f.lastIndexOf('/') + 1)).toList())));
       List<String> extra = new ArrayList<>();
       for (AnswerSteps.Work w : d.works()) if (a.go() && !a.works().contains(w) && !md.contains(w.name())) extra.add(w.name());
       if (!extra.isEmpty()) check.add(EiDbBundle.message("ai.md.extra", String.join(", ", extra)));
@@ -1575,10 +1596,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
     String told = listed ? (summary(d, check) + "\n\n" + answer.text()).strip() : answer.text();
     traced("보인 답", "", told);
     ApplicationManager.getApplication().invokeLater(() -> {
-      if (turn != mine) return;
+      if (turn != mine || project.isDisposed()) return;
       show(mine, answer, a.db(), links);
       if (listed) {
-        if (panel != null) panel.lock(true);
+        Set<String> all = new LinkedHashSet<>(done);
+        all.addAll(applied());
+        done = all;
+        if (panel != null) panel.retire();
         AnswerSteps.Built b = d.built();
         mine.files(panel = panel(d.works(), d.outside(), Set.of(), new AiTalks.Made(List.of(), history.size() + 1, answer.text(), b.tried(), b.passed(), b.errors(), b.notes(), d.notes(), check)));
       }
@@ -1590,6 +1614,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       if (a.go()) {
         paper = unfinished ? made : made.finished();
         halted = unfinished ? md : "";
+        if (!unfinished) done = Set.of();
         if (unfinished) ready(mine);
       }
       List<AiChat.Message> now = exchanged(k, answer);
@@ -1682,6 +1707,13 @@ public final class AiChatWindow extends JPanel implements Disposable {
     if (list.showAndGet() && list.chosen() != null) resume(list.chosen());
   }
 
+  /** 지금 목록에서 이미 소스에 적용한 파일들의 경로. */
+  private List<String> applied() {
+    List<String> out = new ArrayList<>();
+    if (panel != null) for (AiTalks.Edit e : panel.files().edits()) if (e.applied()) out.add(e.path());
+    return out;
+  }
+
   /** 이 프로젝트의 대화를 남기는 폴더. */
   private Path talks() { return AiEngine.stateDir().resolve(TALKS).resolve(FileUtil.sanitizeFileName(project.getName()) + "-" + project.getLocationHash()); }
 
@@ -1692,8 +1724,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
 
   /** 지금까지의 대화를 파일로 남긴다. 화면 스레드에서 부르고, 쓰기는 차례로 백그라운드에서 한다. */
   private void keepTalk() {
-    if (history.isEmpty()) return;
-    AiTalks.Talk t = new AiTalks.Talk(List.copyOf(history), List.copyOf(live), memo, memoTo, paper, halted, readFiles, panel == null ? null : panel.made());
+    if (!history.isEmpty()) keepTalk(List.copyOf(history), paper, halted, panel == null ? null : panel.made());
+  }
+
+  /** 코드를 쓰는 동안 그때까지 고친 파일을 남긴다. 다 쓰기 전에 IDE 를 닫아도 이어서 할 수 있다. */
+  private void keepPart(Ask a, AiMemo.Paper now, String md, List<AiTalks.Edit> files) {
+    List<AiChat.Message> shown = new ArrayList<>(history);
+    shown.add(AiChat.Message.user(a.shown()));
+    String said = EiDbBundle.message("ai.talk.part");
+    shown.add(AiChat.Message.assistant(said));
+    AiTalks.Made part = new AiTalks.Made(files, history.size() + 1, said, false, List.of(), List.of(), List.of(), List.of(), List.of());
+    keepTalk(shown, now, a.go() ? md : halted, part);
+  }
+
+  private void keepTalk(List<AiChat.Message> shown, AiMemo.Paper now, String half, AiTalks.Made made) {
+    AiTalks.Talk t = new AiTalks.Talk(shown, List.copyOf(live), memo, memoTo, now, half, readFiles, made);
     Path dir = talks();
     AtomicReference<Path> file = talkFile;
     saver.execute(() -> {
@@ -1746,19 +1791,20 @@ public final class AiChatWindow extends JPanel implements Disposable {
     List<AnswerSteps.Work> works = new ArrayList<>();
     Set<String> outside = new HashSet<>();
     Set<String> applied = new HashSet<>();
-    List<String> check = new ArrayList<>(made.check());
+    List<AiTalks.Edit> lost = new ArrayList<>();
     for (AiTalks.Edit e : made.files()) {
       VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByPath(e.path());
       VirtualFile sample = file != null ? file : LocalFileSystem.getInstance().refreshAndFindFileByPath(e.sample());
       if (sample == null || file == null && !e.fresh()) {
-        check.add(EiDbBundle.message("ai.talk.lost", e.path()));
+        AiCuts.note("지난 대화", "찾지 못한 파일이라 목록에서 뺌: " + e.path());
+        lost.add(e);
         continue;
       }
       works.add(new AnswerSteps.Work(e.path(), e.fresh() ? null : file, sample, e.before(), e.after()));
       if (e.outside()) outside.add(e.path());
       if (e.applied()) applied.add(e.path());
     }
-    return panel(works, outside, applied, new AiTalks.Made(List.of(), made.at(), made.rest(), made.tried(), made.passed(), made.errors(), made.untried(), made.notes(), check));
+    return panel(works, outside, applied, new AiTalks.Made(lost, made.at(), made.rest(), made.tried(), made.passed(), made.errors(), made.untried(), made.notes(), made.check()));
   }
 
   /** 질문에 적힌 DB 에러 번호의 뜻. AI 가 뜻을 지어내지 않게 한다. 없으면 빈 글. */
@@ -2491,6 +2537,8 @@ public final class AiChatWindow extends JPanel implements Disposable {
   @Override
   public void dispose() {
     halt();
+    // 비교 창에서 고치던 글까지 남긴다. 코드를 쓰던 중이면 파일마다 이미 남겼다.
+    if (!busy) keepTalk();
   }
 
   public static final class Factory implements ToolWindowFactory, DumbAware {

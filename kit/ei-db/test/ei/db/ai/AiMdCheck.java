@@ -137,6 +137,7 @@ public final class AiMdCheck {
     eq("정해진 뒤 「아직」 이 빠진 것은 뒤집힘이 아니다", AiMd.flipped(two.replace("저장을 막는다", "저장을 막는다. 알릴 사람은 아직 정해지지 않았다."), two), List.of());
     // 고칠 곳에 적었어도 고치지 않겠다는 파일은 세지 않는다.
     eq("고칠 곳의 경로", AiMd.paths("## 고칠 곳\n- `web\\src\\A.vue` save: 막는다\n- …/b/B.java 의 C.java 호출\n- src/D.java: 새 파일\n- E.xml 은 변경 없음\n- F.xml: 조건을 더한다\n\n## 손대지 않는 곳\n- G.java\n"), Set.of("web/src/A.vue", "b/B.java", "F.xml"));
+    eq("점이 든 이름과 여러 모양의 경로", AiMd.targets("## 고칠 곳\n- `vite.config.js`: 프록시\n- src/order.service.ts: 저장\n- `@/views/a/index.vue`: 막는다\n- /src/views/b/index.vue: 막는다\n- ./C.java: 막는다\n- D.java 는 고칠 것이 없다\n"), Set.of("vite.config.js", "src/order.service.ts", "views/a/index.vue", "src/views/b/index.vue", "C.java"));
     eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n- D.java: 같이 고치지 않으면 안 된다\n"), Set.of("A.java", "B.vue", "D.java"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
     String went = AiMd.agreed(settled, "추천대로 진행해줘");

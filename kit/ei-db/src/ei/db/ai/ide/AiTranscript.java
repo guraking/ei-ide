@@ -70,8 +70,6 @@ import java.util.function.UnaryOperator;
  * 맨 아래를 보고 있을 때만 새 글을 따라 내려간다. 모두 화면 스레드에서 부른다.
  */
 final class AiTranscript extends JPanel implements Scrollable, Disposable {
-  /** 답 조각을 모아 그리는 간격. */
-  private static final int RENDER_MILLIS = 100;
   /** 「복사됨」 을 보이는 동안. */
   private static final int COPIED_MILLIS = 1_500;
   /** 바탕색에 글자색을 섞는 정도: 코드 머리 바탕, 질문 바탕, 테두리. */
@@ -351,12 +349,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
   /** 질문 하나와 그 답. */
   final class Turn extends NonOpaquePanel {
     private final StringBuilder answer = new StringBuilder();
-    /** 보이는 글이 답이 아니라 새 답을 기다리는 중인가. */
-    private boolean stale;
     private final JPanel body = new NonOpaquePanel(new Stack(GAP));
     private final List<View> views = new ArrayList<>();
     private final JBLabel wait = new JBLabel("", AnimatedIcon.Default.INSTANCE, SwingConstants.LEFT);
-    private final Timer render = new Timer(RENDER_MILLIS, e -> render());
     private final long started = System.currentTimeMillis();
     final AiSpeed speed = new AiSpeed();
     private String waitText = "";
@@ -368,7 +363,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     /** 위에서부터 질문 · 참고한 소스 · 답 · 기다림 표시 · 오류나 복사 아이콘. */
     private Turn(JComponent question) {
       super(new Stack(GAP));
-      render.setRepeats(false);
       wait.setForeground(NamedColorUtil.getInactiveTextColor());
       wait.setVisible(false);
       if (question != null) add(question);
@@ -378,7 +372,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 답이 나오기 전까지 보이는 한 줄. */
     void waiting(String text) {
-      if (!answer.isEmpty() && !stale) return;
+      if (!answer.isEmpty()) return;
       waitText = text;
       following(() -> {
         tick();
@@ -392,13 +386,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     private void waited() {
       clock.stop();
       wait.setVisible(false);
-    }
-
-    void append(String piece) {
-      if (stale) answer.setLength(0);
-      stale = false;
-      answer.append(piece);
-      if (!render.isRunning()) render.start();
     }
 
     /** 한 줄로 접어 두고 누르면 lines 가 한 줄에 하나씩 펼쳐진다. 답 위에 차례로 쌓인다. */
@@ -422,17 +409,9 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       });
     }
 
-    /** 지금까지 받은 글은 답이 아니다. 새 답이 오기 전까지 글은 그대로 두고, 그 아래에 무엇을 하는지 보인다. */
-    void again(String text) {
-      stale = true;
-      waiting(text);
-    }
-
-    /** 받은 답을 다듬은 글로 바꾼다. */
+    /** 답을 보인다. */
     void settle(String text) {
-      stale = false;
       if (text.contentEquals(answer)) return;
-      render.stop();
       answer.setLength(0);
       answer.append(text);
       render();
@@ -480,11 +459,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
 
     /** 답이 끝났다(실패 · 멈춤도). 남은 조각을 그리고 기다림 표시를 지운다. 두 번 불러도 된다. */
     void finish() {
-      if (!stale && !wait.isVisible() && !render.isRunning() && !hasOpenView()) return;
-      render.stop();
-      // 새 답을 받지 못했으면 버리기로 한 글을 답처럼 두지 않는다.
-      if (stale) answer.setLength(0);
-      stale = false;
+      if (!wait.isVisible() && !hasOpenView()) return;
       waited();
       render();
       for (View v : views) v.done();
@@ -526,7 +501,7 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
       if (disposed || getParent() == null) return;
       List<AiMarkdown.Block> blocks = AiMarkdown.parse(answer.toString());
       following(() -> {
-        if (!blocks.isEmpty() && !stale) waited();
+        if (!blocks.isEmpty()) waited();
         for (int i = 0; i < blocks.size(); i++) {
           AiMarkdown.Block b = blocks.get(i);
           if (i < views.size() && views.get(i).accepts(b)) {
@@ -551,7 +526,6 @@ final class AiTranscript extends JPanel implements Scrollable, Disposable {
     }
 
     private void release() {
-      render.stop();
       clock.stop();
       for (View v : views) v.release();
       views.clear();

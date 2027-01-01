@@ -39,11 +39,11 @@ public final class AiTalks {
 
   /** dir 에 남긴다. now 는 이 대화를 앞에서 남긴 파일(없으면 null)이고, 그 파일이 있으면 바꿔 적는다. */
   public static Path save(Path dir, LocalDate day, Talk t, @Nullable Path now) throws IOException {
-    Path file = now != null && Files.isRegularFile(now) ? now : AiMd.create(dir, AiMd.name(day, t.title()), EXT, "");
+    if (now == null || !Files.isRegularFile(now)) return AiMd.create(dir, AiMd.name(day, t.title()), EXT, write(t));
     // 적다가 꺼져도 앞의 것이 남는다.
-    Path part = file.resolveSibling(file.getFileName() + ".part");
+    Path part = now.resolveSibling(now.getFileName() + ".part");
     Files.writeString(part, write(t), StandardCharsets.UTF_8);
-    return Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
+    return Files.move(part, now, StandardCopyOption.REPLACE_EXISTING);
   }
 
   /** dir 에 남긴 대화들, 새것부터. */

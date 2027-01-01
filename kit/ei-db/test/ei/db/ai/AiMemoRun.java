@@ -1,6 +1,7 @@
 package ei.db.ai;
 
 import ei.db.front.AiEdits;
+import ei.db.mybatis.AnswerLoss;
 import ei.db.mybatis.AnswerWhole;
 
 import java.io.IOException;
@@ -19,9 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * AI 대화를 창 없이 여러 차례 돌려 보는 대본. 켜져 있는 엔진과 창이 쓰는 지시문 · 도구 · 차례를 그대로 쓴다.
- * java -cp ei-db.jar;runner.jar ei.db.ai.AiMemoRun 프로젝트폴더 작업폴더 [생각 단계]
+ * java -cp ei-db.jar;runner.jar;IDE폴더\lib\*;IDE폴더\lib\modules\* ei.db.ai.AiMemoRun 프로젝트폴더 작업폴더 [생각 단계]
  * 작업폴더에 1.txt(질문), 2.txt(답) … 을 넣으면 1-답.md 처럼 답을 쓴다. 정리는 작업폴더\정리 에, 고친 파일은 작업폴더\결과 에, 주고받은 글은 기록.log 에 남는다. 「끝.txt」 를 넣으면 끝난다.
- * 창과 다른 점: 프로젝트의 메서드 · 테이블과 견주지 않고 컴파일하지 않는다. 묶음 표시 없이 일부만 적은 코드는 넣지 못한 것으로 친다.
+ * 창과 다른 점: 빠지거나 틀린 것은 고친 파일 안에서만 보고, 프로젝트의 메서드 · 테이블과 견주지 않고 컴파일하지 않는다. 묶음 표시 없이 일부만 적은 코드는 넣지 못한 것으로 친다.
  */
 public final class AiMemoRun {
   private static final long WAIT = 1000;
@@ -71,7 +72,7 @@ public final class AiMemoRun {
         if (code) {
           Fixing hands = new Fixing(source, tools, line, paper.request() + "\n" + paper.md());
           AiMemo.Coded c = line.code(paper.md(), hands);
-          out.append(c.said().text()).append("\n\n[고친 파일 ").append(hands.now.size()).append("개]");
+          out.append(String.join("\n\n---\n\n", hands.got)).append("\n\n[고친 파일 ").append(hands.now.size()).append("개]");
           for (Map.Entry<Path, String> e : hands.now.entrySet()) {
             Path to = work.resolve("결과").resolve(source.relative(e.getKey()));
             Files.createDirectories(to.getParent());
@@ -79,6 +80,8 @@ public final class AiMemoRun {
             out.append("\n- ").append(source.relative(e.getKey())).append(Files.exists(e.getKey()) ? "" : " (새 파일)");
           }
           c.left().forEach((file, why) -> out.append("\n\n[알림] 정리에 있는데 고치지 않은 파일: ").append(file).append(why.isBlank() ? "" : " - " + why));
+          if (!c.half().isEmpty()) out.append("\n\n[알림] 답이 끊겨 일부만 고쳤을 수 있는 파일: ").append(String.join(", ", c.half()));
+          for (String f : hands.lost) out.append("\n\n[짚은 것] ").append(f);
           for (String f : hands.failed) out.append("\n\n[넣지 못함]\n").append(f);
           if (!c.failed().isEmpty()) out.append("\n\n[실패] ").append(c.failed());
           paper = paper.finished();
@@ -112,6 +115,10 @@ public final class AiMemoRun {
     private final Map<Path, String> now = new LinkedHashMap<>();
     private final List<String> failed = new ArrayList<>();
     private List<String> last = List.of();
+    /** 소스에 넣은 답들. */
+    private final List<String> got = new ArrayList<>();
+    /** AI 에게 고치라고 짚은 것들. */
+    private final Set<String> lost = new LinkedHashSet<>();
 
     Fixing(AiSource source, AiTools tools, AiMemo line, String talk) {
       this.source = source;
@@ -122,10 +129,10 @@ public final class AiMemoRun {
 
     @Override
     public AiMemo.Put put(String answer, boolean fix) throws IOException {
-      String text = AiEdits.unnumbered(answer);
+      got.add(answer);
       Set<Path> files = new LinkedHashSet<>(now.keySet());
       files.addAll(line.files());
-      for (String name : AiLinks.files(text)) {
+      for (String name : AiLinks.files(answer)) {
         List<Path> found = new ArrayList<>();
         for (Path p : source.all().values()) if (("/" + p.toString().replace('\\', '/')).endsWith("/" + name)) found.add(p);
         if (found.size() == 1) files.addAll(found);
@@ -136,6 +143,7 @@ public final class AiMemoRun {
         paths.add(p);
         from.add(new AnswerWhole.Source(p.getFileName().toString(), p.toString().replace('\\', '/'), now.containsKey(p) ? now.get(p) : AiSource.read(p), false));
       }
+      String text = AiEdits.unnumbered(answer, from.stream().map(AnswerWhole.Source::text).toList());
       Map<Path, String> made = created(text);
       AnswerWhole.Result r = AnswerWhole.of(text, from, talk, Set.copyOf(made.values()));
       List<String> left = new ArrayList<>(r.failed());
@@ -144,11 +152,22 @@ public final class AiMemoRun {
         if (p.source() < 0 || r.after().get(p.source()) != null || !p.was().stripTrailing().equals(from.get(p.source()).text().stripTrailing())) continue;
         now.put(paths.get(p.source()), p.code().stripTrailing() + "\n");
       }
+      List<AnswerWhole.Source> was = new ArrayList<>();
+      List<String> is = new ArrayList<>();
+      for (int n = 0; n < from.size(); n++) {
+        String after = now.get(paths.get(n));
+        if (after == null || after.equals(from.get(n).text())) continue;
+        was.add(from.get(n));
+        is.add(after);
+      }
+      List<String> wrong = new ArrayList<>();
+      for (int n = 0; n < was.size(); n++) for (String l : AnswerWhole.lost(n, was, is, talk + "\n" + answer)) wrong.add(was.get(n).name() + " " + l);
+      wrong.removeIf(l -> !lost.add(l) && !AnswerLoss.broken(l));
       now.putAll(made);
       now.forEach((path, t) -> tools.put(source.relative(path), path, t));
       if (!fix) failed.addAll(last);
       last = left;
-      return new AiMemo.Put(new LinkedHashSet<>(now.keySet().stream().map(p -> p.toString().replace('\\', '/')).toList()), left.isEmpty() ? "" : AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), List.of(), left), from), "");
+      return new AiMemo.Put(new LinkedHashSet<>(now.keySet().stream().map(p -> p.toString().replace('\\', '/')).toList()), left.isEmpty() && wrong.isEmpty() ? "" : AnswerWhole.again(new AnswerWhole.Result("", List.of(), List.of(), wrong, left), from), "");
     }
 
     /** 위에 적은 경로에 파일이 없는, 통째로 적은 코드. */

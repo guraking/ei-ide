@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,8 +47,11 @@ public final class AiMemo {
   /** 넣어 본 결과. files: 지금까지 고치거나 만든 파일들의 경로, wrong: 바로 고칠 것, later: 남은 파일까지 고치면 맞을 수 있는 것. 없으면 빈 글. */
   public record Put(Set<String> files, String wrong, String later) {}
 
-  /** 코드를 받은 결과. left: 정리에 있는데 고치지 않은 파일 → AI 가 적은 까닭(없으면 빈 글), failed: 엔진이 답하지 못해 그만둔 까닭(없으면 빈 글). */
-  public record Coded(Said said, Map<String, String> left, String failed) {}
+  /**
+   * 코드를 받은 결과. left: 정리에 있는데 고치지 않은 파일 → AI 가 적은 까닭(없으면 빈 글), half: 답이 길이 한도에서 끊겨 일부만 고쳤을 수 있는 파일들,
+   * failed: 엔진이 답하지 못해 그만둔 까닭(없으면 빈 글).
+   */
+  public record Coded(Said said, Map<String, String> left, Set<String> half, String failed) {}
 
   /** 받은 답. stopped 면 사용자가 멈췄거나 끊겨서 끝까지 받지 못했다. */
   public record Said(String text, boolean stopped) {}
@@ -193,6 +197,7 @@ public final class AiMemo {
     for (int round = 1; ; round++) {
       AiChat.Answer a;
       StringBuilder thought = new StringBuilder();
+      double before = used;
       try {
         a = AiChat.talk(port, msgs, effort, MOST, last ? null : tools.json(), stop, piece -> {
           if (piece.thinking()) thought.append(piece.text());
@@ -204,6 +209,8 @@ public final class AiMemo {
         }, view::read);
       }
       catch (AiChat.Cut e) {
+        // 엔진이 알려 준 수에는 대화에 남기지 않는 생각 글까지 들어 있다.
+        used = before;
         trace(sent, "끊긴 답: " + e.getMessage() + "\n" + e.text, thought.toString());
         String got = untyped(e.text);
         if (again || !e.looped && !got.isBlank()) {
@@ -474,7 +481,7 @@ public final class AiMemo {
       if (s != null && (stop.get() || written(s.text()))) r = s;
       else if (s != null) back(size, r.text());
     }
-    if (stop.get() || !written(r.text())) return new Coded(new Said(r.text(), stop.get()), left(md, Set.of(), passed), failed);
+    if (stop.get() || !written(r.text())) return new Coded(new Said(r.text(), stop.get()), left(md, Set.of(), passed), half, failed);
     Put p = put(hands, r);
     int still = 0;
     for (List<String> rest = rest(md, p, passed); going() && !rest.isEmpty(); ) {
@@ -491,11 +498,9 @@ public final class AiMemo {
         }
       }
       else {
-        List<String> no = new ArrayList<>(rest);
-        no.removeIf(f -> !s.text().contains(name(f)));
-        if (no.isEmpty()) no.add(rest.get(0));
-        for (String f : no) passed.put(f, why(s.text(), name(f)));
-        AiCuts.note("고치지 않은 파일", "AI 가 코드 없이 답해 넘김: " + String.join(", ", no) + " / " + s.text());
+        Map<String, String> no = kept(s.text(), rest, AiMd.targets(md));
+        passed.putAll(no);
+        AiCuts.note("고치지 않은 파일", "AI 가 코드 없이 답해 넘김: " + String.join(", ", no.keySet()) + " / " + s.text());
       }
       rest = rest(md, p, passed);
     }
@@ -521,17 +526,23 @@ public final class AiMemo {
       if (!going() || !written(s.text())) break;
       p = put(hands, s);
     }
-    return new Coded(new Said(msgs.getLast().content(), stop.get()), left(md, p.files(), passed), failed);
+    return new Coded(new Said(msgs.getLast().content(), stop.get()), left(md, p.files(), passed), half, failed);
   }
 
   /** 엔진이 답하지 못했거나 더 물을 자리가 없어 그만둔 까닭. 없으면 빈 글. */
   private String failed = "";
+
+  private final Set<String> half = new LinkedHashSet<>();
+  /** 앞의 답까지 고친 파일들. */
+  private Set<String> wrote = Set.of();
 
   private boolean going() { return !stop.get() && failed.isEmpty(); }
 
   /** 답을 소스에 넣고, 맞지 않는 곳은 바로 고치게 한다. */
   private Put put(Hands hands, Said r) throws IOException, InterruptedException {
     Put p = hands.put(whole(r), false);
+    boolean part = cut(r);
+    String text = r.text();
     for (int go = 0; go < FIXES && going() && (cut(r) || !p.wrong().isBlank()); go++) {
       Said s = more((cut(r) ? UNFINISHED : "") + p.wrong());
       if (!going()) break;
@@ -540,8 +551,20 @@ public final class AiMemo {
         AiCuts.note("맞지 않는 곳", "AI 가 고치지 않고 답함: " + s.text());
         break;
       }
+      part = cut(s);
+      text = s.text();
       p = hands.put(whole(s), true);
     }
+    if (part && !stop.get()) {
+      // 끊긴 묶음 위에 마지막으로 적은 파일이다. 아직 하나도 넣지 못한 파일이면 고치지 않은 파일로 알린다.
+      List<String> named = AiLinks.files(told(finished(text)));
+      Set<String> files = new LinkedHashSet<>(p.files());
+      if (named.isEmpty()) files.removeAll(wrote);
+      else files.removeIf(f -> !("/" + f).endsWith("/" + named.getLast()));
+      AiCuts.note("끊긴 답", "이어 쓰지 않아 일부만 고쳤을 수 있음: " + String.join(", ", files));
+      half.addAll(files);
+    }
+    wrote = p.files();
     return p;
   }
 
@@ -549,7 +572,22 @@ public final class AiMemo {
   private boolean cut(Said s) { return s.stopped() && !stop.get(); }
 
   /** 끊긴 답이면 끝까지 쓴 묶음과 코드 블록까지만. */
-  private String whole(Said s) { return cut(s) ? finished(s.text()) : s.text(); }
+  private String whole(Said s) {
+    if (!cut(s)) return s.text();
+    String out = finished(s.text());
+    if (out.length() < s.text().length()) AiCuts.note("끊긴 답", "끝까지 쓰지 못한 묶음을 뺌: " + s.text().substring(out.length()));
+    return out;
+  }
+
+  /** 답에서 묶음과 코드 블록을 뺀 말. */
+  private static String told(String text) {
+    StringBuilder b = new StringBuilder(text);
+    List<int[]> blocks = AiEdits.blocks(text);
+    for (int k = blocks.size() - 1; k >= 0; k--) b.delete(blocks.get(k)[0], blocks.get(k)[1]);
+    StringBuilder out = new StringBuilder();
+    for (AiMarkdown.Block one : AiMarkdown.parse(b.toString())) if (!one.code()) out.append(one.text()).append('\n');
+    return out.toString();
+  }
 
   static String finished(String text) {
     int open = text.lastIndexOf("<<<<<<<");
@@ -574,7 +612,9 @@ public final class AiMemo {
 
   /** 이어서 묻는다. 물을 자리가 없거나 엔진이 답하지 못하면 물은 것을 없던 일로 하고 null 을 돌려주며 failed 에 까닭을 남긴다. 앞에서 고친 파일은 그대로 쓴다. */
   private @Nullable Said more(String text) throws InterruptedException {
-    used = AiTools.forget(msgs, 0, used, limit);
+    // 물을 글과 답을 받을 자리까지 셈해 비운다.
+    double need = (text.length() + ROOM) / AiTools.PER_TOKEN + 1;
+    used = AiTools.forget(msgs, 0, used + need, limit) - need;
     if (left() - text.length() <= ROOM) {
       AiCuts.note("자리 모자람", "더 묻지 못함: " + text);
       failed = "모델이 한 번에 읽는 길이를 다 써서 여기서 멈췄습니다.";
@@ -593,10 +633,26 @@ public final class AiMemo {
     }
   }
 
-  /** 코드 없이 답한 글에서 이 파일을 두고 한 말. */
-  private static String why(String text, String name) {
-    for (String l : text.split("\\R")) if (l.contains(name)) return l.strip().replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", "");
-    return text.strip().lines().findFirst().orElse("").strip();
+  private static final Pattern SENTENCE = Pattern.compile("\\R|(?<=[.!])\\s+");
+  private static final Pattern LEAVES = Pattern.compile("그대로|이미|불필요|필요\\S*\\s*없|않아도");
+
+  /** 코드 없이 답한 글에서 고칠 것이 없다고 한 파일(rest 가운데) → 그 말. 알 수 없으면 첫 파일을 넘긴다. all 은 정리의 모든 파일. */
+  static Map<String, String> kept(String text, List<String> rest, Set<String> all) {
+    Map<String, String> no = new LinkedHashMap<>();
+    Map<String, String> named = new LinkedHashMap<>();
+    for (String f : rest) {
+      // 이름이 같은 파일이 또 있으면 경로까지 같아야 그 파일이다.
+      boolean one = all.stream().filter(o -> name(o).equalsIgnoreCase(name(f))).count() == 1;
+      Pattern p = Pattern.compile("(?<![\\w$.-])" + Pattern.quote(one ? name(f) : f) + "(?!\\w)");
+      for (String l : SENTENCE.split(text)) {
+        if (!p.matcher(l).find()) continue;
+        String said = l.strip().replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", "");
+        named.putIfAbsent(f, said);
+        if (AiMd.keeps(l) || LEAVES.matcher(l).find()) no.putIfAbsent(f, said);
+      }
+    }
+    if (!no.isEmpty()) return no;
+    return named.isEmpty() ? Map.of(rest.get(0), text.strip().lines().findFirst().orElse("").strip()) : named;
   }
 
   private static String name(String path) { return path.substring(path.lastIndexOf('/') + 1); }

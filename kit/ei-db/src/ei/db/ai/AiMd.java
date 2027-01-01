@@ -555,10 +555,13 @@ public final class AiMd {
     return b.toString();
   }
 
-  private static final Pattern FILE = Pattern.compile("[\\w$-]+\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
+  private static final Pattern FILE = Pattern.compile("[\\w$-]+(?:\\.[\\w$-]+)*\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
 
   /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
-  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
+  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없|고칠\\s*(?:것|곳|필요)\\S*\\s*없");
+
+  /** 고치지 않겠다는 줄인가. */
+  static boolean keeps(String line) { return KEEP.matcher(line).find(); }
 
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {
@@ -580,8 +583,8 @@ public final class AiMd {
     return out;
   }
 
-  /** 줄여 적은 앞부분(…/)을 뺀 경로. */
-  private static String path(String said) { return said.replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", ""); }
+  /** 줄여 적은 앞부분(…/)과 맨 앞의 / · ./ · @/ 를 뺀 경로. */
+  private static String path(String said) { return said.replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", "").replaceFirst("^(?:[~@]?/|\\.{1,2}/)+", ""); }
 
   private static final Pattern PATH = Pattern.compile("(?:[^\\s`\"'()「」,:]*[/\\\\])?" + FILE.pattern());
 
@@ -699,10 +702,19 @@ public final class AiMd {
     for (int k = 1; k < SAME; k++) {
       Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ext);
       try {
-        return Files.writeString(file, text, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+        Files.createFile(file);
       }
       catch (FileAlreadyExistsException e) {
         // 다음 번호로 적는다.
+        continue;
+      }
+      try {
+        return Files.writeString(file, text, StandardCharsets.UTF_8);
+      }
+      catch (IOException e) {
+        // 적다 만 파일을 남기지 않는다.
+        Files.deleteIfExists(file);
+        throw e;
       }
     }
     throw new IOException("같은 이름의 파일이 너무 많습니다: " + name);

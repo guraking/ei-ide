@@ -237,6 +237,7 @@ public final class AiTools {
   String search(String pattern, String path) {
     Pattern p = null;
     String how = "";
+    String broken = "";
     Scan got = null;
     List<String> in = new ArrayList<>();
     for (String f : files.keySet()) if (match(f, path)) in.add(f);
@@ -247,7 +248,7 @@ public final class AiTools {
       got = scan(p, in, until);
     }
     catch (PatternSyntaxException e) {
-      how = "정규식이 틀려(" + e.getDescription() + ") ";
+      how = broken = "정규식이 틀려(" + e.getDescription() + ") ";
     }
     if (got == null || got.found().isEmpty() && !got.late()) {
       if (got != null) how = "적은 그대로는 0건이라 ";
@@ -261,6 +262,10 @@ public final class AiTools {
         break;
       }
       if (got == null) return how + "찾지 못했다. 글자를 찾으려면 괄호 · 별표 앞에 역슬래시를 붙인다.";
+      if (!broken.isEmpty() && got.found().isEmpty() && !got.late()) {
+        AiCuts.note("정규식 오류", "「" + pattern + "」 " + broken);
+        return broken + "글자 그대로도 찾지 못했다. 소스에 없다는 뜻이 아니다. 정규식을 고쳐 다시 찾는다. 글자를 찾으려면 괄호 · 별표 앞에 역슬래시를 붙인다.";
+      }
     }
     Map<String, List<Integer>> found = got.found();
     List<String> failed = got.failed();

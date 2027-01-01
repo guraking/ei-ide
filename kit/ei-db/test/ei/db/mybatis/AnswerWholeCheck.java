@@ -89,18 +89,47 @@ public final class AnswerWholeCheck {
   /** 앞에서 넣은 묶음을 또 쓴 답. */
   private static void repeated() {
     String block = "<<<<<<< SEARCH\n  a();\n=======\n  a();\n  b();\n>>>>>>> REPLACE";
-    String was = "void x() {\n  a();\n}\n";
-    String now = "void x() {\n  a();\n  b();\n}\n";
-    eq(AnswerWhole.unrepeated("A.java\n" + block + "\n끝", was, now, List.of(now)), "A.java\n\n끝");
+    String was = "class A {\n  void x() {\n  a();\n  }\n}\n";
+    String now = "class A {\n  void x() {\n  a();\n  b();\n  }\n}\n";
+    eq(repeated("A.java\n" + block + "\n끝", was, now), "A.java\n\n끝");
     // 같은 줄이 다른 메서드나 다른 파일에도 있으면 거기 넣을 것일 수 있다.
-    eq(AnswerWhole.unrepeated(block, was, now, List.of(now + "void y() {\n  a();\n}\n")), block);
-    eq(AnswerWhole.unrepeated(block, was, now, List.of(now, was)), block);
+    String y = "  void y() {\n  a();\n  }\n}\n";
+    eq(repeated(block, was.replaceAll("}\n$", y), now.replaceAll("}\n$", y)), block);
+    eq(repeated(block, was, now, file("B.java", was)), block);
+    eq(repeated("B.java\n" + block, was, now, file("B.java", was)), "B.java\n" + block);
+    eq(repeated("B 의 x\n" + block, was, now, file("B.java", was)), "B 의 x\n" + block);
+    eq(repeated("`A.java` 의 `x`\n" + block, was, now, file("B.java", was)), "`A.java` 의 `x`\n");
     // 아직 넣지 않았거나, 원래 있던 줄이다.
-    eq(AnswerWhole.unrepeated(block, was, was, List.of(was)), block);
-    eq(AnswerWhole.unrepeated(block, now, now, List.of(now)), block);
+    eq(repeated(block, was, was), block);
+    eq(repeated(block, now, now), block);
     // 고친 묶음을 그대로 또 쓰면 SEARCH 는 이제 없다.
     String change = "<<<<<<< SEARCH\n  a();\n=======\n  c();\n>>>>>>> REPLACE";
-    eq(AnswerWhole.unrepeated(change, was, was.replace("a()", "c()"), List.of(was.replace("a()", "c()"))), "");
+    eq(repeated(change, was, was.replace("a()", "c()")), "");
+
+    // 쿼리마다 본다: 빈칸만 다른 쿼리에 아직 안 넣은 것은 두고, 원본의 다른 쿼리에 같은 줄이 있었어도 이미 넣은 것은 뺀다.
+    String add = "<<<<<<< SEARCH\n  WHERE 1 = 1\n=======\n  WHERE 1 = 1\n  AND USE_YN = 'Y'\n>>>>>>> REPLACE";
+    String two = "<mapper namespace=\"a.M\">\n<select id=\"selectList\">\n  SELECT A FROM T\n  WHERE 1 = 1%s\n</select>\n<select id=\"selectCount\">\n  SELECT COUNT(*) FROM T\n  WHERE 1%s=  1%s\n</select>\n</mapper>\n";
+    String yes = "\n  AND USE_YN = 'Y'";
+    String count = "`A.xml` 의 `selectCount`: 조건을 더한다.\n" + add;
+    for (String told : List.of(count, add)) eq(AnswerWhole.unrepeated(told, two.formatted("", "  ", ""), xml(two.formatted(yes, "  ", "")), List.of(xml(two.formatted(yes, "  ", "")))), told);
+    String had = two.replace("1%s=  1%s", "1 = 1%s");
+    eq(AnswerWhole.unrepeated(count, had.formatted(yes, ""), xml(had.formatted(yes, yes)), List.of(xml(had.formatted(yes, yes)))), "`A.xml` 의 `selectCount`: 조건을 더한다.\n");
+
+    // 넣지 못한 묶음: 말한 파일에 들어 있을 때만 넣은 것이고, 지우는 묶음은 줄이 없어졌으면 넣은 것이다.
+    eq(AnswerWhole.put(block, "`A.java` 의 `x`", was, file("A.java", now)), true);
+    eq(AnswerWhole.put(block, "`B.java` 의 `x`", was, file("A.java", now)), false);
+    eq(AnswerWhole.told("가\n" + change + "\n나\n" + block, block).strip(), "나");
+    String drop = "<<<<<<< SEARCH\n  a();\n=======\n>>>>>>> REPLACE";
+    eq(AnswerWhole.put(drop, "", was, file("A.java", was.replace("  a();\n", ""))), true);
+    eq(AnswerWhole.put(drop, "", was, file("A.java", was)), false);
+  }
+
+  private static AnswerWhole.Source xml(String text) { return file("A.xml", text); }
+
+  private static String repeated(String answer, String was, String now, AnswerWhole.Source... more) {
+    List<AnswerWhole.Source> all = new ArrayList<>(List.of(file("A.java", now)));
+    all.addAll(List.of(more));
+    return AnswerWhole.unrepeated(answer, was, file("A.java", now), all);
   }
 
   public static void main(String[] args) {

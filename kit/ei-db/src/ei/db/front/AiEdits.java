@@ -1,6 +1,7 @@
 package ei.db.front;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1182,8 +1183,8 @@ public final class AiEdits {
   /** 도구가 보인 줄 번호: 「12⇥글」 · 「12: 글」 · 「12- 글」. */
   private static final Pattern NUMBERED = Pattern.compile("[ \\t]*(\\d{1,6})(?:\\t|: |- |:$)(.*)");
 
-  /** 소스를 읽을 때 본 줄 번호까지 베껴 쓴 묶음에서 번호를 뗀 답. SEARCH 의 모든 줄에 이어지는 번호가 있을 때만이다. */
-  public static String unnumbered(String answer) {
+  /** 소스를 읽을 때 본 줄 번호까지 베껴 쓴 묶음에서 번호를 뗀 답. SEARCH 의 모든 줄에 이어지는 번호가 있고, 그대로는 texts(지금 소스의 글들) 어디에도 없을 때만이다. */
+  public static String unnumbered(String answer, Collection<String> texts) {
     StringBuilder out = new StringBuilder();
     int from = 0;
     for (int[] at : blocks(answer)) {
@@ -1208,7 +1209,7 @@ public final class AiEdits {
         else if (part == 1 && !l.isBlank()) all = false;
         now.add(l);
       }
-      out.append(answer, from, at[0]).append(all && next >= 0 ? String.join("\n", now) : block);
+      out.append(answer, from, at[0]).append(all && next >= 0 && texts.stream().allMatch(t -> find(t, block)[0] == NONE) ? String.join("\n", now) : block);
       from = at[1];
     }
     return out.append(answer.substring(from)).toString();

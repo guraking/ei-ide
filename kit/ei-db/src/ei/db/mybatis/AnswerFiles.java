@@ -9,6 +9,7 @@ import com.intellij.openapi.command.CommandProcessor;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.util.Disposer;
 import ei.db.EiDbBundle;
 import ei.db.ai.AiCuts;
@@ -39,8 +40,10 @@ public final class AnswerFiles {
   /** 「기존 코드 주석 처리」 를 한 파일 → 주석을 남기기 전과 남긴 뒤의 글. */
   private final Map<FixReview.Edited, String[]> kept = new HashMap<>();
   private @Nullable FixReview open;
-  /** 이어서 고치는 중이거나 새 답이 나와 여기서는 보기만 한다. */
+  /** 이어서 고치는 중이라 여기서는 보기만 한다. */
   private boolean locked;
+  /** 새 목록이 나왔거나 새 대화를 열었다. 이미 넣은 것을 되돌리는 일만 된다. */
+  private boolean retired;
 
   /** applied 는 앞서 이미 넣은 파일의 경로(되돌리기는 없다), changed 는 넣거나 되돌린 뒤에 할 일. */
   public AnswerFiles(Project project, List<AnswerSteps.Work> all, Set<String> outside, Set<String> applied, Runnable changed) {
@@ -92,18 +95,24 @@ public final class AnswerFiles {
     return out;
   }
 
-  /** 대화와 같이 남길 모양. */
+  /** 대화와 같이 남길 모양. 주석으로 남긴 기존 코드는 넣은 파일에만 있다. */
   public List<AiTalks.Edit> edits() {
     List<AiTalks.Edit> out = new ArrayList<>();
     for (AnswerSteps.Work w : works.values()) {
       FixReview.Edited e = rows.get(w.path());
-      out.add(new AiTalks.Edit(w.path(), w.sample().getPath(), w.file() == null, e == null, e != null && e.applied, w.before(), e == null ? w.after() : e.after.getText()));
+      out.add(new AiTalks.Edit(w.path(), w.sample().getPath(), w.file() == null, e == null, e != null && e.applied, w.before(), e == null ? w.after() : said(e)));
     }
     return out;
   }
 
+  private String said(FixReview.Edited e) {
+    String now = e.after.getText();
+    String[] both = e.applied ? null : kept.get(e);
+    return both != null && now.equals(both[1]) ? both[0] : now;
+  }
+
   /** 여기서 넣을 수 있는 것이 남았는가. */
-  public boolean ready() { return !locked && inside.stream().anyMatch(e -> !e.applied && e.changed()); }
+  public boolean ready() { return !locked && !retired && inside.stream().anyMatch(e -> !e.applied && e.changed()); }
 
   /** 아직 넣지 않은 파일에 바꾸거나 빼는 줄, 곧 주석으로 남길 기존 코드가 있는가. */
   public boolean replaces() { return ready() && inside.stream().anyMatch(e -> !e.applied && e.create == null && count(e.before, e.after.getText())[1] > 0); }
@@ -114,9 +123,9 @@ public final class AnswerFiles {
   /** 고치기 전과 후를 나란히 연다. */
   public void diff(String path) {
     WriteIntentReadAction.run(() -> {
-      if (!locked && rows.containsKey(path)) {
+      if (!locked && !retired && rows.containsKey(path)) {
         review().select(rows.get(path).path);
-        review().show();
+        show(review());
         return;
       }
       AnswerSteps.Work w = works.get(path);
@@ -131,7 +140,11 @@ public final class AnswerFiles {
   public void apply(boolean keep) {
     WriteIntentReadAction.run(() -> {
       plain();
-      if (keep) keep();
+      List<String> bare = keep ? keep() : List.of();
+      if (!bare.isEmpty() && Messages.showYesNoDialog(project, EiDbBundle.message("ai.files.bare", String.join(", ", bare)), EiDbBundle.message("ai.put.keep"), Messages.getWarningIcon()) != Messages.YES) {
+        plain();
+        return;
+      }
       FixReview r = review();
       boolean look = false;
       for (FixReview.Edited e : inside) {
@@ -142,29 +155,44 @@ public final class AnswerFiles {
         r.doOKAction();
         for (FixReview.Edited e : inside) look |= !e.applied && e.changed();
       }
-      if (look && r == open) r.show();
+      if (look && r == open) show(r);
     });
   }
 
-  private void keep() {
+  /** 이미 열려 있으면 자리와 크기를 그대로 둔다. */
+  private static void show(FixReview r) {
+    if (r.isVisible()) r.toFront();
+    else r.show();
+  }
+
+  /** 기존 코드를 주석으로 남긴다. 돌려주는 것은 바꾸는 줄이 있는데 주석을 넣을 수 없는 파일의 이름들. */
+  private List<String> keep() {
+    List<String> bare = new ArrayList<>();
     for (FixReview.Edited e : inside) {
-      if (e.applied || e.create != null) continue;
+      // 남은 것은 주석을 남긴 뒤에 사용자가 더 고친 글이다.
+      if (e.applied || e.create != null || kept.containsKey(e)) continue;
       String now = e.after.getText();
       String text = AnswerKeep.of(e.name(), e.before, now);
-      if (text == null) AiCuts.note("기존 코드 주석", "주석을 넣을 수 없는 자리라 남기지 않고 바꿈: " + e.path);
+      if (text == null) {
+        AiCuts.note("기존 코드 주석", "주석을 넣을 수 없는 자리라 남기지 못함: " + e.path);
+        if (count(e.before, now)[1] > 0) bare.add(e.name());
+      }
       else if (!text.equals(now)) {
         kept.put(e, new String[]{now, text});
         set(e, text);
       }
     }
+    return bare;
   }
 
   /** 아직 넣지 않은 파일에서 주석으로 남긴 기존 코드를 뺀다. 그 뒤 사용자가 더 고친 글은 그대로 둔다. */
   private void plain() {
     for (FixReview.Edited e : inside) {
       if (e.applied) continue;
-      String[] both = kept.remove(e);
-      if (both != null && e.after.getText().equals(both[1])) set(e, both[0]);
+      String[] both = kept.get(e);
+      if (both == null || !e.after.getText().equals(both[1])) continue;
+      kept.remove(e);
+      set(e, both[0]);
     }
   }
 
@@ -189,6 +217,13 @@ public final class AnswerFiles {
     if (locked && open != null) open.close(FixReview.CANCEL_EXIT_CODE);
   }
 
+  /** 새 목록이 나왔거나 새 대화를 열었다. */
+  public void retire() {
+    retired = true;
+    lock(true);
+    locked = false;
+  }
+
   private FixReview review() {
     if (open != null) return open;
     FixReview r = new FixReview(project, inside, changed, true);
@@ -196,6 +231,8 @@ public final class AnswerFiles {
     Disposer.register(r.getDisposable(), () -> {
       undos.addAll(r.undos);
       if (open == r) open = null;
+      // 창에서 더 고치고 넣지 않은 것도 대화와 같이 남긴다.
+      if (!project.isDisposed()) changed.run();
     });
     return r;
   }

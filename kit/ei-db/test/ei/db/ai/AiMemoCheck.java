@@ -10,8 +10,10 @@ import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** AiMemo 점검: 엔진인 척하는 서버와 「찾아 읽기 → 정리 → 답 → 진행 → 코드」 를 끝까지 주고받는다. */
@@ -235,6 +237,28 @@ public final class AiMemoCheck {
     eq(desk.fixes, List.of(false, true));
     no(desk.got.get(0), "Order.vue\n<<<");
     has(GOT.get(1), "끊겼다");
+    // 이어 쓰지 않거나 계속 끊기면 일부만 고쳤을 수 있다고 알린다.
+    String torn = "CUT " + CODE + VUE.substring(0, VUE.indexOf("save(true)"));
+    eq(memo(tools, "진행", torn, "나머지는 그대로 두면 됩니다.", VUE, "그대로").code(MD, new Desk()).half().size(), 1);
+    eq(memo(tools, "진행", torn, VUE, "그대로").code(MD, new Desk()).half(), Set.of());
+    // 자리가 거의 찼으면 물을 글까지 셈해 오래된 도구 결과를 비우고 이어 간다.
+    m = full(tools, 48_800, CODE, VUE, "그대로");
+    c = m.code(MD, new Desk());
+    eq(c.failed() + c.left(), "{}");
+    no(m.msgs().toString(), "가가가");
+    // 끊긴 답의 생각 글은 대화에 남지 않으므로 세지 않는다.
+    cutTimings = ",\"timings\":{\"prompt_n\":30000,\"cache_n\":0,\"predicted_n\":24000}";
+    m = full(tools, 30_000, torn, VUE, "그대로");
+    c = m.code(MD, new Desk());
+    cutTimings = "";
+    eq(c.failed() + c.left(), "{}");
+    has(m.msgs().toString(), "가가가");
+    // 이름이 겹치는 파일은 경계와 경로로 가린다.
+    List<String> names = List.of("Order.java", "PurchaseOrder.java", "a/index.vue", "b/index.vue");
+    Set<String> all = new LinkedHashSet<>(names);
+    eq(AiMemo.kept("- PurchaseOrder.java 는 고칠 것이 없습니다.", names, all).keySet(), List.of("PurchaseOrder.java"));
+    eq(AiMemo.kept("src/a/index.vue 는 이미 되어 있습니다. 다음은 Order.java 를 쓰겠습니다.", names, all).keySet(), List.of("a/index.vue"));
+    eq(AiMemo.kept("바꿀 것이 없다.", names, all), Map.of("Order.java", "바꿀 것이 없다."));
     String fenced = "```java\nclass A {}\n```\n";
     eq(AiMemo.finished(fenced + "```java\nclass B {"), fenced);
     eq(AiMemo.finished(fenced + "a.vue\n```vue\n<<<<<<< SEARCH\nb"), fenced + "a.vue\n");
@@ -366,6 +390,26 @@ public final class AiMemoCheck {
     }
   }
 
+  /** 엔진이 끊긴 답 끝에 알려 주는 수. */
+  private static String cutTimings = "";
+
+  /** 도구 결과로 tokens 만큼 찬 대화. */
+  private static AiMemo full(AiTools tools, int tokens, String... say) {
+    SAY.clear();
+    SAY.addAll(List.of(say));
+    AiChat.Call call = new AiChat.Call("1", "read", Map.of(), "{}");
+    List<AiChat.Message> msgs = new ArrayList<>(List.of(AiChat.Message.system("s"), AiChat.Message.user("q"), AiChat.Message.answer(new AiChat.Answer("", "", List.of(call))),
+                                                        AiChat.Message.result(call, "가".repeat((int)(tokens * AiTools.PER_TOKEN))), AiChat.Message.user("진행")));
+    return new AiMemo(port, AiChat.OFF, 65_536, tools, STOP, new AiMemo.View() {
+      @Override public void piece(AiChat.Piece piece) {}
+      @Override public void read(int percent) {}
+      @Override public void timings(Object timings, List<AiChat.Message> sent) {}
+      @Override public void found(List<String> labels) {}
+      @Override public void again(String why) {}
+      @Override public void traced(String what, String sent, String received) {}
+    }, msgs);
+  }
+
   private static AiMemo memo(AiTools tools, String question, String... say) {
     SAY.clear();
     SAY.addAll(List.of(say));
@@ -392,7 +436,7 @@ public final class AiMemoCheck {
                    ? "\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"" + text.substring(0, text.indexOf(' ')) + "\",\"arguments\":" + Json.quote(text.substring(text.indexOf(' ') + 1)) + "}}]"
                    : (think ? "\"reasoning_content\":" : "\"content\":") + Json.quote(text);
     return "data: {\"choices\":[{\"index\":0,\"delta\":{" + delta + "}}]}\n\n"
-           + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" + (cut ? "length" : "stop") + "\"}]}\n\ndata: [DONE]\n\n";
+           + "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"" + (cut ? "length" : "stop") + "\"}]" + (cut ? cutTimings : "") + "}\n\ndata: [DONE]\n\n";
   }
 
   private interface Work { void run() throws Exception; }

@@ -25,6 +25,7 @@ final class AiFilesPanel extends NonOpaquePanel {
   private final AiChip keep;
   private final AiChip undo;
 
+  /** made 의 files 는 지금 소스에 없어 목록에 넣지 못한 파일들이다. */
   AiFilesPanel(AnswerFiles files, AiTalks.Made made) {
     super(new AiTranscript.Stack(6));
     this.files = files;
@@ -41,7 +42,9 @@ final class AiFilesPanel extends NonOpaquePanel {
     else if (made.tried()) add(AiTranscript.foldable(AllIcons.Actions.Checked, EiDbBundle.message("ai.files.compiled"), run));
     else if (!run.isEmpty()) add(AiTranscript.foldable(AllIcons.General.Information, EiDbBundle.message("ai.files.untried"), run));
     if (!made.notes().isEmpty()) add(AiTranscript.foldable(null, EiDbBundle.message("ai.files.notes"), made.notes()));
-    if (!made.check().isEmpty()) add(AiTranscript.foldable(AllIcons.General.Warning, EiDbBundle.message("ai.files.check", made.check().size()), made.check()));
+    List<String> check = new ArrayList<>(made.check());
+    for (AiTalks.Edit e : made.files()) check.add(EiDbBundle.message("ai.talk.lost", e.path()));
+    if (!check.isEmpty()) add(AiTranscript.foldable(AllIcons.General.Warning, EiDbBundle.message("ai.files.check", check.size()), check));
     JPanel buttons = new AiChip.Row(6);
     buttons.add(apply);
     buttons.add(keep);
@@ -53,7 +56,11 @@ final class AiFilesPanel extends NonOpaquePanel {
   AnswerFiles files() { return files; }
 
   /** 지금 모습 그대로 대화와 같이 남길 것. */
-  AiTalks.Made made() { return new AiTalks.Made(files.edits(), made.at(), made.rest(), made.tried(), made.passed(), made.errors(), made.untried(), made.notes(), made.check()); }
+  AiTalks.Made made() {
+    List<AiTalks.Edit> all = files.edits();
+    all.addAll(made.files());
+    return new AiTalks.Made(all, made.at(), made.rest(), made.tried(), made.passed(), made.errors(), made.untried(), made.notes(), made.check());
+  }
 
   /** 넣거나 되돌린 것을 다시 그린다. */
   void refresh() {
@@ -79,9 +86,15 @@ final class AiFilesPanel extends NonOpaquePanel {
     repaint();
   }
 
-  /** 이어서 고치는 동안과 새 목록이 나온 뒤에는 보기만 한다. */
+  /** 이어서 고치는 동안에는 보기만 한다. */
   void lock(boolean locked) {
     files.lock(locked);
+    refresh();
+  }
+
+  /** 새 목록이 나온 뒤에는 이미 넣은 것만 되돌릴 수 있다. */
+  void retire() {
+    files.retire();
     refresh();
   }
 

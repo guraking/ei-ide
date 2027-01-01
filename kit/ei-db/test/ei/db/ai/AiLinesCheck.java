@@ -71,9 +71,11 @@ public final class AiLinesCheck {
   /** 다시 물은 답을 이은 뒤. */
   private static void said() {
     String copied = "a.java\n<<<<<<< SEARCH\n  12\tint a;\n  13\t\n14\tint b;\n=======\n12\tint c;\n  int d;\n>>>>>>> REPLACE\n끝";
-    eq(AiEdits.unnumbered(copied), "a.java\n<<<<<<< SEARCH\nint a;\n\nint b;\n=======\nint c;\n  int d;\n>>>>>>> REPLACE\n끝", "베껴 쓴 줄 번호를 뗀다");
+    eq(AiEdits.unnumbered(copied, List.of("int a;\n\nint b;\n")), "a.java\n<<<<<<< SEARCH\nint a;\n\nint b;\n=======\nint c;\n  int d;\n>>>>>>> REPLACE\n끝", "베껴 쓴 줄 번호를 뗀다");
     String yml = "<<<<<<< SEARCH\n1: a\n5: b\n=======\n1: c\n>>>>>>> REPLACE\n";
-    eq(AiEdits.unnumbered(yml), yml, "이어지지 않는 번호는 소스의 글이다");
+    eq(AiEdits.unnumbered(yml, List.of()), yml, "이어지지 않는 번호는 소스의 글이다");
+    String map = "<<<<<<< SEARCH\n  404: '없음',\n=======\n  404: '없음',\n  500: '에러',\n>>>>>>> REPLACE";
+    eq(AiEdits.unnumbered(map, List.of("const S = {\n  200: '성공',\n  404: '없음',\n};\n")), map, "소스에 그대로 있는 줄의 숫자는 줄 번호가 아니다");
     String near = AiEdits.nearest("save() {\n a\n}\nvoid x() {}\nvoid save() {\n order.pay();\n order.ship();\n}\n", "void save() {\n order.pay(now);\n order.ship(now);");
     check(near.startsWith("3: ") && near.contains("6:  order.pay();") && !near.contains("1: "), "첫 줄만이 아니라 모든 줄로 비슷한 곳을 찾는다: " + near);
     String a = "새 파일: `a/B.java`\n공통으로 반복되는 필드와 담당자 조립만 묶었다. 앞에서만 한 말이다 그러니 남는다.\n\n새 파일: `a/B.java`\n공통으로 반복되는 필드와 담당자 조립만 묶었다. 뒤에서 새로 한 말이라 이것도 남긴다.\n```java\nclass B { }\n```\n";

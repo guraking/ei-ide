@@ -30,6 +30,7 @@ public final class AiToolsCheck {
     has(t.run(call("search", "{\"pattern\":\"<select[\\\\s\\\\S]*?FROM\"}")), "1건", "2: <select");
     has(t.run(call("search", "{\"pattern\":\"row\"}")), "1500건 가운데 100건만", "web/many.js 1400건", "100: row 100\n");
     has(t.run(call("search", "{\"pattern\":\"없는말\"}")), "찾은 것이 없다. 파일 5개를");
+    has(t.run(call("search", "{\"pattern\":\"(없는말|또없는말\"}")), "정규식이 틀려", "소스에 없다는 뜻이 아니다");
     // 그대로는 없으면 대소문자 · 정규식 글자 · 이름 모양을 차례로 풀어 찾고, 무엇을 풀었는지 알린다.
     has(t.run(call("search", "{\"pattern\":\"tb_order\"}")), "적은 그대로는 0건이라 대소문자를 가리지 않고 찾았다. ", "2개 파일, 2건");
     has(t.run(call("grep", "{\"pattern\":\"tbOrder\"}")), "이름의 모양", "4: FROM TB_ORDER");
@@ -59,7 +60,7 @@ public final class AiToolsCheck {
     for (int k = 0; k < 130; k++) names.put((k < 90 ? "a/" : "b/") + String.format("F%03d.xml", k), root.resolve("none"));
     has(new AiTools(names, Map.of(), null, 0, () -> false).run(call("glob", "{\"pattern\":\"*.xml\"}")), "130개 가운데 처음 100개만", "덜 보인 것은 폴더마다: ", "b/ 30개\n");
     has(t.run(call("search", "{\"pattern\":\"a\",\"path\":\"없는/*.x\"}")), "맞는 파일이 없다");
-    has(t.run(call("search", "{\"pattern\":\"(\",\"path\":\"*.xml\"}")), "찾은 것이 없다");
+    has(t.run(call("search", "{\"pattern\":\"(\",\"path\":\"*.xml\"}")), "소스에 없다는 뜻이 아니다");
     eq(t.label(), "");
 
     has(t.run(call("glob", "{\"pattern\":\"**/*.vue\"}")), "2개\nweb/src/order/List.vue\nweb/src/user/List.vue");

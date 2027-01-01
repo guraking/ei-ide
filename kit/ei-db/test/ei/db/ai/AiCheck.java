@@ -624,6 +624,7 @@ public class AiCheck {
     eq(index.named("suppartlinkmapper.xml 과 Legacy 봐줘"), List.of(xml, legacy));
     eq(index.named("전체 소스 보여줘"), List.of());
     eq(index.relative(xml), "back/src/SupPartLinkMapper.xml");
+    eq(index.relative(xml.resolveSibling("NewPartMapper.xml")), "back/src/NewPartMapper.xml");
     java.nio.file.Path same = java.nio.file.Files.createTempDirectory("ai-same");
     for (int k = 0; k < 4; k++) {
       java.nio.file.Files.createDirectories(same.resolve("p" + k));
