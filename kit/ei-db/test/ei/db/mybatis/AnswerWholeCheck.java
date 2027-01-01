@@ -86,6 +86,52 @@ public final class AnswerWholeCheck {
     </style>
     """;
 
+  /** 앞에서 넣은 묶음을 또 쓴 답. */
+  private static void repeated() {
+    String block = "<<<<<<< SEARCH\n  a();\n=======\n  a();\n  b();\n>>>>>>> REPLACE";
+    String was = "class A {\n  void x() {\n  a();\n  }\n}\n";
+    String now = "class A {\n  void x() {\n  a();\n  b();\n  }\n}\n";
+    eq(repeated("A.java\n" + block + "\n끝", was, now), "A.java\n\n끝");
+    // 같은 줄이 다른 메서드나 다른 파일에도 있으면 거기 넣을 것일 수 있다.
+    String y = "  void y() {\n  a();\n  }\n}\n";
+    eq(repeated(block, was.replaceAll("}\n$", y), now.replaceAll("}\n$", y)), block);
+    eq(repeated(block, was, now, file("B.java", was)), block);
+    eq(repeated("B.java\n" + block, was, now, file("B.java", was)), "B.java\n" + block);
+    eq(repeated("B 의 x\n" + block, was, now, file("B.java", was)), "B 의 x\n" + block);
+    eq(repeated("`A.java` 의 `x`\n" + block, was, now, file("B.java", was)), "`A.java` 의 `x`\n");
+    // 아직 넣지 않았거나, 원래 있던 줄이다.
+    eq(repeated(block, was, was), block);
+    eq(repeated(block, now, now), block);
+    // 고친 묶음을 그대로 또 쓰면 SEARCH 는 이제 없다.
+    String change = "<<<<<<< SEARCH\n  a();\n=======\n  c();\n>>>>>>> REPLACE";
+    eq(repeated(change, was, was.replace("a()", "c()")), "");
+
+    // 쿼리마다 본다: 빈칸만 다른 쿼리에 아직 안 넣은 것은 두고, 원본의 다른 쿼리에 같은 줄이 있었어도 이미 넣은 것은 뺀다.
+    String add = "<<<<<<< SEARCH\n  WHERE 1 = 1\n=======\n  WHERE 1 = 1\n  AND USE_YN = 'Y'\n>>>>>>> REPLACE";
+    String two = "<mapper namespace=\"a.M\">\n<select id=\"selectList\">\n  SELECT A FROM T\n  WHERE 1 = 1%s\n</select>\n<select id=\"selectCount\">\n  SELECT COUNT(*) FROM T\n  WHERE 1%s=  1%s\n</select>\n</mapper>\n";
+    String yes = "\n  AND USE_YN = 'Y'";
+    String count = "`A.xml` 의 `selectCount`: 조건을 더한다.\n" + add;
+    for (String told : List.of(count, add)) eq(AnswerWhole.unrepeated(told, two.formatted("", "  ", ""), xml(two.formatted(yes, "  ", "")), List.of(xml(two.formatted(yes, "  ", "")))), told);
+    String had = two.replace("1%s=  1%s", "1 = 1%s");
+    eq(AnswerWhole.unrepeated(count, had.formatted(yes, ""), xml(had.formatted(yes, yes)), List.of(xml(had.formatted(yes, yes)))), "`A.xml` 의 `selectCount`: 조건을 더한다.\n");
+
+    // 넣지 못한 묶음: 말한 파일에 들어 있을 때만 넣은 것이고, 지우는 묶음은 줄이 없어졌으면 넣은 것이다.
+    eq(AnswerWhole.put(block, "`A.java` 의 `x`", was, file("A.java", now)), true);
+    eq(AnswerWhole.put(block, "`B.java` 의 `x`", was, file("A.java", now)), false);
+    eq(AnswerWhole.told("가\n" + change + "\n나\n" + block, block).strip(), "나");
+    String drop = "<<<<<<< SEARCH\n  a();\n=======\n>>>>>>> REPLACE";
+    eq(AnswerWhole.put(drop, "", was, file("A.java", was.replace("  a();\n", ""))), true);
+    eq(AnswerWhole.put(drop, "", was, file("A.java", was)), false);
+  }
+
+  private static AnswerWhole.Source xml(String text) { return file("A.xml", text); }
+
+  private static String repeated(String answer, String was, String now, AnswerWhole.Source... more) {
+    List<AnswerWhole.Source> all = new ArrayList<>(List.of(file("A.java", now)));
+    all.addAll(List.of(more));
+    return AnswerWhole.unrepeated(answer, was, file("A.java", now), all);
+  }
+
   public static void main(String[] args) {
     // 조각이 원본에서 처음 달라지는 줄. 들여쓰기가 달라도 찾고, 새 조각 · 못 찾은 조각은 0.
     eq(AnswerWhole.changed("a\nb\n  void f() {\n    x();\n  }\n", new AnswerWhole.Piece("void f() {\n  y();\n}", "void f() {\n  x();\n}", 0)), 4);
@@ -162,6 +208,9 @@ public final class AnswerWholeCheck {
     eq(AnswerWhole.of("```xml\n<select id=\"other\">SELECT 1 FROM DUAL</select>\n```", List.of(file), "").lost(), List.of());
     eq(AnswerWhole.of("```sql\nSELECT COUNT(*) AS CNT FROM TB_X\n```", List.of(new AnswerWhole.Source("붙인 쿼리", null, bare, false)), "").lost(), List.of());
     // 서브쿼리를 조인으로 바꾸고, 조건을 sql 조각으로 옮긴 것은 빠진 것이 아니다.
+    has(AnswerLoss.of("a.xml", "<mapper>" + "<select id=\"a\">SELECT 1</select></mapper>", "<mapper><select id=\"a\">SELECT 1</select><select id=\"a\">SELECT 2</select><sql id=\"a\">1</sql></mapper>").toString(), "하나만 남긴다: a]");
+    eq(AnswerLoss.of("a.xml", "<mapper><select id=\"a\" databaseId=\"o\">SELECT 1</select></mapper>", "<mapper><select id=\"a\" databaseId=\"o\">SELECT 1</select><select id=\"a\" databaseId=\"m\">SELECT 1</select></mapper>"), List.of());
+    repeated();
     eq(AnswerLoss.of("a.xml", MAPPER, MAPPER.replace("(SELECT u.USER_NM FROM TB_USER u WHERE u.USER_ID = s.REG_ID) AS REG_NM", "u.USER_NM AS REG_NM").replace("TB_WARE w\n", "TB_WARE w, TB_USER u\n").replace("w.WARE_CD\n", "w.WARE_CD\n           AND s.REG_ID = u.USER_ID\n")), List.of());
     // FROM 안의 SELECT 칼럼도 본다.
     String view = "<select id=\"v\">SELECT * FROM (SELECT ROWNUM AS RN, a.X_NM AS X_NM FROM TB_X a) WHERE RN = 1</select>";
@@ -1200,6 +1249,7 @@ public final class AnswerWholeCheck {
     // 더 자세히 쓴 주석은 빠진 것이 아니다.
     eq(AnswerLoss.of("a.js", "/** 저장 */\nfunction a() {}\n", "/** 값을 저장하고 다시 조회한다 */\nfunction a() {}\n"), List.of());
     has(AnswerLoss.of("a.js", "/** 저장 */\nfunction a() {}\n", "/** 조회 */\nfunction a() {}\n").toString(), "빠진 주석: 저장");
+    eq(AnswerLoss.of("a.js", "function a() {\n  // TODO Auto-generated method stub\n}\n", "function a() {\n}\n"), List.of());
   }
 
   /** 통째로 쓴 답의 빠진 것이 want 하나인가. want 가 null 이면 없어야 한다. */

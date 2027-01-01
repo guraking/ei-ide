@@ -234,6 +234,16 @@ public final class RealMethods {
     return null;
   }
 
+  /** text 가 쓰는 이름들 가운데 import 할 클래스가 하나로 정해지는 것의 전체 이름들. 읽기 동작 안에서 부른다. */
+  public static List<String> imports(Project project, String text, Collection<String> names) {
+    List<String> out = new ArrayList<>();
+    for (String n : names) {
+      PsiClass c = toImport(project, n, text);
+      if (c != null) out.add(c.getQualifiedName());
+    }
+    return out;
+  }
+
   private static @Nullable PsiJavaFile java(Project project, @Nullable VirtualFile f) {
     return f != null && f.isValid() && PsiManager.getInstance(project).findFile(f) instanceof PsiJavaFile j ? j : null;
   }

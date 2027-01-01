@@ -26,7 +26,7 @@ public final class AiRetry {
       out.append('\n');
     }
     if (out.isEmpty()) return "";
-    return out.append("실제로 있는 것만 써서 틀린 메서드 · 쿼리를 통째로 다시 준다. 맞게 쓴 다른 부분은 다시 쓰지 않는다.").toString();
+    return out.append("실제로 있는 것만 써서 틀린 곳만 고치는 꼴대로 고친다. 맞게 쓴 다른 부분은 다시 쓰지 않는다.").toString();
   }
 
   private static boolean says(String question, String name) {

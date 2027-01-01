@@ -6,10 +6,13 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -162,6 +165,17 @@ public final class AnswerMerge {
     for (MapperDoc.Node m : doc.root.children) {
       if (!"mapper".equals(m.name)) continue;
       for (MapperDoc.Node n : m.children) if (n.name != null && n.attr("id") != null && (PARTS.contains(n.name) || MapperDoc.STATEMENT_TAGS.contains(n.name))) out.put(key(n), n);
+    }
+    return out;
+  }
+
+  /** 같은 id 로 두 번 적은 문장 · sql · resultMap 의 id. */
+  static Set<String> twice(MapperDoc doc) {
+    Set<String> seen = new HashSet<>();
+    Set<String> out = new LinkedHashSet<>();
+    for (MapperDoc.Node m : doc.root.children) {
+      if (!"mapper".equals(m.name)) continue;
+      for (MapperDoc.Node n : m.children) if (n.name != null && n.attr("id") != null && (PARTS.contains(n.name) || MapperDoc.STATEMENT_TAGS.contains(n.name)) && !seen.add(key(n))) out.add(n.attr("id"));
     }
     return out;
   }

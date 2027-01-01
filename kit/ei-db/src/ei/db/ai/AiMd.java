@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,7 +33,7 @@ public final class AiMd {
   static final String LIKE = "따라 할 것";
   static final String LEAVE = "손대지 않는 곳";
   static final String SETTLED = "정해진 것";
-  static final String ASK = "확인이 필요한 것";
+  public static final String ASK = "확인이 필요한 것";
   /** 있는 것을 고칠 때와 새로 만들 때의 제목들. 차례대로 보인다. */
   private static final List<String> FIXING = List.of(WANT, CAUSE, FIX, LEAVE, ASK);
   private static final List<String> MAKING = List.of(WANT, MAKE, LIKE, LEAVE, ASK);
@@ -44,8 +45,8 @@ public final class AiMd {
       너는 사용자의 프로젝트 소스를 읽고 고치거나 새로 만드는 개발자다. 답은 한국어로 쓴다.
       1. 요청의 뜻부터 파악한다. 사용자가 지금 무엇을 겪고 있고, 끝나면 무엇이 달라져 있기를 바라는지 먼저 정한다.
       2. 고치거나 만드는 요청이면 소스를 찾아 읽은 뒤 바로 코드를 쓰지 말고 짧은 정리(md)를 먼저 쓴다. 첫 줄은 「# 」 로 시작하는 짧은 제목이고, 그 아래 제목은 다섯이다.
-         있는 것을 고칠 때: ## 이해한 요청(다 되면 요청한 사람이 무엇을 보게 되는지 한 줄 포함), ## 원인, ## 고칠 곳(파일과 메서드마다 무엇을 어떻게), ## 손대지 않는 곳(같은 모양이거나 이어져 있는데 안 고치는 곳과 까닭), ## 확인이 필요한 것
-         새로 만들 때: ## 이해한 요청(다 되면 화면에서 무엇을 할 수 있는지 한 줄 포함), ## 만들 곳(새 파일과 바꿀 파일마다 무엇을), ## 따라 할 것(프로젝트 안의 비슷한 화면 · 코드), ## 손대지 않는 곳(까닭 포함), ## 확인이 필요한 것
+         있는 것을 고칠 때: ## 이해한 요청(다 되면 요청한 사람이 무엇을 보게 되는지 한 줄 포함), ## 원인, ## 고칠 곳(줄 맨 앞에 확장자까지 적은 파일 이름, 그 뒤에 메서드마다 무엇을 어떻게. 소스가 아니라 DB 에 할 일은 「DB: 」 로 시작한다), ## 손대지 않는 곳(같은 모양이거나 이어져 있는데 안 고치는 곳과 까닭), ## 확인이 필요한 것
+         새로 만들 때: ## 이해한 요청(다 되면 화면에서 무엇을 할 수 있는지 한 줄 포함), ## 만들 곳(줄 맨 앞에 확장자까지 적은 새 파일이나 바꿀 파일의 이름, 그 뒤에 무엇을), ## 따라 할 것(프로젝트 안의 비슷한 화면 · 코드), ## 손대지 않는 곳(까닭 포함), ## 확인이 필요한 것
          「확인이 필요한 것」 에는 소스로 알 수 없어 요청한 사람이 정해야 하는 것만 적는다. 처음 쓰는 정리에는 적어도 하나를 묻는다: 정할 것이 없어 보이면 다 되었을 때 무엇이 보이면 되는지 이해한 뜻이 맞는지를 묻는다. 설계하는 사람이 읽고 바로 고를 수 있게 칼럼 · 메서드 이름 대신 화면과 동작으로 묻고, 번호마다 질문 한 줄, 그 아래 줄에 「추천: 」 과 까닭을 적는다.
          여기까지 쓰고 멈춘다. 요청한 사람이 답하거나 바로잡으면 그대로 반영해 정리를 처음부터 끝까지 다시 쓴다. 받은 답은 「## 정해진 것」 에 질문마다 한 줄씩 남겨 다시 묻지 않는다. 답이 애매하거나 물은 것의 일부에만 답했으면 그 질문을 지우지 말고, 아직 모르는 것만 더 좁혀서 다시 묻는다. 그 답 때문에 새로 정할 것이 생기면 그것도 묻는다. 이렇게 묻는 것을 줄여 가며 결론이 날 때까지 되풀이하고, 더 정할 것이 없으면 「없음」 이라고 쓴다. 코드는 진행하라는 말을 받은 뒤에만 쓴다.
          설명 · 검토 · 조회처럼 고치라는 말이 없는 질문이면 정리 없이 묻는 것에 바로 답한다.
@@ -62,6 +63,14 @@ public final class AiMd {
     return "\n\n[진행] 사용자가 진행하라고 했다. 아래 정리대로 코드를 쓴다. 정리에 적힌 곳은 빠짐없이 고치고, 정리에 없는 곳은 고치지 않는다. 답을 받지 못한 확인 사항은 추천대로 한다. "
            + "고칠 줄을 글자 그대로 적을 수 있게, 앞에서 읽지 않았거나 지워진 파일은 다시 읽는다. 파일 이름은 경로까지 적는다.\n\n" + md.strip() + "\n";
   }
+
+  /** 고친 코드를 받는 차례: 파일 하나씩. {@link #go} 와 고치는 꼴 뒤에 붙인다. */
+  public static final String STEP = """
+      - 답 하나에 파일 하나만 쓰고 멈춘다. 한 파일에서 고칠 곳은 그 답에 모두 쓴다. Moa 가 그 파일을 소스에 넣어 보고, 맞지 않는 곳이나 다음에 쓸 파일을 알려 준다.
+      - 불리는 쪽부터 쓴다: DTO · 매퍼 XML · 매퍼 인터페이스 · 서비스 · 컨트롤러 · API · 화면.
+      - 넣은 뒤에 도구로 다시 읽으면 고친 소스가 보인다. 다음 파일은 그 소스에 있는 이름으로 쓴다.
+      - 설명은 묶음마다 한 줄만 쓴다. 정리나 앞에서 쓴 코드를 다시 적지 않는다.
+      """;
 
   /** 사용자가 파일을 직접 고친 정리를 AI 에게 알리는 글. */
   public static String edited(String md) { return "[사용자가 직접 고친 정리] 앞의 정리 대신 이것을 쓴다.\n" + md + "\n"; }
@@ -174,6 +183,11 @@ public final class AiMd {
     for (String k : order) {
       List<String> lines = parts.getOrDefault(k, List.of());
       boolean empty = String.join("", lines).isBlank();
+      // 어느 파일인지를 적지 않은 것만 알린다. 나머지 제목은 비었으면 보이지 않는다.
+      if (empty && !List.of(FIX, MAKE, ASK).contains(k)) {
+        AiCuts.note("정리 모양", "AI 가 적지 않은 제목을 뺌: " + k);
+        continue;
+      }
       b.append("\n## ").append(k).append("\n\n");
       if (empty) b.append("- ").append(k.equals(ASK) ? NONE : MISSING).append('\n');
       else b.append(k.equals(ASK) ? asked(lines) : listed(lines)).append('\n');
@@ -542,23 +556,134 @@ public final class AiMd {
     return b.toString();
   }
 
-  private static final Pattern FILE = Pattern.compile("[\\w$-]+\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
+  private static final Pattern FILE = Pattern.compile("[\\w$-]+(?:\\.[\\w$-]+)*\\.(?i:java|kt|xml|vue|jsx?|tsx?|jsp|sql|html?|s?css|ya?ml|properties)(?!\\w)");
 
   /** 고칠 곳에 적었지만 고치지 않겠다는 줄. */
-  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없");
+  private static final Pattern KEEP = Pattern.compile("(?:고치|바꾸|건드리|손대|수정하|변경하|새로\\s*(?:등록하|추가하|만들))지\\s*않(?!으면)|(?:변경|수정)(?:할\\s*(?:것|곳|필요)\\S*)?\\s*없|고칠\\s*(?:것|곳|필요)\\S*\\s*없");
+
+  /** 정리의 고칠 곳에 적을 만한 소스 파일의 이름인가. */
+  static boolean source(String name) { return FILE.matcher(name).matches(); }
+
+  /** 고치지 않겠다는 줄인가. */
+  static boolean keeps(String line) { return KEEP.matcher(line).find(); }
+
+  private static final Pattern CLAUSE = Pattern.compile("(?<=[.。;,])\\s|(?<=[가-힣][고며])\\s|(?<=지만)\\s");
+
+  /** 고치지 않겠다고 적은 항목인가. 고칠 것을 적은 뒤에 다른 것을 두겠다고 덧붙인 항목은 고치는 항목이다. */
+  private static boolean left(String line) { return keeps(CLAUSE.split(line, 2)[0]); }
+
+  /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
+  public static Set<String> targets(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) if (ITEM.matcher(l).matches() && !left(l)) out.addAll(heads(l));
+    return out;
+  }
+
+  /** 나란히 적은 파일 사이의 글. 뒤의 파일 앞에 「프론트」 처럼 짧은 말이 붙거나, 앞의 파일에 「와 XML,」 처럼 짝을 붙여 적어도 된다. */
+  private static final Pattern LIST = Pattern.compile("(?:[\\s`*]*(?:[,·/&+]|와|과|및|그리고)[\\s`*]*(?:[가-힣A-Za-z]+\\s*[:：][\\s`*]*|[가-힣A-Za-z]+[\\s`*]+|XML(?=\\s*[,·])){0,2}){1,3}");
+  /** 「A 에 …, B 에 …」 로 파일마다 할 일을 적은 꼴. 「B 에 있는 것처럼」 은 아니다. */
+  private static final Pattern INTO = Pattern.compile("[`*]*에\\s+(?!있|맞|따|적)");
+  private static final Pattern COMMA = Pattern.compile(",[\\s`*]*$");
+
+  /** 항목이 다루는 파일들: 맨 앞의 것과 거기에 나란히 적은 것. 뒤에 적은 파일은 거기서 부르는 것일 수 있어 세지 않는다. */
+  private static List<String> heads(String line) {
+    List<String> out = new ArrayList<>();
+    Matcher m = PATH.matcher(line);
+    Matcher into = INTO.matcher(line);
+    boolean each = false;
+    for (int end = -1; m.find(); ) {
+      boolean here = into.region(m.end(), line.length()).lookingAt();
+      if (end >= 0 && !LIST.matcher(line.substring(end, m.start())).matches() && !(each && here && COMMA.matcher(line.substring(0, m.start())).find())) continue;
+      each |= here;
+      out.add(path(m.group()));
+      end = m.end();
+    }
+    return out;
+  }
+
+  /** 고칠 곳 · 만들 곳에 이름은 나오지만 고칠 파일로 세지 않은 것들. */
+  static Set<String> aside(String md) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) for (Matcher m = PATH.matcher(l); m.find(); ) out.add(path(m.group()));
+    out.removeAll(targets(md));
+    return out;
+  }
+
+  /** 확장자 없이 적은 클래스 · 화면 이름으로 볼 낱말: 대문자가 섞였거나 `` 로 감쌌다. */
+  private static final Pattern BARE = Pattern.compile("(?<![\\w$./\\\\-])(?:(?<=`)[\\w$-]+|[A-Za-z_$][\\w$]*[a-z0-9][A-Z][\\w$]*)(?![\\w$-]|[/\\\\]|\\.(?=\\w+[/\\\\]))");
+
+  /**
+   * 고칠 곳 · 만들 곳의 항목 앞쪽에 확장자 없이 적은 이름을 소스의 파일 이름으로 바꾼다. stems 는 확장자를 뺀 이름 → 그 이름의 파일들.
+   * 확장자가 다른 파일이 여럿이면 all 일 때만 모두 적는다.
+   */
+  static String named(String md, Function<String, Set<String>> stems, boolean all) {
+    StringBuilder out = new StringBuilder();
+    boolean in = false;
+    for (String l : md.split("\\n", -1)) {
+      Matcher h = HEAD.matcher(l);
+      if (h.matches()) in = h.group(1).equals(FIX) || h.group(1).equals(MAKE);
+      else if (OTHER.matcher(l).matches()) in = false;
+      out.append(out.isEmpty() ? "" : "\n").append(in && ITEM.matcher(l).matches() && !left(l) ? line(l, stems, all) : l);
+    }
+    return out.toString();
+  }
+
+  /** 파일과 할 일을 나누는 쌍점. 「백엔드: OrderService」 처럼 한 낱말로 구분만 적은 것은 아니다. */
+  private static final Pattern COLON = Pattern.compile("(?<![-*•,·/.)]\\s{1,3}[가-힣]{1,8})[:：]|[:：](?!\\s*\\**(?:`[\\w$]|[A-Za-z_$][\\w$]*[a-z0-9][A-Z]))");
+
+  private static String line(String line, Function<String, Set<String>> stems, boolean all) {
+    Matcher p = PATH.matcher(line);
+    int to = p.find() ? p.start() : line.length();
+    Matcher colon = COLON.matcher(line);
+    if (colon.find()) to = Math.min(to, colon.start());
+    StringBuilder out = new StringBuilder();
+    int from = 0;
+    for (Matcher m = BARE.matcher(line); m.find() && m.start() < to; ) {
+      Set<String> files = stems.apply(m.group());
+      if (files.isEmpty() || files.size() > 1 && !all) continue;
+      out.append(line, from, m.start()).append(String.join(", ", files));
+      from = m.end();
+      // OrderService.save · OrderService#save: 뒤의 것은 메서드다.
+      if (from + 1 < line.length() && ".#".indexOf(line.charAt(from)) >= 0 && Character.isJavaIdentifierStart(line.charAt(from + 1))) {
+        out.append(m.start() > 0 && line.charAt(m.start() - 1) == '`' ? "` `" : " ");
+        from++;
+      }
+    }
+    return out.append(line.substring(from)).toString();
+  }
+
+  private static final Pattern DB = Pattern.compile("(?<![A-Za-z])DB(?![A-Za-z])|테이블|DDL");
+
+  /** 고칠 곳 · 만들 곳에 파일을 적지 않은 항목들. 아래 딸린 줄에 적었거나 DB 에 할 일이면 뺀다. */
+  static List<String> fileless(String md) {
+    List<String> out = new ArrayList<>();
+    for (String head : List.of(FIX, MAKE)) {
+      String item = null;
+      int deep = 0;
+      for (String l : section(md, head)) {
+        Matcher m = ITEM.matcher(l);
+        boolean top = m.matches() && (item == null || m.group(1).length() <= deep);
+        if (top) {
+          if (item != null && !item.isEmpty()) out.add(item);
+          deep = m.group(1).length();
+          item = m.group(3).strip();
+        }
+        if (item != null && (PATH.matcher(l).find() || top && (left(l) || DB.matcher(l).find() || NOTHING.matcher(item).matches()))) item = "";
+      }
+      if (item != null && !item.isEmpty()) out.add(item);
+    }
+    return out;
+  }
 
   /** 고치거나 만들겠다고 적은 파일들의 이름. */
   public static Set<String> files(String md) {
     Set<String> out = new LinkedHashSet<>();
-    for (String head : List.of(FIX, MAKE)) {
-      for (String l : section(md, head)) {
-        Matcher m = FILE.matcher(l);
-        // 한 항목의 뒤에 적은 파일은 거기서 부르는 것일 수 있어 맨 앞의 것만 센다.
-        if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && m.find()) out.add(m.group());
-      }
-    }
+    for (String t : targets(md)) out.add(t.substring(t.lastIndexOf('/') + 1));
     return out;
   }
+
+  /** 줄여 적은 앞부분(…/)과 맨 앞의 / · ./ · @/ 를 뺀 경로. */
+  private static String path(String said) { return said.replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", "").replaceFirst("^(?:[~@]?/|\\.{1,2}/)+", ""); }
 
   private static final Pattern PATH = Pattern.compile("(?:[^\\s`\"'()「」,:]*[/\\\\])?" + FILE.pattern());
 
@@ -569,8 +694,7 @@ public final class AiMd {
   public static Set<String> paths(String md) {
     Set<String> out = new LinkedHashSet<>();
     for (String l : section(md, FIX)) {
-      Matcher m = PATH.matcher(l);
-      if (ITEM.matcher(l).matches() && !KEEP.matcher(l).find() && !FRESH.matcher(l).find() && m.find()) out.add(m.group().replace('\\', '/').replaceFirst("^.*(?:\\.{3}|…)/", ""));
+      if (ITEM.matcher(l).matches() && !left(l) && !FRESH.matcher(l).find()) out.addAll(heads(l));
     }
     return out;
   }
@@ -667,15 +791,28 @@ public final class AiMd {
       Files.writeString(now, text, StandardCharsets.UTF_8);
       return now;
     }
+    return create(dir, name(day, title(text)), ".md", text);
+  }
+
+  /** dir 에 없던 이름으로 새 파일을 만든다. 있는 이름이면 번호를 붙인다. */
+  static Path create(Path dir, String name, String ext, String text) throws IOException {
     Files.createDirectories(dir);
-    String name = name(day, title(text));
     for (int k = 1; k < SAME; k++) {
-      Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ".md");
+      Path file = dir.resolve(name + (k == 1 ? "" : " (" + k + ")") + ext);
       try {
-        return Files.writeString(file, text, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW);
+        Files.createFile(file);
       }
       catch (FileAlreadyExistsException e) {
         // 다음 번호로 적는다.
+        continue;
+      }
+      try {
+        return Files.writeString(file, text, StandardCharsets.UTF_8);
+      }
+      catch (IOException e) {
+        // 적다 만 파일을 남기지 않는다.
+        Files.deleteIfExists(file);
+        throw e;
       }
     }
     throw new IOException("같은 이름의 파일이 너무 많습니다: " + name);

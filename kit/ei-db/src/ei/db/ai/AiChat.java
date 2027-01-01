@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.stream.Stream;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 엔진(llama-server 의 OpenAI 모양 /v1/chat/completions)에 대화를 보내고 답을 조각마다 받는다.
@@ -330,7 +332,8 @@ public final class AiChat {
       if (one[0].isEmpty()) continue;
       String id = one[2].isEmpty() ? "call_" + out.size() : one[2];
       Call made = null;
-      for (String text : new String[] {one[1].isBlank() ? "{}" : one[1], closed(one[1])}) {
+      String said = escaped(one[1]);
+      for (String text : new String[] {said.isBlank() ? "{}" : said, closed(said)}) {
         try {
           if (made == null && text != null && Json.parse(text) instanceof Map<?, ?> args) made = new Call(id, one[0], args, text);
         }
@@ -342,6 +345,13 @@ public final class AiChat {
       out.add(made == null ? new Call(id, one[0], null, "{}") : made);
     }
     return out;
+  }
+
+  private static final Pattern ESCAPE = Pattern.compile("\\\\(.)", Pattern.DOTALL);
+
+  /** JSON 에 없는 \\d · \\( 를 글자 그대로의 역슬래시로. 정규식을 적을 때 역슬래시를 하나만 쓰는 모델이 있다. */
+  static String escaped(String args) {
+    return ESCAPE.matcher(args).replaceAll(m -> Matcher.quoteReplacement("\"\\/bfnrtu".contains(m.group(1)) ? m.group() : "\\" + m.group()));
   }
 
   /** 괄호만 덜 닫힌 인자 글을 닫은 것. 따옴표 안에서 끊긴 글은 값이 잘린 것이라 닫지 않는다(null). */

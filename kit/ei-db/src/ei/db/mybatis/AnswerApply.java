@@ -1,13 +1,9 @@
 package ei.db.mybatis;
 
 import com.intellij.ide.highlighter.JavaFileType;
-import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
-import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.progress.ProgressIndicator;
-import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.PackageIndex;
@@ -53,13 +49,11 @@ import com.intellij.psi.javadoc.PsiDocComment;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.PsiShortNamesCache;
 import com.intellij.psi.util.PsiTreeUtil;
-import com.intellij.util.concurrency.AppExecutorUtil;
 import ei.db.EiDbBundle;
 import ei.db.Notify;
 import ei.db.ai.AiLinks;
 import ei.db.ai.ide.RealMethods;
 import ei.db.front.AiEdits;
-import ei.db.front.FrontLinks;
 import ei.db.front.NewFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -74,12 +68,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.MatchResult;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -143,81 +135,24 @@ public final class AnswerApply {
 
   private AnswerApply() {}
 
-  /** 파일 전체로 고친 글을 넣는 창을 연다. before 는 고치기 전에 읽은 글이고, 그 뒤에 파일이 바뀌었으면 code 하나만 was 자리에 넣는다. with 는 같이 고친 파일들의 경로 → 글, keep 이면 기존 코드를 주석으로 남긴다. */
-  public static void open(Project project, VirtualFile file, String before, String after, String was, String code, Map<String, String> with, boolean keep) {
-    String now = file.isValid() ? MapperFiles.text(file) : "";
-    if (!now.equals(before)) {
-      String one = AiEdits.put(now, was, code);
-      if (one != null && !one.equals(now)) {
-        open(project, file, now, one, was, code, with, keep);
-        return;
-      }
-      // 필드만 적은 코드에는 고치기 전 글이 없어, 지금 파일에서 넣을 자리를 다시 찾는다.
-      if (one == null && was.isBlank() && AnswerMerge.fields(code) && file.isValid() && file.getName().endsWith(".java") && !has(now, was, code)) {
-        ReadAction.nonBlocking(() -> Optional.ofNullable(fields(project, code, file.getName(), List.of(file)))).withDocumentsCommitted(project).inSmartMode(project).expireWhen(project::isDisposed)
-          .finishOnUiThread(ModalityState.defaultModalityState(), f -> {
-            if (f.isPresent() && f.get().before.equals(MapperFiles.text(file))) open(project, file, f.get().before, f.get().after, was, code, with, keep);
-            else Notify.warning(project, EiDbBundle.message("answerapply.moved", file.getName()));
-          }).submit(AppExecutorUtil.getAppExecutorService());
-        return;
-      }
-      Notify.warning(project, now.stripTrailing().equals(after.stripTrailing()) || was.isBlank() && has(now, was, code) ? EiDbBundle.message("answerapply.same") : EiDbBundle.message("answerapply.moved", file.getName()));
-      return;
-    }
-    new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
-      private FixReview.Answer row;
-
-      @Override
-      public void run(@NotNull ProgressIndicator indicator) {
-        row = answer(project, new Merged(file, before, new AnswerMerge.Result(after, List.of(), List.of(), List.of())), List.of(after), with, keep);
-      }
-
-      @Override
-      public void onSuccess() {
-        if (row != null) new FixReview(project, List.of(new FixReview.Edited(row)), () -> {}).show();
-        else Notify.warning(project, EiDbBundle.message("answerapply.nokeep", file.getName()));
-      }
-    }.queue();
-  }
-
-  /** 답의 자바 코드를 넣으면 원본에서 빠지는 것들. head 는 코드 바로 위의 말. */
-  public static List<String> lost(Project project, String code, String head, @Nullable VirtualFile open) {
-    List<String> out = new ArrayList<>();
-    for (Merged m : merge(project, code, head, open)) out.addAll(AnswerLoss.of(m.file.getName(), m.before, m.now.text()));
-    return out;
-  }
-
-  /** 답의 자바 메서드들이 지금 어떤지. was 는 그 메서드들의 글(새 메서드는 뺀다), before · after 는 그 파일의 지금 글과 답을 넣은 글. */
-  public record Old(VirtualFile file, String was, String before, String after) {}
-
-  private static final Pattern NOTES = Pattern.compile("^(?:\\s*+(?:/\\*(?s:.*?)\\*/|//[^\\n]*+))++\\s*+");
-
-  /** 메서드만 적은 자바 코드가 바꿀 메서드들. head 는 코드 바로 위의 말. 바꿀 메서드가 없거나 파일이 여럿이거나 같은 이름이 둘 이상이면 null. 읽기 동작 안에서 부른다. */
-  public static @Nullable Old old(Project project, String code, String head, @Nullable VirtualFile open) {
-    List<String> names = AiLinks.methods(code);
-    if (names.isEmpty() || Set.copyOf(names).size() < names.size() || AnswerMerge.typed(code)) return null;
-    List<Merged> all = merge(project, code, head, open);
-    if (all.size() != 1 || !all.get(0).now.failed().isEmpty() || !all.get(0).file.getName().endsWith(".java")) return null;
-    String before = all.get(0).before;
-    List<String> have = AiLinks.methods(before);
-    List<int[]> at = AiLinks.units(before, false);
-    StringBuilder was = new StringBuilder();
-    for (String n : names) {
-      int k = have.indexOf(n);
-      if (k < 0) continue;
-      if (have.lastIndexOf(n) != k) return null;
-      String old = before.substring(at.get(k)[0], at.get(k)[1]);
-      Matcher note = NOTES.matcher(old);
-      // 답이 주석을 안 적었으면 원본의 주석은 그대로 남는다.
-      if (note.find() && !code.contains(note.group().strip())) old = old.substring(note.end());
-      String indent = before.substring(before.lastIndexOf('\n', at.get(k)[0]) + 1, at.get(k)[0]);
-      was.append(was.isEmpty() ? "" : "\n\n").append(indent.isBlank() ? indent : "").append(old);
-    }
-    return was.isEmpty() ? null : new Old(all.get(0).file, was.toString(), before, all.get(0).now.text());
-  }
-
   /** 필드 · 상수만 적은 답을 넣은 파일 하나. before 는 그 파일의 지금 글. */
   public record Fields(VirtualFile file, String before, String after) {}
+
+  /**
+   * 통째로 적은 메서드 · 필드 · 클래스나 매퍼 쿼리 code 를 넣은 파일들. head 는 코드 바로 위의 말, open 은 보고 있는 파일.
+   * 넣을 곳을 모르거나(보고 있다는 까닭만으로는 넣지 않는다) 확실하지 않은 것이 하나라도 있으면 빈 목록. 읽기 동작 안에서 부른다.
+   */
+  static List<Fields> into(Project project, String code, String head, @Nullable VirtualFile open) {
+    boolean xml = code.stripLeading().startsWith("<");
+    boolean known = xml ? mapper(project, code, head) != null : AnswerMerge.typed(code) || AnswerMerge.named(code) != null;
+    if (!known && open != null) known = AiLinks.files(head).stream().anyMatch(f -> f.substring(f.lastIndexOf('/') + 1).equals(open.getName()));
+    List<Fields> out = new ArrayList<>();
+    for (Merged m : merge(project, code, head, open)) {
+      if (!m.now.failed().isEmpty() || !m.now.notes().isEmpty() || !known && m.file.equals(open) && m.now.changed().isEmpty() && !m.now.added().isEmpty()) return List.of();
+      out.add(new Fields(m.file, m.before, m.now.text()));
+    }
+    return out;
+  }
 
   /** 필드 · 상수만 적은 code 를 files 가운데 하나에 넣은 것: 코드의 주석 · 바로 위의 말 head 가 적은 클래스, 아니면 그 이름의 필드가 있는 하나뿐인 클래스. 모르면 null. 읽기 동작 안에서 부른다. */
   public static @Nullable Fields fields(Project project, String code, String head, List<VirtualFile> files) {
@@ -302,40 +237,31 @@ public final class AnswerApply {
     return new FixReview.Answer(m.file, path(project, m.file), m.before, after, line == 0 ? state : new EditState(EiDbBundle.message("codeflow.new.state.error", line), true));
   }
 
-  /** 바꿀 자리를 찾은 결과. nokeep 은 주석을 남길 수 없는 파일(없으면 null), sure 는 고치기 전 글이 그대로 있는 자리를 바꾼 것, fresh 는 바꿀 원본도 넣을 곳도 모르는 것. */
-  private record Found(@Nullable String nokeep, boolean sure, boolean fresh, List<FixReview.Answer> rows) {}
+  /** 바꿀 자리를 찾은 결과. nokeep 은 주석을 남길 수 없는 파일(없으면 null), fresh 는 바꿀 원본도 넣을 곳도 모르는 것. */
+  private record Found(@Nullable String nokeep, boolean fresh, List<FixReview.Answer> rows) {}
 
   /**
    * 기존 코드를 찾아 그 자리를 code 로 바꾸고 보여 준다. keep 이면 기존 코드를 주석으로 남긴다. 빠진 것 · 에러가 있거나 이름만으로 찾은 다른 파일이면 바꾸지 않고 전 · 후를 보이는 창을 연다.
    *
-   * @param was  고치기 전 글. 모르면 빈 글
    * @param head 답에서 코드 바로 위의 말. 모르면 빈 글
-   * @param file 원본이 든 파일. 모르면 보고 있는 파일
+   * @param file 보고 있는 파일
    * @param with 같이 고친 파일들의 경로 → 글
-   * @param all  file 을 알 때 그 파일의 전 · 후 창을 여는 일
    * @param none 원본이 없을 때 할 일
    */
-  public static void replace(Project project, String code, String was, String head, @Nullable VirtualFile file, Map<String, String> with, @Nullable Runnable all, boolean keep, Consumer<VirtualFile> done, Runnable none) {
+  public static void replace(Project project, String code, String head, @Nullable VirtualFile file, Map<String, String> with, boolean keep, Consumer<VirtualFile> done, Runnable none) {
     new Task.Backgroundable(project, EiDbBundle.message("answerapply.progress"), true) {
       private Found found;
-      private boolean same;
 
-      @Override
-      public void run(@NotNull ProgressIndicator indicator) {
-        String text = all == null ? "" : ReadAction.compute(() -> file.isValid() ? MapperFiles.text(file) : "");
-        if (all == null || AiEdits.put(text, was, code) != null) found = found(project, code, was, head, file, with, keep, indicator);
-        else same = has(text, was, code);
-      }
+      @Override public void run(@NotNull ProgressIndicator indicator) { found = found(project, code, head, file, with, keep, indicator); }
 
       @Override
       public void onSuccess() {
-        if (same || found != null && !found.fresh && found.rows.isEmpty()) Notify.info(project, EiDbBundle.message("answerapply.same"));
-        else if (found == null) all.run();
+        if (!found.fresh && found.rows.isEmpty()) Notify.info(project, EiDbBundle.message("answerapply.same"));
         else if (found.nokeep != null) Notify.warning(project, EiDbBundle.message("answerapply.nokeep", found.nokeep));
         else if (found.fresh) none.run();
         else {
           FixReview.Answer one = found.rows.get(0);
-          if (found.rows.size() == 1 && (found.sure || one.file().equals(file)) && FixReview.put(project, one)) {
+          if (found.rows.size() == 1 && one.file().equals(file) && FixReview.put(project, one)) {
             int changed = StringUtil.commonPrefixLength(one.before(), one.after());
             new OpenFileDescriptor(project, one.file(), one.after().lastIndexOf('\n', changed - 1) + 1).navigate(true);
             done.accept(one.file());
@@ -349,14 +275,11 @@ public final class AnswerApply {
     }.queue();
   }
 
-  private static Found found(Project project, String code, String was, String head, @Nullable VirtualFile file, Map<String, String> with, boolean keep, ProgressIndicator indicator) {
-    boolean[] sure = {false};
+  private static Found found(Project project, String code, String head, @Nullable VirtualFile file, Map<String, String> with, boolean keep, ProgressIndicator indicator) {
     VirtualFile[] mapper = {null};
     List<Merged> all = ReadAction.nonBlocking(() -> {
-      Merged put = placed(project, code, was, file);
-      sure[0] = put != null;
-      if (put == null && code.stripLeading().startsWith("<")) mapper[0] = mapper(project, code, head);
-      return put == null ? merge(project, code, head, file) : List.of(imported(project, put, code));
+      if (code.stripLeading().startsWith("<")) mapper[0] = mapper(project, code, head);
+      return merge(project, code, head, file);
     }).withDocumentsCommitted(project).inSmartMode(project).wrapProgress(indicator).executeSynchronously();
     List<String> texts = new ArrayList<>();
     for (Merged m : all) texts.add(m.now.text());
@@ -374,55 +297,7 @@ public final class AnswerApply {
       if (row == null) nokeep = m.file.getName();
       else rows.add(row);
     }
-    return new Found(fresh ? null : nokeep, sure[0], fresh, rows);
-  }
-
-  /** 글 자리를 바꾼 자바 파일에, 넣은 코드가 쓰는데 안 보이는 클래스의 import 를 더한 것. */
-  private static Merged imported(Project project, Merged put, String code) {
-    if (!(PsiManager.getInstance(project).findFile(put.file) instanceof PsiJavaFile f) || f.getClasses().length == 0) return put;
-    PsiJavaFile answer = RealMethods.answer(project, code);
-    if (answer == null) return put;
-    JavaMerge m = new JavaMerge(f);
-    for (PsiClass c : answer.getClasses()) m.imports(c, f.getClasses()[0]);
-    m.imports.removeIf(q -> put.now.text().contains("import " + q + ";"));
-    m.failed.removeIf(q -> put.now.text().contains(q + ";"));
-    return new Merged(put.file, put.before, new AnswerMerge.Result(AnswerMerge.withImports(put.now.text(), m.imports), List.of(), List.of(), m.failed));
-  }
-
-  /** 고치기 전 글이 그대로 있는 파일에서 그 자리를 바꾼 것: first, 아니면 하나뿐인 매퍼. 없으면 null. */
-  private static @Nullable Merged placed(Project project, String code, String was, @Nullable VirtualFile first) {
-    if (was.isBlank()) return null;
-    List<VirtualFile> files = new ArrayList<>();
-    if (first != null && first.isValid()) files.add(first);
-    Set<VirtualFile> mappers = new LinkedHashSet<>();
-    Set<String> ids = new HashSet<>();
-    for (MapperDoc.Node n : AnswerMerge.parts(MapperDoc.parse(MapperPart.whole(was, null))).values()) ids.add(n.attr("id"));
-    for (MapperIndex.Entry e : MapperIndex.all(project)) if (e.ids().keySet().containsAll(ids)) mappers.add(e.file());
-    mappers.remove(first);
-    files.addAll(MapperFiles.originals(project, mappers));
-    Merged found = null;
-    for (VirtualFile f : files) {
-      ProgressManager.checkCanceled();
-      String before = MapperFiles.text(f);
-      String now = AiEdits.put(before, was, code);
-      if (now == null) continue;
-      if (found != null) return null;
-      found = new Merged(f, before, new AnswerMerge.Result(now, List.of(), List.of(), List.of()));
-      if (f.equals(first)) return found;
-    }
-    return found;
-  }
-
-  /** 이미 바꾼 파일인가. 따로 보인 import 는 메서드를 바꿀 때 같이 들어간다. */
-  private static boolean has(String text, String was, String code) {
-    if (AiEdits.put(text, code, code) != null) return true;
-    boolean imports = false;
-    for (String line : code.split("\n")) {
-      if (line.isBlank() || was.contains(line.strip())) continue;
-      if (!line.strip().startsWith("import ") || !text.contains(line.strip())) return false;
-      imports = true;
-    }
-    return imports;
+    return new Found(fresh ? null : nokeep, fresh, rows);
   }
 
   /** 답이 새로 만드는 파일 하나. path 는 절대 경로, sample 은 인코딩 · 줄바꿈을 따를 파일. */
@@ -465,29 +340,6 @@ public final class AnswerApply {
     return pack.isEmpty() ? code : "package " + pack + ";\n\n" + code.stripLeading();
   }
 
-  /** 답의 새 파일들을 만드는 창을 연다. at 은 처음에 고를 파일. 화면 스레드에서 부른다. */
-  public static void create(Project project, List<Made> files, Made at) {
-    List<FixReview.Edited> rows = new ArrayList<>();
-    for (Made f : files) {
-      if (LocalFileSystem.getInstance().refreshAndFindFileByPath(f.path) != null) continue;
-      String name = f.path.substring(f.path.lastIndexOf('/') + 1);
-      String text = f.code.stripTrailing() + "\n";
-      List<String> notes = new ArrayList<>(AnswerLoss.of(name, "", text));
-      // 프로젝트가 주는 이름인지는 답을 받을 때 보고 답 아래에 적었다.
-      notes.removeIf(FrontLinks::single);
-      int line = EditState.errorLine(project, name, FileTypeManager.getInstance().getFileTypeByFileName(name), text);
-      if (line > 0) notes.add(EiDbBundle.message("codeflow.new.state.error", line));
-      rows.add(new FixReview.Edited(new FixReview.Answer(f.sample, SourceFinder.path(project, f.path), "", text, new EditState(String.join(" · ", notes), !notes.isEmpty()), f.path)));
-    }
-    if (rows.isEmpty()) {
-      Notify.warning(project, EiDbBundle.message("answerapply.exists"));
-      return;
-    }
-    FixReview review = new FixReview(project, rows, () -> {});
-    review.select(SourceFinder.path(project, at.path));
-    review.show();
-  }
-
   /** 기존 코드를 주석으로 남길 수 있는 파일인가. */
   public static boolean keeps(String name) { return AnswerKeep.can(name); }
 
@@ -520,7 +372,7 @@ public final class AnswerApply {
   private static List<Merged> merge(Project project, String code, @Nullable VirtualFile open) { return merge(project, code, "", open); }
 
   /** namespace 를 적지 않은 쿼리들을 넣을 매퍼: 코드 위의 말 head 가 적은 것, 어느 매퍼에도 없는 id 면 그 이름의 메서드가 있는 매퍼 인터페이스의 것. 모르거나 여럿이면 null. */
-  private static @Nullable VirtualFile mapper(Project project, String code, String head) {
+  static @Nullable VirtualFile mapper(Project project, String code, String head) {
     MapperDoc doc = MapperDoc.parse(MapperPart.whole(code, null));
     if (doc.namespace != null && !doc.namespace.isBlank() || AnswerMerge.parts(doc).isEmpty()) return null;
     List<MapperIndex.Entry> all = MapperIndex.all(project);

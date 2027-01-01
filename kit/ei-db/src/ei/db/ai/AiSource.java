@@ -613,7 +613,10 @@ public final class AiSource {
   /** 색인한 파일의 루트 기준 경로. */
   public synchronized String relative(Path file) {
     Integer doc = byPath.get(file);
-    return doc == null ? file.toString() : docs.get(doc).relative();
+    if (doc != null) return docs.get(doc).relative();
+    // 방금 만든 파일은 아직 색인에 없다.
+    for (Path root : roots) if (file.startsWith(root)) return relative(root, file);
+    return file.toString();
   }
 
   /** exclude: 이미 같이 보내서 또 보내지 않을 파일. */
