@@ -1,5 +1,871 @@
 ## 물리
 
+### 급정거와 추돌 (서는 거리 계산)
+앞차가 갑자기 설 때 뒤차들이 멈출 수 있는지 봅니다. 속력 · 반응 시간 · 길 상태 · 차간 거리를 바꾸면 서는 거리와 부딪히는 차가 바로 계산되고, 아래에 속력 그래프가 나옵니다.
+@range speed 10 150 5 속력 (km/h)
+@range gap 3 120 1 차간 거리 (m)
+@range react 0.1 3 0.1 반응 시간 (초)
+@range grip 0.1 1 0.05 길의 마찰 (마른 길 0.8, 젖은 길 0.5, 눈길 0.2)
+@range slope -15 15 1 오르막 (%)
+---
+const option = { speed: 80, gap: 28, react: 1, grip: 0.7, slope: 0 };
+
+const G = 9.81;
+const LONG = 4.6;                // 차 길이(m)
+const BEFORE = 1.5;              // 앞차가 밟기 전까지 달리는 시간
+let cars = [];
+let time = 0;
+let log = [];
+let wait = 0;
+
+const v0 = () => option.speed / 3.6;
+// 마찰과 비탈이 함께 만드는 감속. 내리막 눈길이면 0 에 가까워져 서지 못한다
+const brake = () => G * (option.grip * Math.cos(Math.atan(option.slope / 100)) + Math.sin(Math.atan(option.slope / 100)));
+const stopWay = () => (brake() > 0.05 ? v0() * v0() / (2 * brake()) : Infinity);
+
+function start() {
+  time = 0;
+  wait = 0;
+  log = [];
+  // 앞차부터. see: 브레이크를 밟는 때. 뒤차는 바로 앞차의 불이 켜진 뒤 반응 시간이 지나야 밟는다
+  cars = [0, 1, 2, 3].map((i) => ({ at: -i * (option.gap + LONG), v: v0(), see: BEFORE + i * option.react, hit: false, crash: 0 }));
+}
+start();
+let shown = JSON.stringify(option);
+function step(dt) {
+  time += dt;
+  for (const c of cars) {
+    if (time > c.see || c.hit) {
+      c.v = Math.max(0, c.v - brake() * dt);
+    }
+    c.at += c.v * dt;
+  }
+  for (let i = 1; i < cars.length; i++) {
+    const [a, b] = [cars[i - 1], cars[i]];
+    if (b.at > a.at - LONG) {
+      if (b.v > a.v) {                               // 무게가 같은 두 차가 거의 붙어 가는 충돌
+        b.crash = Math.max(b.crash, (b.v - a.v) * 3.6);
+        const mean = (a.v + b.v) / 2;
+        a.v = mean + (b.v - a.v) * 0.1;
+        b.v = mean - (b.v - a.v) * 0.1;
+        a.hit = true;
+        b.hit = true;
+      }
+      b.at = a.at - LONG;
+    }
+  }
+}
+addButton('다시 하기', start);
+for (const [name, grip, slope] of [['마른 길', 0.8, 0], ['빗길', 0.5, 0], ['눈길', 0.2, 0], ['눈 쌓인 내리막', 0.25, -10]]) {
+  addButton(name, () => Object.assign(option, { grip, slope }));
+}
+
+function car(x, y, size, color, lit) {
+  const w = LONG * size;
+  const h = Math.max(9, w * 0.3);
+  box(x - w, y - h * 1.15, w, h * 0.75, color, h * 0.25);
+  box(x - w * 0.78, y - h * 1.75, w * 0.5, h * 0.75, color, h * 0.25);
+  box(x - w * 0.73, y - h * 1.62, w * 0.4, h * 0.45, '#d0ebff', h * 0.12);
+  dot(x - w * 0.22, y - h * 0.32, h * 0.32, '#212529');
+  dot(x - w * 0.78, y - h * 0.32, h * 0.32, '#212529');
+  if (lit) {
+    box(x - w, y - h * 1.05, w * 0.06, h * 0.35, '#ff2020');
+    dot(x - w, y - h * 0.9, h * 0.5, 'rgba(255,40,40,.35)');
+  }
+}
+function draw(dt) {
+  if (shown !== JSON.stringify(option)) {
+    shown = JSON.stringify(option);
+    start();
+  }
+  const moving = cars.some((c) => c.v > 0) && time < 25;
+  if (moving) {
+    for (let i = 0; i < 4; i++) {
+      step(dt / 4);
+    }
+    log.push(cars.map((c) => c.v * 3.6));
+  } else {
+    wait += dt;
+    if (wait > 4) {
+      start();
+    }
+  }
+  clear('#eef6fb');
+  // 화면 가로에 네 대와 앞차가 설 곳까지 다 들어오게 배율을 맞춘다
+  const front = Math.min(160, v0() * BEFORE + (Number.isFinite(stopWay()) ? stopWay() : 160)) + 8;
+  const back = 3 * (option.gap + LONG) + LONG + 4;
+  const size = width / (front + back);
+  const roadY = height * 0.52;
+  const x = (m) => (m + back) * size;
+  ctx.save();
+  ctx.translate(width / 2, roadY);
+  ctx.rotate(-Math.atan(option.slope / 100) * 0.6);
+  ctx.translate(-width / 2, -roadY);
+  box(-width, roadY, width * 3, height, option.grip < 0.3 ? '#f8f9fa' : option.grip < 0.6 ? '#868e96' : '#adb5bd');
+  for (let m = Math.ceil(-back / 10) * 10; m < front; m += 10) {
+    line(x(m), roadY, x(m), roadY + 6, '#495057');
+    if (m % 50 === 0) {
+      write(m + 'm', x(m), roadY + 16, '#343a40', 11, 'center');
+    }
+  }
+  line(x(v0() * BEFORE), roadY - 50, x(v0() * BEFORE), roadY, '#e03131', 1.5);
+  write('앞차가 밟는 곳', x(v0() * BEFORE), roadY - 58, '#e03131', 11, 'center');
+  cars.forEach((c, i) => car(x(c.at), roadY, size, c.hit ? '#fa5252' : ['#343a40', '#1971c2', '#2f9e44', '#f08c00'][i], time > c.see));
+  ctx.restore();
+  const need = v0() * option.react;
+  const broken = cars.filter((c) => c.crash > 0);
+  panel(10, 10, ['반응하는 동안 ' + need.toFixed(1) + 'm + 밟은 뒤 ' + (Number.isFinite(stopWay()) ? stopWay().toFixed(1) + 'm' : '서지 못함'),
+    ['서는 거리 ' + (Number.isFinite(stopWay()) ? (need + stopWay()).toFixed(1) + 'm' : '없음'), '#1864ab'],
+    option.gap >= need ? ['앞차와 같은 길이면 부딪히지 않음', '#2b8a3e'] : ['차간 거리가 ' + (need - option.gap).toFixed(1) + 'm 모자람', '#e03131'],
+    ...broken.map((c) => [cars.indexOf(c) + 1 + '번째 차 추돌, 속력 차 ' + c.crash.toFixed(0) + 'km/h', '#e03131'])]);
+  graph(10, height * 0.68, width - 20, height * 0.32 - 10, '속력 (km/h)', cars.map((_, i) => ({
+    name: i + 1 + '번째', color: ['#343a40', '#1971c2', '#2f9e44', '#f08c00'][i], values: log.length ? log.map((l) => l[i]) : [0], size: Math.max(400, log.length)
+  })), 0, option.speed * 1.1);
+}
+
+### 모터를 흔들림 없이 움직이기 (사다리꼴 · S자 속도)
+물건을 정해진 자리로 옮길 때의 속도 · 가속도를 계산합니다. 사다리꼴은 갑자기 밀어 물건이 흔들리고, S자는 천천히 밀어 덜 흔들립니다. 움직일 자리를 여러 개 적어 차례로 옮겨 볼 수 있습니다.
+@range speed 50 1000 10 최고 속도 (mm/s)
+@range accel 100 5000 50 가속도 (mm/s²)
+@range jerk 0 1 0.05 부드럽게 (0 사다리꼴, 1 S자)
+@range sway 1 10 0.1 물건이 흔들리는 빠르기 (Hz)
+---
+const option = { speed: 400, accel: 1600, jerk: 0.6, sway: 2.5 };
+
+const LONG = 600;                // 레일 길이(mm)
+let stops = [[500], [120], [360], [40]];   // 차례로 갈 자리(mm)
+let now = 0;
+let from = 40;
+let clock = 0;
+let swing = { x: 0, v: 0 };
+let log = [];
+let worst = 0;
+let last2 = [];                  // 지난 두 번의 비교
+
+/* ---------- 속도 계획 ---------- */
+// 올리는 시간 up, 달리는 시간 flat 을 구한다. 짧은 거리면 최고 속도까지 못 가고 바로 줄인다.
+function plan(far) {
+  const way = Math.abs(far);
+  const peak = Math.min(option.speed, Math.sqrt(way * option.accel));
+  const up = peak / option.accel * (1 + option.jerk * 0.5);       // S자는 평균 가속이 낮아 조금 더 걸린다
+  const flat = Math.max(0, (way - peak * up) / (peak || 1));
+  const top = flat > 0 ? peak : way / (up || 1);
+  return { up, flat, top, total: up * 2 + flat, sign: Math.sign(far) };
+}
+// 0~1 로 올라가는 모양. 부드럽게 쪽 값만큼 양 끝을 둥글린다: 곧은 선과 (1 - cos) / 2 를 섞는다
+const rise = (t) => t * (1 - option.jerk) + (1 - Math.cos(Math.PI * t)) / 2 * option.jerk;
+const riseSum = (t) => t * t / 2 * (1 - option.jerk) + (t / 2 - Math.sin(Math.PI * t) / (2 * Math.PI)) * option.jerk;
+const riseRate = (t) => (1 - option.jerk) + Math.PI / 2 * Math.sin(Math.PI * t) * option.jerk;
+function at(p, t) {
+  const { up, flat, top, total, sign } = p;
+  if (t >= total || !top) {
+    return { way: sign * (top * up + top * flat), v: 0, a: 0 };
+  }
+  if (t < up) {
+    return { way: sign * top * up * riseSum(t / up), v: sign * top * rise(t / up), a: sign * top / up * riseRate(t / up) };
+  }
+  if (t < up + flat) {
+    return { way: sign * (top * up / 2 + top * (t - up)), v: sign * top, a: 0 };
+  }
+  const left = total - t;
+  return { way: sign * (top * up / 2 + top * flat + top * up * (0.5 - riseSum(left / up))), v: sign * top * rise(left / up), a: -sign * top / up * riseRate(left / up) };
+}
+
+addButton('사다리꼴', () => { option.jerk = 0; });
+addButton('S자', () => { option.jerk = 1; });
+addButton('지금 자리 추가', () => stops.push([Math.round(from)]));
+addButton('아무 자리 추가', () => stops.push([Math.round(random(0, LONG))]));
+tableButtons(['갈 자리 (mm)'], () => stops, (rows) => {
+  stops = rows.map(([v]) => [Math.max(0, Math.min(LONG, v))]);
+  now = 0;
+  clock = 0;
+});
+
+function draw(dt) {
+  const goal = stops[now % stops.length][0];
+  const p = plan(goal - from);
+  let s = null;
+  for (let i = 0; i < 8; i++) {                       // 매달린 물건: 대차가 가속하면 반대로 쏠리는 진동
+    clock += dt / 8;
+    s = at(p, clock);
+    const w = 2 * Math.PI * option.sway;
+    swing.v += (-w * w * swing.x - 0.06 * w * swing.v - s.a) * dt / 8;
+    swing.x += swing.v * dt / 8;
+  }
+  log.push([s.v, s.a, swing.x]);
+  log = log.slice(-360);
+  const arrived = clock >= p.total;
+  if (arrived) {
+    worst = Math.max(worst, Math.abs(swing.x));
+  }
+  if (clock > p.total + 1.2) {
+    last2 = [...last2, { from, goal, total: p.total, worst, jerk: option.jerk }].slice(-4);
+    from = goal;
+    now = (now + 1) % stops.length;
+    clock = 0;
+    worst = 0;
+  }
+  clear('#f8f9fb');
+  const X = (mm) => 30 + (width - 60) * mm / LONG;
+  const railY = Math.max(52, height * 0.2);
+  box(20, railY, width - 40, 8, '#868e96', 2);
+  for (let mm = 0; mm <= LONG; mm += 50) {
+    line(X(mm), railY - 6, X(mm), railY, '#adb5bd');
+    write(String(mm), X(mm), railY - 14, '#868e96', 10, 'center');
+  }
+  stops.forEach(([mm], i) => {
+    const on = i === now % stops.length;
+    dot(X(mm), railY + 4, on ? 7 : 4, on ? '#e03131' : '#ffa8a8');
+  });
+  const x = X(from + s.way);
+  box(x - 26, railY - 4, 52, 18, '#1971c2', 4);
+  const lean = Math.max(-0.9, Math.min(0.9, swing.x / 40));
+  const long = height * 0.15;
+  const [bx, by] = [x + Math.sin(lean) * long, railY + 14 + Math.cos(lean) * long];
+  line(x, railY + 12, bx, by, '#495057', 2);
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(-lean);
+  box(-17, 0, 34, 24, '#f08c00', 3);
+  ctx.restore();
+  const gy = height * 0.5;
+  const gh = (height - gy - 10) / 3;
+  graph(10, gy, width - 20, gh - 4, '속도 (mm/s)', [{ color: '#1971c2', values: log.map((l) => l[0]), size: 360 }], -option.speed, option.speed);
+  graph(10, gy + gh, width - 20, gh - 4, '가속도 (mm/s²)', [{ color: '#e03131', values: log.map((l) => l[1]), size: 360 }], -option.accel * 1.6, option.accel * 1.6);
+  graph(10, gy + gh * 2, width - 20, gh - 4, '물건 흔들림 (mm)', [{ color: '#f08c00', values: log.map((l) => l[2]), size: 360 }], -30, 30);
+  panel(width - 232, railY + 20, ['이번 ' + Math.round(from) + ' → ' + goal + 'mm, ' + p.total.toFixed(2) + '초',
+    ...last2.slice(-3).map((l) => [(l.jerk > 0.5 ? 'S자' : '사다리꼴') + ' ' + l.total.toFixed(2) + '초, 멈춘 뒤 ±' + l.worst.toFixed(1) + 'mm', l.worst > 5 ? '#e03131' : '#2b8a3e'])], 12);
+}
+
+### 온도를 맞춰 두는 제어기 (PID)
+히터로 온도를 목표에 맞춥니다. P · I · D 값을 바꿔 가며 지나치거나 출렁이거나 못 미치는 모습을 보고, 문을 열어 온도를 떨어뜨렸을 때 얼마나 빨리 돌아오는지 잽니다.
+@range goal 40 250 5 목표 온도 (℃)
+@range p 0 20 0.1 P (지금 모자란 만큼)
+@range i 0 2 0.01 I (모자란 채 지난 만큼)
+@range d 0 60 1 D (다가오는 빠르기)
+@range delay 0 10 0.5 센서가 늦는 시간 (초)
+@range times 1 40 1 배속
+---
+const option = { goal: 150, p: 3, i: 0.06, d: 14, delay: 2, times: 12 };
+
+const ROOM = 24;
+const PRESETS = { '출렁임': { p: 14, i: 0.5, d: 0 }, '못 미침': { p: 1.5, i: 0, d: 0 }, '알맞음': { p: 3, i: 0.06, d: 14 }, '켜고 끄기만': { p: 20, i: 0, d: 0 } };
+const STEP = 0.1;
+let heat = ROOM;                 // 히터
+let air = ROOM;                  // 안쪽 공기
+let past = [];                   // 늦게 읽히는 센서
+let sum = 0;
+let before = ROOM;
+let power = 0;
+let door = 0;
+let clock = 0;
+let log = [];
+let since = 0;                   // 목표가 바뀐 때
+let highest = 0;
+let settled = null;
+let lastGoal = option.goal;
+let used = 0;
+
+function begin() {
+  since = clock;
+  highest = air;
+  settled = null;
+}
+function step() {
+  clock += STEP;
+  past.push(air);
+  const lag = Math.round(option.delay / STEP);
+  while (past.length > lag + 1) {
+    past.shift();
+  }
+  const seen = past[0];
+  /* ---------- 제어기 ---------- */
+  const miss = option.goal - seen;
+  const rate = (seen - before) / STEP;                 // D 는 잰 값의 빠르기로 본다. 목표를 바꿀 때 튀지 않게
+  before = seen;
+  const want = option.p * miss + sum - option.d * rate;
+  power = Math.max(0, Math.min(100, want));
+  if (want === power || Math.sign(miss) !== Math.sign(want - power)) {
+    sum += option.i * miss * STEP;                     // 히터가 이미 끝까지 갔으면 더 쌓지 않는다
+  }
+  sum = Math.max(-100, Math.min(100, sum));
+  /* ---------- 오븐 ---------- */
+  heat += (power * 0.16 - (heat - air) * 0.045) * STEP;
+  air += ((heat - air) * 0.03 - (air - ROOM) * (door > 0 ? 0.06 : 0.006)) * STEP;
+  door = Math.max(0, door - STEP);
+  used += power / 100 * 2 * STEP / 3600;               // 2kW 히터
+  highest = Math.max(highest, air);
+  if (Math.abs(air - option.goal) > option.goal * 0.02) {
+    settled = null;
+  } else if (settled === null) {
+    settled = clock - since;
+  }
+}
+for (const name of Object.keys(PRESETS)) {
+  addButton(name, () => {
+    Object.assign(option, PRESETS[name]);
+    sum = 0;
+  });
+}
+addButton('문 열기', () => {
+  door = 12;
+  begin();
+});
+addButton('식은 데서 다시', () => {
+  heat = ROOM;
+  air = ROOM;
+  before = ROOM;
+  past = [];
+  sum = 0;
+  log = [];
+  used = 0;
+  begin();
+});
+
+function draw(dt) {
+  if (lastGoal !== option.goal) {
+    lastGoal = option.goal;
+    begin();
+  }
+  const count = Math.max(1, Math.round(dt * option.times / STEP));
+  for (let k = 0; k < count; k++) {
+    step();
+    if (Math.round(clock / STEP) % 5 === 0) {
+      log.push([air, option.goal, power]);
+    }
+  }
+  log = log.slice(-900);
+  clear('#f8f9fb');
+  const w = Math.min(230, width * 0.34);
+  const h = height * 0.52;
+  // 오븐
+  const warm = Math.min(1, (air - ROOM) / 230);
+  box(14, 14, w, h, '#495057', 10);
+  box(28, 28, w - 28, h - 66, 'hsl(' + (40 - 30 * warm) + ',' + (30 + 65 * warm) + '%,' + (22 + 36 * warm) + '%)', 6);
+  for (let i = 0; i < 4; i++) {
+    const y = h - 62 + i * 0;
+    line(40 + i * (w - 52) / 4, y, 40 + (i + 0.7) * (w - 52) / 4, y, 'hsl(12,' + power + '%,' + (35 + power * 0.25) + '%)', 6);
+  }
+  box(w * 0.3, h * 0.38, w * 0.5, h * 0.16, '#ffe8cc', 8);
+  if (door > 0) {
+    box(28, 28, (w - 28) * 0.35, h - 66, 'rgba(208,235,255,.85)', 4);
+    write('문 열림', 34, 42, '#1864ab', 12);
+  }
+  write(air.toFixed(1) + '℃', 28, h - 8, '#ffa94d', Math.min(22, w * 0.11));
+  write('히터 ' + power.toFixed(0) + '%', w, h - 8, '#fff', 13, 'right');
+  const over = highest - option.goal;
+  const x = w + 30;
+  panel(x, 14, ['목표 ' + option.goal + '℃, 지금 차이 ' + (air - option.goal).toFixed(1) + '℃',
+    ['가장 높이 올라간 온도 ' + highest.toFixed(1) + '℃' + (over > 0.5 ? ' (' + over.toFixed(1) + '℃ 지나침)' : ''), over > option.goal * 0.05 ? '#e03131' : '#495057'],
+    settled === null ? ['아직 목표의 ±2% 안에 머물지 못함', '#e67700'] : [settled.toFixed(0) + '초 만에 자리 잡음', '#2b8a3e'], '쓴 전기 ' + used.toFixed(3) + ' kWh']);
+  const bars = [['P', option.p * (option.goal - before), '#1971c2'], ['I', sum, '#2f9e44'], ['D', power && -option.d * (log.length > 1 ? (log[log.length - 1][0] - log[log.length - 2][0]) * 2 : 0), '#e8590c']];
+  const wide = Math.max(20, (width - x - 60) / 2);
+  bars.forEach(([name, v, color], i) => {
+    const y = 130 + i * 24;
+    if (y < h) {
+      const size = Math.max(-1, Math.min(1, v / 100)) * wide;
+      write(name, x, y, color, 13);
+      line(x + 20 + wide, y - 9, x + 20 + wide, y + 9, '#ced4da');
+      box(x + 20 + wide + Math.min(0, size), y - 7, Math.abs(size), 14, color, 2);
+      write(v.toFixed(0), x + 20 + wide + size + (size < 0 ? -6 : 6), y, '#495057', 11, size < 0 ? 'right' : 'left');
+    }
+  });
+  const gy = h + 28;
+  graph(14, gy, width - 28, (height - gy) * 0.64 - 4, '온도 (℃)', [{ name: '목표', color: '#adb5bd', values: log.map((l) => l[1]), size: 900 }, { name: '지금', color: '#e03131', values: log.map((l) => l[0]), size: 900 }], 0, Math.max(option.goal * 1.35, 60));
+  graph(14, gy + (height - gy) * 0.64, width - 28, (height - gy) * 0.36 - 8, '히터 (%)', [{ color: '#f08c00', values: log.map((l) => l[2]), size: 900 }], 0, 100);
+}
+
+### 크레인으로 흔들림 없이 옮기기
+매달린 짐은 그냥 옮기면 도착한 뒤에도 흔들립니다. 짐이 한 번 흔들리는 시간을 계산해 둘로 나눠 미는 방법을 켜면 멈추자마자 잠잠해집니다. 바닥을 누르면 그 자리로 갑니다.
+@range rope 2 20 0.5 줄 길이 (m)
+@range speed 0.5 5 0.1 옮기는 속도 (m/s)
+@range accel 0.3 5 0.1 가속도 (m/s²)
+@range damp 0 0.1 0.005 공기가 흔들림을 줄이는 정도
+@range shaper 0 1 1 흔들림 지우기 (0 끔, 1 켬)
+---
+const option = { rope: 9, speed: 2.5, accel: 1.2, damp: 0.005, shaper: 0 };
+
+const G = 9.81;
+const WIDE = 40;                 // 바닥 길이(m)
+const TALL = 23;
+let trolley = { x: 5, v: 0 };
+let load = { a: 0, w: 0 };       // 줄이 기운 각도와 그 빠르기
+let goal = 33;
+let orders = [];                 // 나눠 보낼 속도 명령 { at, v }
+let aim = 0;                     // 대차가 따라갈 속도
+let clock = 0;
+let still = 0;
+let marks = [];
+let log = [];
+let boxes = [[12, 0], [14.5, 0], [13.2, 1]];
+
+const wave = () => 2 * Math.PI * Math.sqrt(option.rope / G);     // 한 번 흔들리는 시간
+// 명령을 반으로 나눠 반은 지금, 반은 반 번 흔들린 뒤에 준다. 두 흔들림이 서로 지워진다.
+function send(v) {
+  if (option.shaper) {
+    orders.push({ at: clock, v: v / 2 }, { at: clock + wave() / 2, v: v / 2 });
+  } else {
+    orders.push({ at: clock, v });
+  }
+}
+let asked = 0;
+function go(x) {
+  goal = Math.max(2, Math.min(WIDE - 2, x));
+  marks = [];
+  still = 0;
+  arrivedAt = null;
+}
+let arrivedAt = null;
+let result = [];
+function step(dt) {
+  clock += dt;
+  // 원래 명령: 사다리꼴 속도. 남은 거리에서 멈출 수 있는 만큼만 낸다
+  const left = goal - plan.x;
+  const most = Math.min(option.speed, Math.sqrt(2 * option.accel * Math.abs(left)));
+  const want = Math.abs(left) < 0.01 ? 0 : Math.sign(left) * most;
+  const next = plan.v + Math.max(-option.accel * dt, Math.min(option.accel * dt, want - plan.v));
+  plan.x += next * dt;
+  if (Math.abs(left) < 0.01 && Math.abs(next) < 0.03) {
+    plan.v = 0;
+    plan.x = goal;
+  } else {
+    plan.v = next;
+  }
+  if (plan.v !== asked) {
+    send(plan.v - asked);
+    asked = plan.v;
+  }
+  while (orders.some((o) => o.at <= clock)) {
+    const i = orders.findIndex((o) => o.at <= clock);
+    aim += orders[i].v;
+    orders.splice(i, 1);
+  }
+  const a = (aim - trolley.v) / dt;
+  trolley.v = aim;
+  trolley.x += aim * dt;
+  // 매달린 점이 a 로 가속할 때의 진자
+  load.w += (-G / option.rope * Math.sin(load.a) - a / option.rope * Math.cos(load.a) - option.damp * load.w * 4) * dt;
+  load.a += load.w * dt;
+}
+const plan = { x: 5, v: 0 };
+canvas.addEventListener('pointerdown', (e) => go(view.at(e.offsetX, e.offsetY).x));
+function layout() {
+  view.fit(WIDE, TALL + 9, 6);
+  view.y = 8;
+}
+addButton('왼쪽으로', () => go(5));
+addButton('오른쪽으로', () => go(35));
+addButton('흔들림 지우기 켜기 · 끄기', () => { option.shaper = option.shaper ? 0 : 1; });
+addButton('흔들림 멈추기', () => { load = { a: 0, w: 0 }; });
+
+function draw(dt) {
+  for (let i = 0; i < 10; i++) {
+    step(dt / 10);
+  }
+  const moving = Math.abs(aim) > 0.001 || orders.length > 0 || plan.v !== 0;
+  if (!moving && arrivedAt === null) {
+    arrivedAt = clock;
+    still = 0;
+  }
+  const off = Math.sin(load.a) * option.rope;
+  if (!moving) {
+    still = Math.max(still, Math.abs(load.a) * option.rope);
+    if (clock - arrivedAt > 3.5) {
+      result = [...result, { on: option.shaper, still }].slice(-4);
+      go(goal > WIDE / 2 ? random(4, 14) : random(26, 36));     // 저절로 다음 자리로
+    }
+  }
+  log = [...log, off].slice(-420);
+  clear('#eaf2f8');
+  view.start();
+  box(0, TALL, WIDE, 2, '#adb5bd');
+  for (const x of [0.6, WIDE - 1.4]) {
+    box(x, 1.5, 0.8, TALL - 1.5, '#f59f00');
+  }
+  box(0, 0.8, WIDE, 0.9, '#f59f00');
+  for (let x = 1; x < WIDE - 1; x += 2) {
+    line(x, 1.7, x + 1, 0.8, '#e67700', 0.12);
+  }
+  boxes.forEach(([x, n], i) => box(x, TALL - 1.7 * (n + 1), 2.4, 1.6, ['#4dabf7', '#69db7c', '#ffa94d'][i % 3], 0.1));
+  line(goal, TALL - 0.2, goal, TALL + 1.4, '#e03131', 0.3);
+  const [x, y] = [trolley.x + off, 2.4 + Math.cos(load.a) * option.rope];
+  ctx.globalAlpha = 0.25;
+  marks.push({ x, y });
+  marks = marks.slice(-240);
+  marks.forEach((m, i) => i % 6 === 0 && dot(m.x, m.y + 1, 0.14, '#1971c2'));
+  ctx.globalAlpha = 1;
+  line(trolley.x - 0.3, 2.3, x - 0.6, y, '#343a40', 0.09);
+  line(trolley.x + 0.3, 2.3, x + 0.6, y, '#343a40', 0.09);
+  box(trolley.x - 1, 1.5, 2, 0.9, '#343a40', 0.15);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-load.a);
+  box(-1.4, 0, 2.8, 1.8, '#c92a2a', 0.1);
+  for (let i = -1; i < 1.2; i += 0.5) {
+    line(i, 0.2, i, 1.6, '#a61e1e', 0.1);
+  }
+  ctx.restore();
+  view.end();
+  const gy = Math.min(height - 70, view.y + (TALL + 2.5) * view.zoom);
+  graph(10, gy, width - 20, height - gy - 8, '짐이 쏠린 거리 (m)', [{ color: option.shaper ? '#2f9e44' : '#e03131', values: log, size: 420 }], -3, 3);
+  panel(Math.max(10, view.x + 2.4 * view.zoom), view.y + 2.6 * view.zoom, ['한 번 흔들리는 시간 ' + wave().toFixed(2) + '초, 흔들림 지우기 ' + (option.shaper ? '켬' : '끔'),
+    moving ? '옮기는 중' : '멈춤. 아직 ±' + still.toFixed(2) + 'm 흔들림',
+    ...result.slice(-3).map((r) => ['지난번 ' + (r.on ? '켬' : '끔') + ': 멈춘 뒤 ±' + r.still.toFixed(2) + 'm', r.still < 0.15 ? '#2b8a3e' : '#e03131'])], 12);
+}
+
+### 다리에 걸리는 힘 (트러스 구조 계산)
+막대로 이은 다리에 짐을 올리면 막대마다 당기는지 누르는지, 얼마나 버티는지 계산해 색으로 보입니다. 이음매를 끌어 모양을 바꾸고, 트럭이 지나가게 해 보세요. 한계를 넘은 막대는 굵은 빨강으로 표시됩니다.
+@range load 10 400 10 짐 무게 (kN)
+@range area 5 80 1 막대 굵기 (㎠)
+@range show 1 200 1 휜 모습 키우기 (배)
+---
+const option = { load: 160, area: 24, show: 40 };
+
+const E = 200e6;                 // 강철이 늘어나는 정도(kN/㎡)
+const LIMIT = 235;               // 강철이 버티는 힘(N/㎟)
+let nodes = [];                  // { x, y(위쪽이 +), fix: 가로 · 세로로 묶였는지, road }
+let bars = [];
+let truck = -5;
+let driving = true;
+let hung = 3;
+let result = null;
+
+const BRIDGES = {
+  '프랫': (n) => ({ tops: Array.from({ length: n - 1 }, (_, i) => [(i + 1) * 5, 6]), diagonal: (i) => (i < n / 2 ? [1, 0] : [0, 1]) }),
+  '아치': (n) => ({ tops: Array.from({ length: n - 1 }, (_, i) => [(i + 1) * 5, 3 + 6 * Math.sin(Math.PI * (i + 1) / n)]), diagonal: (i) => (i < n / 2 ? [1, 0] : [0, 1]) }),
+  '낮은 다리': (n) => ({ tops: Array.from({ length: n - 1 }, (_, i) => [(i + 1) * 5, 3]), diagonal: (i) => (i % 2 ? [1, 0] : [0, 1]) })
+};
+// 아래 이음매 n+1 개, 위 이음매 n-1 개를 가로 · 세로 · 대각선 막대로 잇는다
+function make(name, n = 8) {
+  const { tops, diagonal } = BRIDGES[name](n);
+  nodes = [...Array.from({ length: n + 1 }, (_, i) => ({ x: i * 5, y: 0, fix: [i === 0, i === 0 || i === n], road: true })),
+    ...tops.map(([x, y]) => ({ x, y, fix: [false, false], road: false }))];
+  bars = [];
+  const up = (i) => n + i;                             // i(1~n-1) 번째 칸 위 이음매
+  const add = (a, b) => bars.push({ a, b, force: 0, stress: 0 });
+  for (let i = 0; i < n; i++) {
+    add(i, i + 1);
+    if (i > 0) {
+      add(i, up(i));
+    }
+    if (i > 0 && i < n - 1) {
+      add(up(i), up(i + 1));
+      const [low] = diagonal(i);
+      add(low ? up(i) : i, low ? i + 1 : up(i + 1));
+    }
+  }
+  add(0, up(1));
+  add(n, up(n - 1));
+  hung = Math.floor(n / 2);
+  layout();
+}
+function layout() {
+  if (!nodes.length) {
+    make('프랫');
+    return;
+  }
+  view.fit(44, 20, 24);
+  view.x += 2 * view.zoom;
+  view.y += 12 * view.zoom;
+}
+/* ---------- 구조 계산 (강성 행렬) ---------- */
+function solve(table, right) {
+  const n = right.length;
+  for (let c = 0; c < n; c++) {
+    let best = c;
+    for (let r = c + 1; r < n; r++) {
+      if (Math.abs(table[r][c]) > Math.abs(table[best][c])) {
+        best = r;
+      }
+    }
+    if (Math.abs(table[best][c]) < 1e-3) {
+      return null;                                     // 막대가 모자라 흔들거리는 모양
+    }
+    [table[c], table[best]] = [table[best], table[c]];
+    [right[c], right[best]] = [right[best], right[c]];
+    for (let r = c + 1; r < n; r++) {
+      const k = table[r][c] / table[c][c];
+      if (k) {
+        for (let j = c; j < n; j++) {
+          table[r][j] -= k * table[c][j];
+        }
+        right[r] -= k * right[c];
+      }
+    }
+  }
+  for (let r = n - 1; r >= 0; r--) {
+    for (let j = r + 1; j < n; j++) {
+      right[r] -= table[r][j] * right[j];
+    }
+    right[r] /= table[r][r];
+  }
+  return right;
+}
+// 이음매마다 받는 힘(아래로). 트럭의 두 바퀴는 걸친 두 이음매에 거리만큼 나눠 싣는다
+function loads() {
+  const down = Array(nodes.length).fill(0);
+  if (!driving) {
+    down[hung] = option.load;
+    return down;
+  }
+  const road = nodes.map((n, i) => ({ ...n, i })).filter((n) => n.road).sort((a, b) => a.x - b.x);
+  for (const [x, part] of [[truck, 0.6], [truck - 4.5, 0.4]]) {
+    const i = road.findIndex((n, k) => k < road.length - 1 && x >= n.x && x < road[k + 1].x);
+    if (i >= 0) {
+      const t = (x - road[i].x) / (road[i + 1].x - road[i].x);
+      down[road[i].i] += option.load * part * (1 - t);
+      down[road[i + 1].i] += option.load * part * t;
+    }
+  }
+  return down;
+}
+function calculate() {
+  const free = [];
+  nodes.forEach((n, i) => n.fix.forEach((f, k) => !f && free.push(i * 2 + k)));
+  const place = new Map(free.map((d, i) => [d, i]));
+  const table = free.map(() => new Float64Array(free.length));
+  const stiff = option.area / 1e4 * E;
+  for (const b of bars) {
+    const [p, q] = [nodes[b.a], nodes[b.b]];
+    b.long = Math.hypot(q.x - p.x, q.y - p.y) || 1e-6;
+    b.c = (q.x - p.x) / b.long;
+    b.s = (q.y - p.y) / b.long;
+    const dirs = [-b.c, -b.s, b.c, b.s];
+    const spots = [b.a * 2, b.a * 2 + 1, b.b * 2, b.b * 2 + 1].map((d) => place.get(d));
+    spots.forEach((r, i) => spots.forEach((c, j) => {
+      if (r !== undefined && c !== undefined) {
+        table[r][c] += stiff / b.long * dirs[i] * dirs[j];
+      }
+    }));
+  }
+  const down = loads();
+  const moved = solve(table, free.map((d) => (d % 2 ? -down[d >> 1] : 0)));
+  if (!moved) {
+    return null;
+  }
+  const shift = nodes.map((_, i) => [0, 1].map((k) => (place.has(i * 2 + k) ? moved[place.get(i * 2 + k)] : 0)));
+  for (const b of bars) {
+    const [p, q] = [shift[b.a], shift[b.b]];
+    b.force = stiff / b.long * ((q[0] - p[0]) * b.c + (q[1] - p[1]) * b.s);     // + 당김, - 누름
+    b.stress = b.force / option.area * 10;                                       // N/㎟
+  }
+  return { shift, down };
+}
+
+let held = null;
+dragView((x, y) => nodes.find((n) => !n.fix[1] && Math.hypot(n.x - x, -n.y - y) < 14 / view.zoom) || null, (n) => {
+  const p = view.at(mouse.x, mouse.y);
+  n.x = Math.max(0, Math.min(40, Math.round(p.x * 2) / 2));
+  n.y = n.road ? 0 : Math.max(0.5, Math.min(12, Math.round(-p.y * 2) / 2));
+  held = n;
+}, () => { held = null; });
+for (const name of Object.keys(BRIDGES)) {
+  addButton(name, () => make(name));
+}
+addButton('트럭 달리기', () => { driving = true; });
+addButton('짐 매달 곳 옮기기', () => {
+  driving = false;
+  hung = (hung + 1) % nodes.length;
+});
+addButton('막대 힘 복사', () => copyText('막대\t길이(m)\t힘(kN)\t응력(N/㎟)\n' + bars.map((b) => [b.a + 1 + '-' + (b.b + 1), b.long.toFixed(2), b.force.toFixed(1), b.stress.toFixed(1)].join('\t')).join('\n')));
+
+// 누름은 파랑, 당김은 주황, 한계에 가까울수록 진하게
+function colorOf(b) {
+  const t = Math.min(1, Math.abs(b.stress) / LIMIT);
+  return t >= 1 ? '#e00000' : b.force < 0 ? 'hsl(212,' + (30 + 60 * t) + '%,' + (78 - 42 * t) + '%)' : 'hsl(26,' + (35 + 65 * t) + '%,' + (78 - 34 * t) + '%)';
+}
+function draw(dt) {
+  if (driving) {
+    truck = truck > 50 ? -3 : truck + dt * 5;
+  }
+  result = calculate();
+  clear('#e8f4fb');
+  view.start();
+  const px = 1 / view.zoom;
+  box(-12, 0, 12.2, 9, '#8f9f86');
+  box(39.8, 0, 14, 9, '#8f9f86');
+  box(0.2, 4.6, 39.6, 4.4, '#9ccbe6');
+  const spot = (i) => {
+    const s = result ? result.shift[i] : [0, 0];
+    return { x: nodes[i].x + s[0] * option.show, y: -nodes[i].y - s[1] * option.show };
+  };
+  for (const b of bars) {
+    const [p, q] = [nodes[b.a], nodes[b.b]];
+    line(p.x, -p.y, q.x, -q.y, 'rgba(0,0,0,.08)', 2 * px);
+  }
+  ctx.lineCap = 'round';
+  for (const b of bars) {
+    const [p, q] = [spot(b.a), spot(b.b)];
+    const over = Math.abs(b.stress) >= LIMIT;
+    line(p.x, p.y, q.x, q.y, '#343a40', (4 + option.area / 12 + 1.5) * px);
+    line(p.x, p.y, q.x, q.y, result ? colorOf(b) : '#adb5bd', (4 + option.area / 12 + (over ? 5 : 0)) * px);
+    if (Math.abs(b.force) > 1 && view.zoom > 12) {
+      const a = Math.atan2(q.y - p.y, q.x - p.x);
+      ctx.save();
+      ctx.translate((p.x + q.x) / 2, (p.y + q.y) / 2);
+      ctx.rotate(Math.cos(a) < -0.01 ? a + Math.PI : a);
+      write(b.force.toFixed(0), 0, -11 * px, '#343a40', 11 * px, 'center');
+      ctx.restore();
+    }
+  }
+  nodes.forEach((n, i) => {
+    const p = spot(i);
+    dot(p.x, p.y, 5.5 * px, '#343a40');
+    dot(p.x, p.y, 3 * px, n === held ? '#e03131' : '#fff');
+    if (n.fix[1]) {
+      poly([{ x: n.x, y: 0.15 }, { x: n.x - 0.8, y: 1.4 }, { x: n.x + 0.8, y: 1.4 }], '#495057');
+    }
+  });
+  if (driving) {                                       // 트럭은 휜 길을 따라간다
+    const at = (x) => {
+      const i = Math.max(0, Math.min(7, nodes.findIndex((n, k) => n.road && nodes[k + 1]?.road && x < nodes[k + 1].x)));
+      const t = Math.max(0, Math.min(1, (x - nodes[i].x) / (nodes[i + 1].x - nodes[i].x || 1)));
+      return spot(i).y + (spot(i + 1).y - spot(i).y) * t;
+    };
+    const [front, rear] = [truck < 0 || truck > 40 ? 0 : at(truck), truck < 4.5 || truck > 44.5 ? 0 : at(truck - 4.5)];
+    ctx.save();
+    ctx.translate(truck, front - 0.2);
+    ctx.rotate(Math.atan2(front - rear, 4.5));
+    box(-6.2, -3.1, 4.9, 2.4, '#fff', 0.2);
+    box(-1.1, -2.5, 1.9, 1.8, '#1971c2', 0.3);
+    dot(0, -0.45, 0.5, '#212529');
+    dot(-4.5, -0.45, 0.5, '#212529');
+    ctx.restore();
+  } else {
+    const p = spot(hung);
+    arrow(p.x, p.y + 0.5, p.x, p.y + 3, '#c92a2a', 0.25);
+    write(option.load + 'kN', p.x + 0.7, p.y + 2.4, '#c92a2a', 14 * px);
+  }
+  view.end();
+  if (!result) {
+    panel(10, 10, [['막대가 모자라 모양이 무너집니다', '#e03131']]);
+    return;
+  }
+  const worst = bars.reduce((m, b) => (Math.abs(b.stress) > Math.abs(m.stress) ? b : m));
+  const use = Math.abs(worst.stress) / LIMIT * 100;
+  panel(10, 10, ['가장 힘든 막대 ' + (worst.a + 1) + '-' + (worst.b + 1) + ': ' + Math.abs(worst.force).toFixed(0) + 'kN ' + (worst.force < 0 ? '누름' : '당김'),
+    [use.toFixed(0) + '% 씀' + (use >= 100 ? ', 한계를 넘음' : ''), use >= 100 ? '#e03131' : use > 70 ? '#e67700' : '#2b8a3e'],
+    '가장 처진 곳 ' + (Math.max(...result.shift.map((s) => -s[1])) * 1000).toFixed(1) + 'mm',
+    '강철 ' + (bars.reduce((s, b) => s + b.long, 0) * option.area / 1e4 * 7.85).toFixed(2) + '톤']);
+  write('당김', width - 92, 18, '#d9480f', 13);
+  write('누름', width - 46, 18, '#1864ab', 13);
+}
+
+### 선반이 얼마나 휠까 (보 계산)
+선반이나 들보에 물건을 여러 개 올려 휜 모양, 기둥이 받는 힘, 가장 꺾이는 자리를 계산합니다. 물건과 받침을 끌어 옮겨 보세요. 재료와 두께를 바꾸면 안전한지 바로 나옵니다.
+@range long 0.5 8 0.1 길이 (m)
+@range thick 10 200 1 두께 (mm)
+@range deep 100 600 10 깊이 (mm)
+---
+const option = { long: 2.4, thick: 28, deep: 350 };
+
+// 이름: 휘기 어려운 정도(GPa), 버티는 힘(N/㎟), 무게(kg/㎥), 색
+const STUFF = { '소나무': [9, 30, 500, '#e8c48f'], '합판': [7, 25, 600, '#d9b27c'], '강철': [200, 235, 7850, '#a5b1bd'], '알루미늄': [69, 150, 2700, '#ced4da'], '유리': [70, 40, 2500, '#bfe3ee'] };
+let stuff = '소나무';
+let loads = [['책', 0.22, 25], ['화분', 0.5, 12], ['모니터', 0.78, 18]];    // 이름, 자리(0~1), kg
+let posts = [0.06, 0.94];        // 받침 자리
+const N = 120;                   // 선반을 나눠 계산하는 칸 수
+const COLORS = ['#4dabf7', '#69db7c', '#ffa94d', '#da77f2', '#ff8787', '#3bc9db'];
+const G = 9.81;
+
+/* ---------- 계산 ---------- */
+// 받침 둘로 떠받친 보: 힘의 균형으로 받침 힘을, 왼쪽부터 더해 꺾는 힘(모멘트)을 구하고, 두 번 더해(적분) 휜 모양을 얻는다
+function calculate() {
+  const [E, limit, density] = STUFF[stuff];
+  const L = option.long;
+  const t = option.thick / 1000;
+  const d = option.deep / 1000;
+  const I = d * t ** 3 / 12;
+  const own = density * t * d * G;                     // 1m 마다 제 무게(N)
+  const points = loads.map(([, at, kg]) => [at * L, kg * G]);
+  const [a, b] = [Math.min(...posts) * L, Math.max(...posts) * L];
+  const all = points.reduce((s, p) => s + p[1], 0) + own * L;
+  const right = (points.reduce((s, p) => s + p[1] * (p[0] - a), 0) + own * L * (L / 2 - a)) / (b - a);
+  const left = all - right;
+  const h = L / N;
+  const moment = Array.from({ length: N + 1 }, (_, i) => {
+    const x = i * h;
+    return (x > a ? left * (x - a) : 0) + (x > b ? right * (x - b) : 0) - own * x * x / 2 - points.reduce((s, p) => s + (x > p[0] ? p[1] * (x - p[0]) : 0), 0);
+  });
+  const slope = [0];
+  const down = [0];
+  for (let i = 1; i <= N; i++) {
+    slope.push(slope[i - 1] + (moment[i - 1] + moment[i]) / 2 * h / (E * 1e9 * I));
+    down.push(down[i - 1] + (slope[i - 1] + slope[i]) / 2 * h);
+  }
+  // 받침 두 곳에서 0 이 되게 기울기와 높이를 맞춘다
+  const at = (list, x) => {
+    const i = Math.min(N - 1, Math.floor(x / h));
+    return list[i] + (list[i + 1] - list[i]) * (x / h - i);
+  };
+  const tilt = (at(down, b) - at(down, a)) / (b - a);
+  const base = at(down, a);
+  const bent = down.map((v, i) => -(v - base - tilt * (i * h - a)) * 1000);    // mm, 아래로 처지면 +
+  const most = Math.max(...moment.map(Math.abs));
+  return { left, right, moment, bent, stress: most * (t / 2) / I / 1e6, limit, at, weight: own * L / G };
+}
+const beam = () => ({ x: Math.max(24, width * 0.07), w: width - Math.max(24, width * 0.07) * 2, y: height * 0.36 });
+const X = (t) => beam().x + beam().w * t;
+onDrag((x, y) => {
+  const i = loads.findIndex((l) => Math.abs(X(l[1]) - x) < 20 && y < beam().y + 30 && y > beam().y - 90);
+  if (i >= 0) {
+    return { load: loads[i], x: X(loads[i][1]), y };
+  }
+  const k = posts.findIndex((p) => Math.abs(X(p) - x) < 16 && y > beam().y);
+  return k >= 0 ? { k, x: X(posts[k]), y } : null;
+}, (h, x) => {
+  const t = Math.max(0, Math.min(1, (x - beam().x) / beam().w));
+  if (h.load) {
+    h.load[1] = +t.toFixed(3);
+  } else if (Math.abs(t - posts[1 - h.k]) > 0.08) {
+    posts[h.k] = t;
+  }
+});
+for (const name of Object.keys(STUFF)) {
+  addButton(name, () => { stuff = name; });
+}
+addButton('+ 물건', () => loads.push(['물건 ' + (loads.length + 1), +random(0.1, 0.9).toFixed(2), Math.round(random(5, 40))]));
+addButton('- 물건', () => loads.pop());
+tableButtons(['이름', '자리 (0~1)', '무게 (kg)'], () => (loads.length ? loads : [['책', 0.5, 20]]), (rows) => {
+  loads = rows.filter((r) => r[1] >= 0 && r[1] <= 1 && r[2] >= 0);
+});
+
+function draw() {
+  clear('#fbfaf7');
+  const r = calculate();
+  const b = beam();
+  const most = Math.max(...r.bent.map(Math.abs));
+  const show = Math.min(40, most / 1000 / option.long * b.w * 12) / (most || 1);        // 눈에 보이게 키우되 40px 까지만
+  const y = (t) => b.y + r.at(r.bent, t * option.long) * show;
+  const thick = Math.max(8, Math.min(34, option.thick / 1000 / option.long * b.w * 1.4));
+  for (const [i, p] of posts.entries()) {
+    poly([{ x: X(p), y: y(p) + thick }, { x: X(p) - 13, y: y(p) + thick + 24 }, { x: X(p) + 13, y: y(p) + thick + 24 }], '#495057');
+    const force = (p === Math.min(...posts) ? r.left : r.right) / G;
+    write(force.toFixed(1) + 'kg', X(p), y(p) + thick + 38, force < 0 ? '#e03131' : '#343a40', 13, 'center');
+    if (force < 0) {
+      write('들뜸', X(p), y(p) + thick + 54, '#e03131', 12, 'center');
+    }
+    line(X(i), 0, X(i), 0, '#fff');
+  }
+  const edge = Array.from({ length: 61 }, (_, i) => ({ x: X(i / 60), y: y(i / 60) }));
+  poly([...edge, ...edge.toReversed().map((p) => ({ x: p.x, y: p.y + thick }))], STUFF[stuff][3], '#6b5b45', 1);
+  loads.forEach(([name, at, kg], i) => {
+    const size = Math.max(26, Math.min(64, 15 * Math.cbrt(kg)));
+    box(X(at) - size / 2, y(at) - size, size, size, COLORS[i % COLORS.length], 5);
+    write(kg + 'kg', X(at), y(at) - size / 2, '#212529', 12, 'center');
+    write(name, X(at), y(at) - size - 10, '#495057', 12, 'center');
+  });
+  const use = r.stress / r.limit * 100;
+  const rule = option.long * 1000 / 300;                // 흔히 길이의 1/300 까지만 처지게 한다
+  panel(10, 10, [stuff + ' ' + option.long + 'm, 제 무게 ' + r.weight.toFixed(1) + 'kg',
+    ['가장 처진 곳 ' + most.toFixed(1) + 'mm (권장 ' + rule.toFixed(1) + 'mm 안)', most > rule ? '#e03131' : '#2b8a3e'],
+    [use >= 100 ? '부러집니다 (' + use.toFixed(0) + '%)' : '버티는 힘의 ' + use.toFixed(0) + '% 씀', use >= 100 ? '#e03131' : use > 50 ? '#e67700' : '#2b8a3e']]);
+  const gy = height * 0.66;
+  const gh = (height - gy - 8) / 2;
+  graph(b.x, gy, b.w, gh - 4, '꺾는 힘 (N·m)', [{ color: '#e8590c', values: r.moment }]);
+  graph(b.x, gy + gh, b.w, gh - 4, '처짐 (mm)', [{ color: '#1971c2', values: r.bent.map((v) => -v) }]);
+}
+
 ### 바람에 펄럭이는 천
 천을 잡아당겨 보세요. 세게 당기면 찢어집니다. Shift 를 누르고 그으면 잘립니다.
 @range wind 0 3 0.1 바람
@@ -255,301 +1121,6 @@ function loop(now) {
 }
 let frame = requestAnimationFrame(loop);
 
-### 공끼리 부딪혀 튕기기
-무게가 다른 공이 부딪히면 운동량을 나눠 갖습니다. 공을 끌어서 던질 수 있습니다.
-@range gravity 0 1500 50 중력
-@range bounce 0 100 1 튕기는 정도 (%)
----
-const option = { gravity: 600, bounce: 85 };
-
-let balls = [];
-let held = null;
-const add = (x = random(40, Math.max(50, width - 40)), y = 40) => {
-  const r = random(14, 38);
-  balls.push({ x, y, r, vx: random(-200, 200), vy: 0, mass: r * r, hue: random(0, 360) });
-};
-function layout() {
-  while (balls.length < 14) {
-    add(random(40, Math.max(50, width - 40)), random(40, Math.max(50, height - 40)));
-  }
-}
-addButton('+ 공', () => add());
-addButton('- 공', () => balls.pop());
-addButton('흔들기', () => {
-  for (const b of balls) {
-    b.vx += random(-500, 500);
-    b.vy -= random(200, 800);
-  }
-});
-onDrag((x, y) => balls.find((b) => Math.hypot(b.x - x, b.y - y) < b.r) || null, (b, x, y) => { held = { b, x, y }; }, () => { held = null; });
-
-function hit(a, b) {
-  const [dx, dy] = [b.x - a.x, b.y - a.y];
-  const gap = Math.hypot(dx, dy) || 0.01;
-  const over = a.r + b.r - gap;
-  if (over <= 0) {
-    return;
-  }
-  const [nx, ny] = [dx / gap, dy / gap];
-  const sum = a.mass + b.mass;
-  a.x -= nx * over * b.mass / sum;                 // 가벼운 쪽이 더 많이 비켜난다
-  a.y -= ny * over * b.mass / sum;
-  b.x += nx * over * a.mass / sum;
-  b.y += ny * over * a.mass / sum;
-  const speed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-  if (speed < 0) {
-    const push = -(1 + option.bounce / 100) * speed / sum;
-    a.vx -= push * b.mass * nx;
-    a.vy -= push * b.mass * ny;
-    b.vx += push * a.mass * nx;
-    b.vy += push * a.mass * ny;
-  }
-}
-
-function step(dt) {
-  const keep = option.bounce / 100;
-  for (const b of balls) {
-    if (held && held.b === b) {
-      b.vx = (held.x - b.x) * 12;
-      b.vy = (held.y - b.y) * 12;
-    } else {
-      b.vy += option.gravity * dt;
-    }
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-  }
-  for (let i = 0; i < balls.length; i++) {
-    for (let j = i + 1; j < balls.length; j++) {
-      hit(balls[i], balls[j]);
-    }
-  }
-  for (const b of balls) {
-    if (b.x < b.r || b.x > width - b.r) {
-      b.x = Math.max(b.r, Math.min(width - b.r, b.x));
-      b.vx *= -keep;
-    }
-    if (b.y < b.r || b.y > height - b.r) {
-      b.y = Math.max(b.r, Math.min(height - b.r, b.y));
-      b.vy *= -keep;
-      b.vx *= 0.98;
-    }
-  }
-}
-
-function draw(dt) {
-  for (let i = 0; i < 4; i++) {           // 잘게 나눠 계산해야 쌓여 있을 때 떨리지 않는다
-    step(dt / 4);
-  }
-  clear('#f4f6fa');
-  for (const b of balls) {
-    dot(b.x, b.y, b.r, 'hsl(' + b.hue + ' 65% 60%)');
-    dot(b.x - b.r * 0.3, b.y - b.r * 0.35, b.r * 0.22, 'rgba(255,255,255,.7)');
-  }
-}
-
-### 던진 공의 길 (포물선)
-끌어서 각도와 세기를 정하고 놓으면 날아갑니다. 바람과 공기 저항을 넣으면 길이 달라집니다.
-@range gravity 1 25 0.1 중력 (지구 9.8)
-@range wind -10 10 0.5 바람
-@range drag 0 0.05 0.001 공기 저항
----
-const option = { gravity: 9.8, wind: 0, drag: 0.004 };
-
-const METER = 9;                      // 1 m 를 몇 점으로 그릴지
-const aim = { x: 220, y: 200 };
-let flying = [];
-let marks = [];
-const start = () => ({ x: 40, y: height - 40 });
-dragPoints(() => [aim], null);
-addButton('던지기', shoot);
-addButton('지우기', () => { [flying, marks] = [[], []]; });
-
-function speed() {
-  const s = start();
-  return { vx: (aim.x - s.x) / 13, vy: (aim.y - s.y) / 13 };
-}
-function move(b, dt) {
-  const v = Math.hypot(b.vx - option.wind, b.vy);
-  b.vx -= (b.vx - option.wind) * v * option.drag * dt;
-  b.vy += option.gravity * dt - b.vy * v * option.drag * dt;
-  b.x += b.vx * METER * dt;
-  b.y += b.vy * METER * dt;
-}
-function shoot() {
-  flying.push({ ...start(), ...speed(), path: [], time: 0, top: 0 });
-}
-
-function draw(dt) {
-  clear('#dff1fb');
-  const s = start();
-  box(0, s.y, width, 40, '#9ccc65');
-  for (let m = 0; s.x + m * METER < width; m += 10) {
-    line(s.x + m * METER, s.y, s.x + m * METER, s.y + 6, '#558b2f');
-    write(m + 'm', s.x + m * METER, s.y + 18, '#33691e', 11, 'center');
-  }
-  const guess = { ...s, ...speed() };
-  for (let i = 0; i < 400 && guess.y <= s.y; i++) {          // 던지기 전에 갈 길을 미리 보인다
-    move(guess, 0.03);
-    if (i % 4 === 0) {
-      dot(guess.x, guess.y, 1.8, '#78909c');
-    }
-  }
-  arrow(s.x, s.y, aim.x, aim.y, '#e8590c', 3);
-  dot(aim.x, aim.y, 9, '#e8590c');
-  for (const b of flying) {
-    for (let i = 0; i < 4 && b.y <= s.y; i++) {
-      move(b, dt);
-      b.time += dt;
-    }
-    b.top = Math.max(b.top, (s.y - b.y) / METER);
-    b.path.push({ x: b.x, y: b.y });
-    b.path.slice(1).forEach((p, i) => line(b.path[i].x, b.path[i].y, p.x, p.y, '#ffb74d', 2));
-    dot(b.x, b.y, 9, '#c62828');
-    if (b.y > s.y) {
-      marks.push({ x: b.x, text: ((b.x - s.x) / METER).toFixed(1) + 'm, 높이 ' + b.top.toFixed(1) + 'm, ' + b.time.toFixed(1) + '초' });
-      b.done = true;
-    }
-  }
-  flying = flying.filter((b) => !b.done && b.path.length < 2000);
-  marks = marks.slice(-6);
-  marks.forEach((m, i) => {
-    dot(m.x, s.y, 5, '#c62828');
-    write(i + 1 + '. ' + m.text, 16, 22 + i * 20, '#37474f', 13);
-  });
-  const v = speed();
-  write('각도 ' + Math.round(Math.atan2(-v.vy, v.vx) * 180 / Math.PI) + '°, 속력 ' + Math.hypot(v.vx, v.vy).toFixed(0) + 'm/s', width - 16, 22, '#37474f', 14, 'right');
-}
-
-### 이중 진자 (조금만 달라도 딴판)
-처음 각도가 0.001도만 다른 진자 여럿이 금세 제각각 흔들립니다. 추를 끌어 놓아 보세요.
-@range count 1 30 1 진자 개수
-@range gap 0 1 0.001 처음 각도 차이 (도)
----
-const option = { count: 8, gap: 0.01 };
-
-let set = [];
-let [a1, a2] = [2.2, 2.4];
-let trail = [];
-function start() {
-  trail = [];
-  set = Array.from({ length: option.count }, (_, i) => [a1 + i * option.gap * Math.PI / 180, a2, 0, 0]);
-}
-addButton('처음부터', start);
-addButton('다른 자리에서', () => {
-  a1 = random(1.2, 3);
-  a2 = random(1.2, 3);
-  start();
-});
-let made = '';
-
-// 두 각도의 빨라지는 정도. 길이와 무게는 모두 1 로 둔다
-function change([p, q, v, w]) {
-  const g = 9.8;
-  const d = p - q;
-  const base = 3 - Math.cos(2 * d);
-  return [v, w,
-    (-3 * g * Math.sin(p) - g * Math.sin(p - 2 * q) - 2 * Math.sin(d) * (w * w + v * v * Math.cos(d))) / base,
-    2 * Math.sin(d) * (2 * v * v + 2 * g * Math.cos(p) + w * w * Math.cos(d)) / base];
-}
-// 룽게-쿠타 4차: 한 걸음에 네 번 살펴 에너지가 새지 않게 한다
-function step(s, h) {
-  const add = (k, t) => s.map((v, i) => v + k[i] * t);
-  const k1 = change(s);
-  const k2 = change(add(k1, h / 2));
-  const k3 = change(add(k2, h / 2));
-  const k4 = change(add(k3, h));
-  return s.map((v, i) => v + (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) * h / 6);
-}
-
-function draw(dt) {
-  const now = option.count + ',' + option.gap;
-  if (now !== made) {
-    start();
-    made = now;
-  }
-  clear('#10131a');
-  const size = Math.min(width, height) * 0.23;
-  const [cx, cy] = [width / 2, height * 0.45];
-  set = set.map((s) => {
-    for (let i = 0; i < 6; i++) {
-      s = step(s, dt / 3);
-    }
-    return s;
-  });
-  set.forEach((s, i) => {
-    const color = 'hsl(' + i / set.length * 300 + ' 80% 65%)';
-    const [x1, y1] = [cx + Math.sin(s[0]) * size, cy + Math.cos(s[0]) * size];
-    const [x2, y2] = [x1 + Math.sin(s[1]) * size, y1 + Math.cos(s[1]) * size];
-    line(cx, cy, x1, y1, color, 2);
-    line(x1, y1, x2, y2, color, 2);
-    dot(x1, y1, 5, color);
-    dot(x2, y2, 8, color);
-    if (i === 0) {
-      trail.push([x2, y2]);
-    }
-  });
-  trail = trail.slice(-240);
-  trail.forEach((p, i) => i && line(...trail[i - 1], ...p, 'rgba(255,120,120,' + i / trail.length * 0.8 + ')', 2));
-  dot(cx, cy, 5, '#fff');
-}
-
-### 용수철에 매단 추
-추를 끌었다 놓으면 흔들리다 멈춥니다. 오른쪽 그래프가 줄어드는 진동입니다. 화면의 부드러운 움직임에도 이 식을 씁니다.
-@range stiff 10 300 1 용수철 세기
-@range drag 0 20 0.1 멈추는 힘
-@range mass 0.5 5 0.1 추 무게
----
-const option = { stiff: 60, drag: 1.2, mass: 1 };
-
-const weight = { x: 0, y: 130 };
-let speed = 0;
-let held = false;
-let log = [];
-const rest = () => height * 0.42;
-addButton('당겼다 놓기', () => {
-  weight.y = 140;
-  speed = 0;
-});
-onDrag((x, y) => Math.abs(x - width * 0.22) < 40 && Math.abs(y - rest() - weight.y) < 34 ? weight : null, (w, x, y) => {
-  held = true;
-  w.y = Math.max(-rest() * 0.7, Math.min(height * 0.45, y));
-  speed = 0;
-}, () => { held = false; });
-
-function draw(dt) {
-  for (let i = 0; i < 8 && !held; i++) {
-    speed += (-option.stiff * weight.y - option.drag * speed) / option.mass * dt / 8;       // 늘어난 만큼 당기고, 빠른 만큼 붙잡는다
-    weight.y += speed * dt / 8;
-  }
-  log.unshift(weight.y);
-  log.length = Math.min(log.length, Math.max(2, Math.ceil(width * 0.3)));
-  clear('#fff');
-  const x = width * 0.22;
-  const y = rest() + weight.y;
-  box(x - 60, 0, 120, 14, '#495057');
-  ctx.strokeStyle = '#868e96';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x, 14);
-  for (let i = 1; i < 24; i++) {
-    ctx.lineTo(x + (i % 2 ? 18 : -18), 14 + (y - 40) * i / 24);
-  }
-  ctx.lineTo(x, y - 26);
-  ctx.stroke();
-  const size = 22 + option.mass * 4;
-  box(x - size, y - 26, size * 2, 52, '#e8590c', 6);
-  write(option.mass + 'kg', x, y, '#fff', 15, 'center');
-  line(width * 0.4, rest(), width - 10, rest(), '#dee2e6');
-  ctx.strokeStyle = '#1971c2';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  log.forEach((v, i) => ctx.lineTo(width * 0.4 + i * 2, rest() + v));
-  ctx.stroke();
-  const limit = 2 * Math.sqrt(option.stiff * option.mass);
-  const kind = option.drag < limit * 0.98 ? '흔들리다 멈춤' : option.drag > limit * 1.02 ? '느리게 돌아옴' : '가장 빨리 멈춤';
-  write(kind + ' (경계 ' + limit.toFixed(1) + ')', width - 16, 24, '#26303d', 15, 'right');
-}
-
 ### 별과 행성이 서로 끌기
 모든 물체가 서로 끌어당깁니다. 빈 곳을 끌면 그 방향으로 새 행성을 던집니다.
 @range gravity 0 3 0.1 끄는 힘
@@ -622,146 +1193,6 @@ function draw(dt) {
   if (from) {
     arrow(mouse.x, mouse.y, from.x, from.y, '#fff', 2);
   }
-}
-
-### 물결이 겹칠 때 (간섭)
-물결이 만나면 커지거나 사라집니다. 물결이 나오는 점을 끌거나 더해 보세요.
-@range length 16 100 1 물결 길이
-@range speed 0 4 0.1 빠르기
----
-const option = { length: 38, speed: 1.4 };
-
-const CELL = 4;
-const sources = [{ x: 250, y: 200 }, { x: 430, y: 200 }];
-const paper = document.createElement('canvas');
-const pen = paper.getContext('2d');
-let image = null;
-function layout() {
-  paper.width = Math.max(1, Math.ceil(width / CELL));
-  paper.height = Math.max(1, Math.ceil(height / CELL));
-  image = pen.createImageData(paper.width, paper.height);
-}
-dragPoints(() => sources);
-addButton('+ 물결', () => sources.length < 8 && sources.push({ x: random(40, width - 40), y: random(40, height - 40) }));
-addButton('- 물결', () => sources.length > 1 && sources.pop());
-
-function draw(dt, time) {
-  const wave = Math.PI * 2 / option.length;
-  for (let y = 0; y < paper.height; y++) {
-    for (let x = 0; x < paper.width; x++) {
-      let sum = 0;
-      for (const s of sources) {
-        const far = Math.sqrt((x * CELL - s.x) ** 2 + (y * CELL - s.y) ** 2);
-        sum += Math.sin(far * wave - time * option.speed * Math.PI * 2) * 14 / Math.sqrt(far + 60);
-      }
-      const v = sum / sources.length * 110;
-      const i = (y * paper.width + x) * 4;
-      image.data[i] = 40 + v * 0.7;
-      image.data[i + 1] = 110 + v;
-      image.data[i + 2] = 180 + v;
-      image.data[i + 3] = 255;
-    }
-  }
-  pen.putImageData(image, 0, 0);
-  ctx.drawImage(paper, 0, 0, paper.width * CELL, paper.height * CELL);
-  for (const s of sources) {
-    dot(s.x, s.y, 9, '#fff');
-    dot(s.x, s.y, 5, '#e8590c');
-  }
-}
-
-### 지나가는 사이렌 소리 (도플러)
-움직이는 차의 앞쪽은 소리가 높고 뒤쪽은 낮습니다. 소리보다 빠르면 원뿔 모양 충격파가 생깁니다.
-@range speed 0 2 0.05 빠르기 (소리의 몇 배)
----
-const option = { speed: 0.6 };
-
-const SOUND = 130;
-let car = 60;
-let rings = [];
-let wait = 0;
-const ear = { x: 420, y: 320 };
-dragPoints(() => [ear]);
-addButton('충격파', () => { option.speed = 1.5; });
-addButton('보통 차', () => { option.speed = 0.3; });
-
-function draw(dt) {
-  clear('#0e1726');
-  const y = height * 0.42;
-  car += option.speed * SOUND * dt;
-  if (car > width + 80) {
-    car = -60;
-    rings = [];
-  }
-  wait -= dt;
-  if (wait <= 0) {
-    rings.push({ x: car, r: 0 });
-    wait = 0.16;
-  }
-  for (const ring of rings) {
-    ring.r += SOUND * dt;
-    ctx.strokeStyle = 'rgba(116,192,252,' + Math.max(0, 1 - ring.r / 620) + ')';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(ring.x, y, ring.r, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  rings = rings.filter((r) => r.r < 620);
-  line(0, y + 16, width, y + 16, '#33415a', 2);
-  box(car - 26, y - 6, 52, 18, '#ff6b6b', 5);
-  box(car - 14, y - 17, 26, 13, '#ffa8a8', 4);
-  dot(car - 15, y + 13, 6, '#111');
-  dot(car + 15, y + 13, 6, '#111');
-  const toward = (ear.x - car) / Math.max(1, Math.hypot(ear.x - car, ear.y - y));
-  const pitch = 1 / (1 - option.speed * toward);
-  dot(ear.x, ear.y, 13, '#ffe8cc');
-  write(pitch < 0 ? '아직 안 들림' : '들리는 높이 ' + Math.round(440 * Math.min(9, pitch)) + 'Hz', ear.x, ear.y + 28, '#ffe8cc', 14, 'center');
-  write('원래 440Hz', 16, 24, '#8fa3c7', 14);
-}
-
-### 빛의 반사와 굴절
-빛이 물이나 유리로 들어가며 꺾입니다. 손전등을 끌어 각도를 바꿔 보세요. 어느 각도를 넘으면 모두 반사됩니다.
-@range top 1 2.5 0.01 위쪽 굴절률
-@range bottom 1 2.5 0.01 아래쪽 굴절률
----
-const option = { top: 1, bottom: 1.33 };
-
-const READY = { '공기 → 물': [1, 1.33], '물 → 공기': [1.33, 1], '공기 → 유리': [1, 1.52], '공기 → 다이아몬드': [1, 2.42] };
-const torch = { x: 200, y: 80 };
-for (const name of Object.keys(READY)) {
-  addButton(name, () => { [option.top, option.bottom] = READY[name]; });
-}
-dragPoints(() => [torch]);
-
-function draw() {
-  const y = height / 2;
-  clear('#101826');
-  box(0, 0, width, y, 'hsl(210 40% ' + (20 - option.top * 3) + '%)');
-  box(0, y, width, height - y, 'hsl(200 60% ' + (34 - option.bottom * 8) + '%)');
-  const cx = width / 2;
-  ctx.setLineDash([6, 6]);
-  line(cx, 20, cx, height - 20, 'rgba(255,255,255,.35)');
-  ctx.setLineDash([]);
-  const from = { x: torch.x, y: Math.min(torch.y, y - 10) };
-  const inAngle = Math.atan2(cx - from.x, y - from.y);
-  const sin = option.top / option.bottom * Math.sin(inAngle);               // 스넬의 법칙
-  const all = Math.abs(sin) > 1;
-  let back = 1;
-  const reach = Math.hypot(width, height);
-  if (!all) {
-    const out = Math.asin(sin);
-    const [ci, co] = [Math.cos(inAngle), Math.cos(out)];
-    const a = (option.top * ci - option.bottom * co) / (option.top * ci + option.bottom * co);
-    const b = (option.top * co - option.bottom * ci) / (option.top * co + option.bottom * ci);
-    back = (a * a + b * b) / 2;                                          // 프레넬 식: 반사되는 빛의 비율
-    line(cx, y, cx + Math.sin(out) * reach, y + co * reach, 'rgba(255,224,102,' + (1 - back) + ')', 5);
-    write('꺾인 각 ' + (out * 180 / Math.PI).toFixed(1) + '°', cx + 20, y + 40, '#ffe066', 15);
-  }
-  line(from.x, from.y, cx, y, '#ffe066', 5);
-  line(cx, y, cx + Math.sin(inAngle) * reach, y - Math.cos(inAngle) * reach, 'rgba(255,224,102,' + Math.max(0.08, back) + ')', 5);
-  dot(from.x, from.y, 13, '#ff922b');
-  write('들어온 각 ' + (Math.abs(inAngle) * 180 / Math.PI).toFixed(1) + '°', 16, 24, '#dfe6ee', 15);
-  write(all ? '모두 반사 (전반사)' : '반사 ' + (back * 100).toFixed(1) + '%, 통과 ' + ((1 - back) * 100).toFixed(1) + '%', 16, 48, all ? '#ff8787' : '#dfe6ee', 15);
 }
 
 ### 전기장 선
@@ -927,253 +1358,4 @@ function draw(dt) {
     dot(p.x, p.y, 8, 'hsl(205 85% ' + Math.min(78, 50 + Math.hypot(p.vx, p.vy) * 0.05) + '%)');
   }
   write('물방울 ' + drops.length + '개 · 누르고 있으면 붓습니다', 14, 22, '#5b6776', 13);
-}
-
-### 열이 퍼지는 모습
-뜨거운 곳에서 찬 곳으로 열이 번집니다. 누르고 문지르면 데우고, Shift 를 누르면 식힙니다.
-@range spread 1 24 1 퍼지는 빠르기
-@range cool 0 100 1 식는 빠르기
----
-const option = { spread: 10, cool: 8 };
-
-const COLS = 130;
-const ROWS = 84;
-let heat = new Float32Array(COLS * ROWS);
-let next = new Float32Array(COLS * ROWS);
-const paper = document.createElement('canvas');
-paper.width = COLS;
-paper.height = ROWS;
-const pen = paper.getContext('2d');
-const image = pen.createImageData(COLS, ROWS);
-let sign = 1;
-canvas.addEventListener('pointerdown', (e) => { sign = e.shiftKey ? -1 : 1; });
-const warm = (cx, cy, r, value) => {
-  for (let y = Math.max(0, cy - r); y <= Math.min(ROWS - 1, cy + r); y++) {
-    for (let x = Math.max(0, cx - r); x <= Math.min(COLS - 1, cx + r); x++) {
-      if (Math.hypot(x - cx, y - cy) <= r) {
-        heat[y * COLS + x] = value;
-      }
-    }
-  }
-};
-warm(35, 40, 13, 1);
-warm(90, 30, 8, 0.8);
-warm(88, 64, 10, -1);
-addButton('뜨거운 점', () => warm(Math.floor(random(10, COLS - 10)), Math.floor(random(10, ROWS - 10)), 9, 1));
-addButton('찬 점', () => warm(Math.floor(random(10, COLS - 10)), Math.floor(random(10, ROWS - 10)), 9, -1));
-addButton('모두 식히기', () => heat.fill(0));
-
-function draw(dt) {
-  if (mouse.down) {
-    warm(Math.floor(mouse.x / Math.max(1, width) * COLS), Math.floor(mouse.y / Math.max(1, height) * ROWS), 3, sign);
-  }
-  for (let n = 0; n < option.spread; n++) {          // 칸마다 이웃 넷의 평균 쪽으로 조금씩 다가간다
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        const i = y * COLS + x;
-        const sum = heat[x ? i - 1 : i] + heat[x < COLS - 1 ? i + 1 : i] + heat[y ? i - COLS : i] + heat[y < ROWS - 1 ? i + COLS : i];
-        next[i] = heat[i] + (sum - heat[i] * 4) * 0.2;
-      }
-    }
-    [heat, next] = [next, heat];
-  }
-  const keep = 1 - option.cool * 0.002 * dt * 60 * 0.1;
-  for (let i = 0; i < heat.length; i++) {
-    const v = heat[i] *= keep;
-    image.data[i * 4] = v > 0 ? 255 : 255 + v * 230;
-    image.data[i * 4 + 1] = v > 0 ? 250 - v * 220 : 250 + v * 130;
-    image.data[i * 4 + 2] = v > 0 ? 240 - v * 300 : 245;
-    image.data[i * 4 + 3] = 255;
-  }
-  pen.putImageData(image, 0, 0);
-  ctx.drawImage(paper, 0, 0, width, height);
-  if (mouse.over) {
-    const v = heat[Math.min(ROWS - 1, Math.floor(mouse.y / Math.max(1, height) * ROWS)) * COLS + Math.min(COLS - 1, Math.floor(mouse.x / Math.max(1, width) * COLS))];
-    write((20 + v * 80).toFixed(0) + '℃', mouse.x + 14, mouse.y - 14, '#000', 15);
-  }
-}
-
-### 줄을 끌면 따라오는 밧줄
-점들을 일정한 간격으로 붙들어 줄처럼 움직입니다. 끝을 끌거나 매단 곳을 옮겨 보세요.
-@range count 4 50 1 마디 수
-@range gravity 0 3000 50 중력
----
-const option = { count: 24, gravity: 1400 };
-
-let rope = [];
-let held = null;
-const pin = { x: 300, y: 50 };
-let pinned = true;
-addButton('놓기 · 매달기', () => { pinned = !pinned; });
-addButton('흔들기', () => {
-  for (const p of rope) {
-    p.px = p.x - random(4, 16);
-  }
-});
-onDrag((x, y) => Math.hypot(pin.x - x, pin.y - y) < 18 ? pin : rope.findLast((p) => Math.hypot(p.x - x, p.y - y) < 22) || null, (p, x, y) => {
-  if (p === pin) {
-    pin.x = x;
-    pin.y = y;
-  } else {
-    held = { p, x, y };
-  }
-}, () => { held = null; });
-
-function draw(dt) {
-  const gap = Math.max(1, Math.min(300, height * 0.6) / option.count);
-  if (rope.length !== option.count) {
-    rope = Array.from({ length: option.count }, (_, i) => ({ x: pin.x + i * gap * 0.8, y: pin.y + i * gap * 0.5, px: pin.x + i * gap * 0.8, py: pin.y + i * gap * 0.5 }));
-  }
-  for (const p of rope) {                       // 베를레 방식: 속도 대신 앞 자리를 기억한다
-    const [vx, vy] = [(p.x - p.px) * 0.995, (p.y - p.py) * 0.995];
-    [p.px, p.py] = [p.x, p.y];
-    p.x += vx;
-    p.y += vy + option.gravity * dt * dt;
-  }
-  for (let n = 0; n < 30; n++) {                // 간격을 되풀이해 맞출수록 덜 늘어난다
-    if (pinned) {
-      [rope[0].x, rope[0].y] = [pin.x, pin.y];
-    }
-    if (held) {
-      [held.p.x, held.p.y] = [held.x, held.y];
-    }
-    for (let i = 1; i < rope.length; i++) {
-      const [a, b] = [rope[i - 1], rope[i]];
-      const far = Math.hypot(b.x - a.x, b.y - a.y) || 0.01;
-      const fix = (far - gap) / far / 2;
-      const [dx, dy] = [(b.x - a.x) * fix, (b.y - a.y) * fix];
-      a.x += dx;
-      a.y += dy;
-      b.x -= dx;
-      b.y -= dy;
-    }
-    for (const p of rope) {
-      p.y = Math.min(p.y, height - 6);
-    }
-  }
-  clear('#fbf7ef');
-  ctx.strokeStyle = '#8d5524';
-  ctx.lineWidth = 7;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  for (const p of rope) {
-    ctx.lineTo(p.x, p.y);
-  }
-  ctx.stroke();
-  const end = rope[rope.length - 1];
-  dot(end.x, end.y, 15, '#c92a2a');
-  dot(pin.x, pin.y, 9, pinned ? '#343a40' : '#ced4da');
-}
-
-### 손을 뻗는 로봇 팔 (역기구학)
-잡을 곳을 정하면 관절마다 얼마나 굽혀야 하는지 거꾸로 구합니다. 캐릭터 팔다리에도 씁니다.
-@range joints 2 10 1 관절 수
----
-const option = { joints: 3 };
-
-let arm = [];
-const target = { x: 480, y: 160 };
-let auto = true;
-dragPoints(() => [target], () => { auto = false; });
-addButton('저절로 움직이기', () => { auto = !auto; });
-
-// 끝에서 뿌리로, 다시 뿌리에서 끝으로 길이를 맞춰 간다 (FABRIK)
-function reach(goal, root, length) {
-  for (let n = 0; n < 12; n++) {
-    Object.assign(arm[arm.length - 1], goal);
-    for (let i = arm.length - 2; i >= 0; i--) {
-      pullTo(arm[i], arm[i + 1], length);
-    }
-    Object.assign(arm[0], root);
-    for (let i = 1; i < arm.length; i++) {
-      pullTo(arm[i], arm[i - 1], length);
-    }
-  }
-}
-function pullTo(p, anchor, length) {
-  const far = Math.hypot(p.x - anchor.x, p.y - anchor.y) || 0.01;
-  p.x = anchor.x + (p.x - anchor.x) / far * length;
-  p.y = anchor.y + (p.y - anchor.y) / far * length;
-}
-
-function draw(dt, time) {
-  const root = { x: width / 2, y: height - 40 };
-  const length = Math.max(1, height * 0.85 / option.joints);
-  if (arm.length !== option.joints + 1) {
-    arm = Array.from({ length: option.joints + 1 }, (_, i) => ({ x: root.x + i * 3, y: root.y - i * length }));
-  }
-  if (auto) {
-    target.x = width / 2 + Math.cos(time * 0.9) * width * 0.3;
-    target.y = height * 0.45 + Math.sin(time * 1.7) * height * 0.28;
-  }
-  reach({ x: target.x, y: target.y }, root, length);
-  clear('#eef1f5');
-  box(root.x - 60, root.y + 4, 120, 40, '#495057', 6);
-  arm.slice(1).forEach((p, i) => {
-    ctx.lineCap = 'round';
-    line(arm[i].x, arm[i].y, p.x, p.y, '#f59f00', Math.max(8, 26 - i * 3));
-    ctx.lineCap = 'butt';
-  });
-  arm.forEach((p, i) => dot(p.x, p.y, Math.max(4, 11 - i), '#343a40'));
-  const end = arm[arm.length - 1];
-  const missed = Math.hypot(end.x - target.x, end.y - target.y) > 2;
-  dot(target.x, target.y, 8, missed ? '#e03131' : '#2f9e44');
-  const angles = arm.slice(1).map((p, i) => Math.round(Math.atan2(arm[i].y - p.y, p.x - arm[i].x) * 180 / Math.PI) + '°');
-  write('관절 각도 ' + angles.join(' · ') + (missed ? ' · 손이 닿지 않습니다' : ''), 14, 24, '#26303d', 14);
-}
-
-### 굴러가는 바퀴와 마찰
-경사를 바꾸면 미끄러지거나 멈춥니다. 공 · 통 · 고리 가운데 어느 것이 먼저 내려오는지 봅니다.
-@range slope 0 60 1 경사 (도)
-@range grip 0 1 0.01 마찰
----
-const option = { slope: 22, grip: 0.4 };
-
-const KINDS = [['공', 2 / 5, '#e03131'], ['통', 1 / 2, '#1971c2'], ['고리', 1, '#2f9e44'], ['상자', 0, '#f08c00']];
-let runs = [];
-const reset = () => { runs = KINDS.map(([name, k, color]) => ({ name, k, color, s: 0, v: 0, turn: 0, time: 0 })); };
-reset();
-addButton('다시 굴리기', reset);
-
-function draw(dt) {
-  clear('#fff');
-  const a = option.slope * Math.PI / 180;
-  const long = Math.min((width - 120) / Math.cos(a), (height - 150) / Math.max(0.05, Math.sin(a)));
-  const R = 18;
-  const top = { x: 50, y: 90 };
-  for (const r of runs) {
-    const pull = 9.8 * Math.sin(a);
-    const most = option.grip * 9.8 * Math.cos(a);
-    if (r.s < long - 30) {
-      if (r.name === '상자') {
-        r.v = Math.max(0, r.v + (pull - most) * dt);                       // 상자는 구르지 못하고 미끄러지기만 한다
-      } else {
-        const need = pull * r.k / (1 + r.k);                            // 미끄러지지 않으려면 필요한 마찰
-        r.v += (need <= most ? pull / (1 + r.k) : pull - most) * dt;
-        r.turn += (need <= most ? r.v : r.v * 0.5) * 50 / R * dt;
-      }
-      r.s += r.v * 50 * dt;
-      r.time += dt;
-    }
-  }
-  const at = (s, up) => ({ x: top.x + Math.cos(a) * s + Math.sin(a) * up, y: top.y + Math.sin(a) * s - Math.cos(a) * up });
-  poly([at(0, 0), at(long, 0), { x: top.x, y: at(long, 0).y }], '#e9ecef', '#868e96', 2);
-  for (const r of runs) {
-    const c = at(Math.min(r.s, long - 30) + 12, R);
-    ctx.globalAlpha = 0.85;
-    if (r.name === '상자') {
-      poly([at(r.s, 0), at(r.s + R * 2, 0), at(r.s + R * 2, R * 2), at(r.s, R * 2)], r.color);
-    } else {
-      ctx.strokeStyle = ctx.fillStyle = r.color;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r.name === '고리' ? R - 3 : R, 0, Math.PI * 2);
-      r.name === '고리' ? ctx.stroke() : ctx.fill();
-      line(c.x, c.y, c.x + Math.cos(r.turn) * R, c.y + Math.sin(r.turn) * R, '#fff', 3);
-    }
-    ctx.globalAlpha = 1;
-  }
-  [...runs].sort((p, q) => q.s - p.s || p.time - q.time).forEach((r, i) => {
-    write(i + 1 + '. ' + r.name + '  ' + r.time.toFixed(2) + '초', width - 16, 26 + i * 22, r.color, 15, 'right');
-  });
 }
