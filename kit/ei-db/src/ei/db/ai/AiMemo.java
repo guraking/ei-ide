@@ -121,8 +121,8 @@ public final class AiMemo {
   /** 이미 정한 것을 다시 묻는 질문을 가려내게 하는 글. 정해진 것과 질문을 잇는다. */
   private static final String TWICE = """
       정리를 보이기 전에 질문만 한 번 더 본다. 도구는 부르지 않고 정리도 다시 쓰지 않는다.
-      아래 질문 가운데 「정해진 것」 이 이미 답한 것을 다시 묻는 질문의 번호만 쓴다. 답을 들어도 만들 것이 달라지지 않으면 다시 묻는 것이다.
-      정해진 것에서 더 들어간 값 · 경우처럼 아직 답이 없는 것을 묻는 질문은 쓰지 않는다. 그런 질문뿐이면 「없음」 이라고만 쓴다.
+      아래 질문 가운데 「정해진 것」 이 이미 답한 것을 다시 묻는 질문의 번호만 쓴다. 묻는 것의 답이 「정해진 것」 에 적혀 있어야 다시 묻는 것이다.
+      정해진 것에서 더 들어간 값 · 경우처럼 아직 답이 없는 질문은 쓰지 않는다. 답이 없어도 다 받도록 만들 수 있다는 것은 답이 아니다. 그런 질문뿐이면 「없음」 이라고만 쓴다.
 
       정해진 것:
       %s
@@ -133,6 +133,16 @@ public final class AiMemo {
   private static final Pattern NUMBER = Pattern.compile("\\d{1,2}");
   /** 정리에 앞에서 말로 한 답을 옮겨 적게 하는 글의 앞머리. */
   private static final String UNSAID = "\n\n앞에서 말로 답한 것 가운데 아래 줄이 정리에 보이지 않는다. 이 일의 결과나 정할 것이 달라지는 것이면 정리에 적거나 묻고, 이 일과 상관없으면 둔다.\n- ";
+
+  private static final String BY_SENSE = "말끝이나 물음표로 정하지 않고 말 전체의 뜻으로 정한다. 묻는 꼴이거나 바람 · 사정만 적은 말이어도, 끝났을 때 프로그램이 달라져 있기를 바라는 말이면 만들거나 고쳐 달라는 것이다.";
+  private static final String MEANT = "\n\n[뜻 정하기] 만들거나 고쳐 달라는 말인지, 묻기만 하는 말인지 먼저 정한다. " + BY_SENSE + """
+
+      - 만들거나 고쳐 달라는 말이거나 어느 쪽인지 알 수 없으면 정리(md)를 쓴다. 아래 「답하는 꼴」 은 따르지 않는다.
+      - 묻기만 하는 말이면 정리를 쓰지 않고 아래 「답하는 꼴」 로 답한다.
+      """;
+  private static final String TALKED = "\n\n[뜻 정하기] 정리를 두고 한 말이다. 정리에서 물은 것에 답했거나, 바꾸거나 더하자는 말이면 그대로 반영해 정리(md)를 처음부터 끝까지 다시 쓴다. 묻기만 하는 말이면 정리를 쓰지 않고 묻는 것에 답한다. 둘 다면 정리를 다시 쓰면서 묻는 것의 답도 그 안에 적는다. " + BY_SENSE;
+  /** 정리를 쓸 말로 보았는데 말로만 답했을 때, 묻기만 한 말이었으면 그렇다고 할 수 있게 하는 글. */
+  private static final String OR_ASKED = "요청한 사람이 묻거나 인사만 했고 프로그램이 달라지기를 바란 것이 아니면 「그대로」 라고만 쓴다. " + BY_SENSE + " 그런 말이거나 앞의 정리에 답한 말이면 이렇게 한다: ";
 
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
@@ -346,9 +356,21 @@ public final class AiMemo {
   /** 되묻는 말. 정리를 두고 이야기하는 중에는 이런 말에만 정리 없이 답해도 된다. */
   private static final Pattern WONDER = Pattern.compile("[?？]|왜|무슨\\s*(?:뜻|말)|설명\\S*\\s*(?:해|좀)|알려\\s*(?:줘|주)");
 
-  /** 정리를 쓸 말인가. 설명 · 확인만 묻는 말이면 false. paper 는 지금 이야기하는 정리(없으면 null): 거기에 답하는 말이면 정리를 고쳐 써야 한다. */
+  /**
+   * 정리를 꼭 써야 하는 말인가. paper 는 지금 이야기하는 정리(없으면 null): 거기에 답하는 말이면 정리를 고쳐 써야 한다.
+   * false 는 설명하라는 뜻이 아니라 말만 보고는 모른다는 뜻이다. 그때는 {@link #meant} 를 붙여 AI 가 정하게 한다.
+   */
   public static boolean wants(String question, @Nullable Paper paper) {
-    return paper != null && !paper.done() ? !WONDER.matcher(Plan.withoutOthers(question)).find() : !Plan.explains(question, true);
+    return !talking(paper) ? !Plan.explains(question, true) && !AiMd.alone(question) : !Plan.explains(question, true) || !WONDER.matcher(Plan.withoutOthers(question)).find();
+  }
+
+  private static boolean talking(@Nullable Paper paper) { return paper != null && !paper.done(); }
+
+  /** 만들거나 고쳐 달라는 말인지 묻기만 하는 말인지 AI 가 뜻을 읽고 정하게 하는 글. 질문 뒤에 붙인다. 처음부터 정리를 써야 하는 말이면 빈 글. */
+  public static String meant(String question, @Nullable Paper paper) {
+    if (talking(paper)) return TALKED;
+    if (wants(question, paper)) return "";
+    return (Plan.onlyLook(question) ? "" : MEANT) + AiPrompt.EXPLAIN;
   }
 
   /**
@@ -365,8 +387,13 @@ public final class AiMemo {
       int size = msgs.size();
       AiCuts.note("정리 다시 받기", String.join(" / ", wrong));
       view.again("정리를 쓰는 중…");
-      Said s = second(wrong.equals(List.of(AiMd.AGAIN)) ? AiMd.AGAIN
+      boolean spoke = !AiMd.is(r.text()) && !AiMd.coded(r.text());
+      Said s = second(wrong.equals(List.of(AiMd.AGAIN)) ? (spoke ? OR_ASKED : "") + AiMd.AGAIN
                    : "앞의 정리에 빠진 것이 있다.\n\n- " + String.join("\n- ", wrong) + "\n\n바로잡아 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
+      if (spoke && s != null && !s.stopped() && SAME.matcher(s.text()).matches()) {
+        AiCuts.note("뜻 정하기", "AI 가 묻기만 한 말이라고 해서 정리 없이 앞의 답을 보임");
+        wants = false;
+      }
       boolean better = s != null && !s.stopped() && AiMd.is(s.text()) && (!AiMd.is(r.text()) || wrong(s.text(), question, was, wants).size() <= wrong.size());
       if (better) r = s;
       else back(size, r.text());
@@ -374,6 +401,7 @@ public final class AiMemo {
       if (s != null && s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
     if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants, told);
+    if (!wants) AiCuts.note("뜻 정하기", AiMd.is(r.text()) ? "만들거나 고쳐 달라는 말로 보고 정리를 씀" : "묻는 말로 보고 정리 없이 답함");
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
     if (bare.lines() > 0) AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");

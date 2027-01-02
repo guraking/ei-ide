@@ -126,6 +126,28 @@ public final class AiMemoCheck {
     s = memo(tools, "취소 표시로 보여요", one, one).settle("취소 표시로 보여요", true, two);
     has(s.notices().toString(), "정해진 것 가운데", "엑셀에는 넣지 않는다");
 
+    // 말만 보고 모르면 AI 가 뜻을 정한다. 정리를 쓰면 정리로, 말로 답하면 말로 받는다.
+    String unsure = "이 화면에서 납기일도 볼 수 있어?";
+    eq(AiMemo.wants(unsure, null), false);
+    has(AiMemo.meant(unsure, null), "뜻 정하기", "답하는 꼴");
+    no(AiMemo.meant("고치지 말고 원인만 봐줘", null), "뜻 정하기");
+    eq(AiMemo.meant(asked, null), "");
+    has(AiMemo.meant("2번이 무슨 뜻이야", p), "정리를 두고 한 말이다");
+    no(AiMemo.meant("2번이 무슨 뜻이야", p), "답하는 꼴");
+    eq(AiMemo.wants("이 버튼도 추가할 수 있어?", p), true);
+    has(memo(tools, unsure, MD, "그대로").settle(unsure, false, null).md(), "## 고칠 곳");
+    eq(memo(tools, unsure, "목록에 이미 있습니다.").settle(unsure, false, null).md(), null);
+    // 만들라는 말로 잘못 보았으면 AI 가 바로잡는다. 코드를 썼을 때는 정리를 다시 쓰게만 한다.
+    m = memo(tools, asked, "지금은 막지 않습니다.", "그대로");
+    s = m.settle(asked, true, null);
+    eq(s.md() + s.said().text(), "null지금은 막지 않습니다.");
+    eq(m.msgs().getLast().content(), "지금은 막지 않습니다.");
+    has(GOT.getLast(), "인사만 했고");
+    memo(tools, asked, CODE, MD).settle(asked, true, null);
+    no(GOT.get(1), "인사만 했고");
+    eq(AiMemo.wants("고마워", p.finished()), false);
+    has(AiMemo.meant("1번은 배열로", p), "정리를 두고 한 말이다");
+
     // 이미 정한 것을 다시 묻는 질문은 뺀다. 더 들어간 것을 묻는 질문은 둔다.
     String topic = MD.replaceAll("(?s)## 확인이.*", """
         ## 정해진 것

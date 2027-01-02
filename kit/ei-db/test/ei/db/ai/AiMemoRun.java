@@ -64,7 +64,7 @@ public final class AiMemoRun {
       String text = (paper == was || go == AiMd.Go.GO ? "" : AiMd.edited(paper.md())) + question;
       if (code && !AiMd.agreed(paper.md(), question).equals(paper.md())) paper = AiMemo.saved(paper, AiMd.agreed(paper.md(), question), question, work.resolve("정리"), LocalDate.now());
       if (code) text += AiMd.go(paper.md()) + AnswerWhole.CHANGE + AiMd.STEP;
-      else if ((paper == null || paper.done()) && !wants) text += AiPrompt.EXPLAIN;
+      else text += AiMemo.meant(question, paper);
       msgs.add(AiChat.Message.user(text));
       AiMemo line = new AiMemo(engine.port(), effort, context, tools, stop, view(work), msgs);
       StringBuilder out = new StringBuilder();
