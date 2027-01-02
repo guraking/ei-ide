@@ -49,6 +49,8 @@ public class AiCheck {
     eq(AiEngine.drafts(12_600 * mb, draft, List.of(sixteen)), false);
     eq(AiEngine.drafts(10_800 * mb, null, List.of(sixteen)), false);
     eq(AiEngine.drafts(10_800 * mb, draft, List.of()), false);
+    // 남는 카드가 있으면 큰 모델 카드들 다음 번호, 없으면 카드가 몇 개든 가장 큰 카드 하나.
+    eq(List.of(AiEngine.draftDevice(true, 1), AiEngine.draftDevice(false, 2), AiEngine.draftDevice(false, 1)), List.of("CUDA1", "CUDA0", "CUDA0"));
     // 빠진 까닭: 카드에서 비운 자리(여유 1 GB 포함)와 비어 있는 자리.
     eq(AiEngine.noDraft(12_288 * mb, 2_048 * mb, List.of(sixteen)), "그래픽 메모리가 모자랍니다. 16.0 GB 가 비어 있어야 하는데 16.0 GB 비어 있었습니다.");
     eq(AiEngine.noDraft(12_288 * mb, 2_048 * mb, List.of()), "보조 모델은 그래픽 카드로 켰을 때만 씁니다.");
