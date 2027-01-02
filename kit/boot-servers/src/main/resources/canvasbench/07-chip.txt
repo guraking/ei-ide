@@ -1,0 +1,1676 @@
+## 반도체 · 품질 검사
+
+### 웨이퍼 맵 (칩을 누르면 상세 창)
+칩마다 판정 색을 칠하고, 칩을 누르면 무슨 칩인지 · 왜 불량인지 · 측정값과 규격 · 같은 자리의 다른 웨이퍼 결과가 창으로 뜹니다. 창이 떠 있을 때 화살표 키로 옆 칩을 넘겨 봅니다. 오른쪽 목록을 누르면 그 불량만 남습니다.
+@range chipWidth 4 20 0.5 칩 가로 (mm)
+@range chipHeight 4 20 0.5 칩 세로 (mm)
+@range edge 0 8 0.5 가장자리 못 쓰는 폭 (mm)
+---
+const option = { chipWidth: 8, chipHeight: 10, edge: 3 };
+
+const LOT = 'LOT-0412';
+const WAFERS = 8;
+const RADIUS = 150;              // 300mm 웨이퍼
+// 판정 코드: 이름, 색
+const BINS = [
+  ['Pass', '#51cf66'], ['누설 전류', '#e03131'], ['동작 안 함', '#343a40'], ['속도 미달', '#f59f00'], ['접촉 불량', '#1c7ed6'], ['외관 긁힘', '#ae3ec9']
+];
+// 검사 항목: 이름, 단위, 아래 규격, 위 규격, 어느 판정으로 이어지나
+const ITEMS = [
+  ['누설 전류', '㎂', 0, 12, 1], ['동작 전압', 'V', 0.95, 1.15, 2], ['최고 속도', 'GHz', 3.1, 4.2, 3], ['접촉 저항', 'Ω', 0.2, 1.6, 4], ['온도 상승', '℃', 0, 38, 1]
+];
+let wafers = [];                 // 웨이퍼마다 Map('열,행' → 칩)
+let now = 0;
+let only = null;                 // 이 판정만 보기
+let chosen = null;
+let hover = null;
+let pressed = null;
+let made = '';
+
+/* ---------- 자료 ---------- */
+// 서버에서 받은 자료로 바꾸려면 chips 에 { col, row, bin, values } 를 넣으면 된다
+function makeWafers() {
+  const repeat = [3, -4];                             // 마스크 흠집: 모든 웨이퍼의 같은 자리
+  wafers = Array.from({ length: WAFERS }, (_, n) => {
+    const chips = new Map();
+    const cluster = { x: random(-70, 70), y: random(-70, 70), r: n % 3 === 0 ? random(20, 40) : 0 };
+    const scratch = n % 4 === 1 ? { angle: random(0, Math.PI), off: random(-50, 50) } : null;
+    for (const { col, row } of places()) {
+      const x = col * option.chipWidth;
+      const y = row * option.chipHeight;
+      const far = Math.hypot(x, y) / RADIUS;
+      let bin = 0;
+      if (col === repeat[0] && row === repeat[1]) {
+        bin = 4;
+      } else if (scratch && Math.abs(x * Math.sin(scratch.angle) - y * Math.cos(scratch.angle) - scratch.off) < 4 && Math.abs(x * Math.cos(scratch.angle) + y * Math.sin(scratch.angle)) < 70) {
+        bin = 5;
+      } else if (Math.hypot(x - cluster.x, y - cluster.y) < cluster.r && Math.random() < 0.7) {
+        bin = 1;
+      } else if (far > 0.86 && Math.random() < 0.3) {
+        bin = 3;
+      } else if (Math.random() < 0.03) {
+        bin = 1 + Math.floor(Math.random() * 4);
+      }
+      chips.set(col + ',' + row, { col, row, bin, values: measure(bin), recheck: false });
+    }
+    return chips;
+  });
+}
+// 웨이퍼 안에 네 모서리가 모두 들어오는 칩 자리. 가운데 칩이 0, 0
+function places() {
+  const out = [];
+  const { chipWidth: w, chipHeight: h } = option;
+  const r = RADIUS - option.edge;
+  for (let row = -Math.ceil(r / h); row <= r / h; row++) {
+    for (let col = -Math.ceil(r / w); col <= r / w; col++) {
+      if (Math.hypot((Math.abs(col) + 0.5) * w, (Math.abs(row) + 0.5) * h) <= r) {
+        out.push({ col, row });
+      }
+    }
+  }
+  return out;
+}
+// 정상이면 규격 안, 불량이면 그 판정으로 이어지는 항목이 규격을 벗어난 값
+function measure(bin) {
+  return ITEMS.map(([, , low, high, cause]) => {
+    const wide = high - low;
+    return bin && cause === bin ? (bin === 3 || bin === 2 ? low - wide * random(0.08, 0.4) : high + wide * random(0.08, 0.5)) : low + wide * random(0.2, 0.75);
+  });
+}
+// 칩 크기를 바꾸면 자료를 새로 만든다
+function refresh() {
+  const size = [option.chipWidth, option.chipHeight, option.edge].join();
+  if (made !== size) {
+    made = size;
+    hover = null;
+    modal.close();
+    makeWafers();
+  }
+}
+refresh();
+const chips = () => wafers[now];
+const nameOf = (c) => 'X' + c.col + ' Y' + c.row;
+const isBad = (v, item) => v < item[2] || v > item[3];
+
+/* ---------- 만지기 ---------- */
+const side = () => (width > 560 ? 190 : 0);            // 오른쪽 목록 폭
+function layout() {
+  const size = Math.min(width - side(), height - 74);
+  view.zoom = Math.max(0.2, (size - 28) / (RADIUS * 2));
+  view.x = (width - side()) / 2;
+  view.y = (height - 74) / 2;
+}
+function chipAt(px, py) {
+  const p = view.at(px, py);
+  return px < width - side() && py < height - 74
+    ? chips().get(Math.round(p.x / option.chipWidth) + ',' + Math.round(p.y / option.chipHeight)) || null : null;
+}
+const legend = () => BINS.map((b, i) => ({ i, x: width - side() + 6, y: 96 + i * 26, w: side() - 16, h: 24 }));
+const thumbs = () => wafers.map((_, i) => ({ i, x: 10 + i * Math.min(66, (width - 20) / WAFERS), y: height - 68, w: Math.min(60, (width - 20) / WAFERS - 4), h: 62 }));
+const inside = (list, x, y) => list.find((a) => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h);
+
+canvas.addEventListener('pointerdown', (e) => { pressed = { x: e.offsetX, y: e.offsetY }; });
+canvas.addEventListener('pointermove', (e) => { hover = chipAt(e.offsetX, e.offsetY); });
+canvas.addEventListener('pointerleave', () => { hover = null; });
+canvas.addEventListener('pointerup', (e) => {
+  const [x, y] = [e.offsetX, e.offsetY];
+  if (!pressed || Math.hypot(x - pressed.x, y - pressed.y) > 4) {
+    return;                                            // 화면을 끈 것
+  }
+  const row = side() && inside(legend(), x, y);
+  const thumb = inside(thumbs(), x, y);
+  if (row) {
+    only = only === row.i ? null : row.i;
+  } else if (thumb) {
+    now = thumb.i;
+  } else if (chipAt(x, y)) {
+    showChip(chipAt(x, y));
+  }
+});
+dragView();
+onKey((key) => {
+  const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  if (step && modal.now && chosen) {
+    const next = chips().get(chosen.col + step[0] + ',' + (chosen.row + step[1]));
+    if (next) {
+      showChip(next);
+    }
+    return true;
+  }
+  return false;
+});
+addButton('처음 크기', layout);
+addButton('새 자료 만들기', () => { modal.close(); makeWafers(); });
+// 지금 웨이퍼를 표로 내보내거나, 내 판정 자료를 붙여 넣는다
+tableButtons(['열', '행', '판정(0~5)'], () => [...chips().values()].map((c) => [c.col, c.row, c.bin]), (rows) => {
+  const mine = new Map();
+  for (const [col, row, bin] of rows) {
+    if (BINS[bin]) {
+      mine.set(col + ',' + row, { col, row, bin, values: measure(bin), recheck: false });
+    }
+  }
+  if (mine.size) {
+    wafers[now] = mine;
+  }
+});
+
+/* ---------- 상세 창 ---------- */
+function showChip(chip) {
+  chosen = chip;
+  modal.open({ title: LOT + ' · ' + (now + 1) + '번 웨이퍼 · 칩 ' + nameOf(chip), w: 520, h: 396, draw: drawDetail });
+}
+function nextBad(step) {
+  const bad = [...chips().values()].filter((c) => c.bin && (only === null || !only || c.bin === only));
+  if (bad.length) {
+    const at = bad.indexOf(chosen);
+    showChip(bad[at < 0 ? 0 : (at + step + bad.length) % bad.length]);
+  }
+}
+function drawDetail(x, y, w, h) {
+  const [name, color] = BINS[chosen.bin];
+  box(x, y, 92, 26, color, 5);
+  write(chosen.bin ? 'Fail' : 'Pass', x + 46, y + 13, '#fff', 14, 'center');
+  write(chosen.bin ? '판정 ' + chosen.bin + ', ' + name : '모든 항목이 규격 안', x + 104, y + 13, '#26303d', 14);
+  const far = Math.hypot(chosen.col * option.chipWidth, chosen.row * option.chipHeight);
+  write('가운데에서 ' + far.toFixed(1) + 'mm' + (far > RADIUS * 0.8 ? ', 가장자리' : ''), x + w, y + 13, '#7b8794', 12, 'right');
+
+  // 측정값: 규격 범위 가운데 어디쯤인지 막대로 보인다
+  const top = y + 44;
+  const barX = x + w * 0.45;
+  const barW = w * 0.55;
+  write('측정 항목', x, top, '#7b8794', 12);
+  write('값', barX - 14, top, '#7b8794', 12, 'right');
+  write('규격', barX + barW * 0.5, top, '#7b8794', 12, 'center');
+  ITEMS.forEach((item, i) => {
+    const [label, unit, low, high] = item;
+    const v = chosen.values[i];
+    const bad = isBad(v, item);
+    const ly = top + 26 + i * 30;
+    line(x, ly - 15, x + w, ly - 15, '#edf0f3');
+    write(label, x, ly, '#26303d', 13);
+    write(v.toFixed(2) + unit, barX - 14, ly, bad ? '#e03131' : '#26303d', 13, 'right');
+    const at = (n) => barX + barW * (0.2 + 0.6 * (n - low) / (high - low));
+    box(barX, ly - 3, barW, 6, '#edf0f3', 3);
+    box(at(low), ly - 3, at(high) - at(low), 6, '#b2f2bb', 3);
+    write(String(low), at(low), ly + 10, '#98a2ad', 10, 'center');
+    write(String(high), at(high), ly + 10, '#98a2ad', 10, 'center');
+    dot(Math.max(barX, Math.min(barX + barW, at(v))), ly, 5, bad ? '#e03131' : '#2b8a3e');
+  });
+
+  // 같은 자리에서 다른 웨이퍼는 어땠나. 모두 불량이면 마스크나 설비 쪽 문제다
+  const ry = top + 26 + ITEMS.length * 30 + 12;
+  const same = wafers.map((m) => m.get(chosen.col + ',' + chosen.row));
+  const bad = same.filter((c) => c && c.bin).length;
+  write('같은 자리의 다른 웨이퍼', x, ry, '#7b8794', 12);
+  write(bad + ' / ' + WAFERS + ' 불량' + (bad > WAFERS / 2 ? ', 이 자리에서 되풀이됨' : ''), x + w, ry, bad > WAFERS / 2 ? '#e03131' : '#7b8794', 12, 'right');
+  same.forEach((c, i) => {
+    const bw = (w - 7 * 6) / WAFERS;
+    const bx = x + i * (bw + 6);
+    box(bx, ry + 14, bw, 28, c ? BINS[c.bin][1] : '#e9ecef', 4);
+    write(i + 1 + '번', bx + bw / 2, ry + 28, c ? '#fff' : '#adb5bd', 12, 'center');
+    if (i === now) {
+      ctx.strokeStyle = '#1971c2';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx - 2, ry + 12, bw + 4, 32);
+    }
+    if (c) {
+      modal.areas.push({ x: bx, y: ry + 14, w: bw, h: 28, action: () => { now = i; showChip(c); } });
+    }
+  });
+  const by = y + h - 30;
+  modal.button('이전 불량', x, by, 84, () => nextBad(-1));
+  modal.button('다음 불량', x + 92, by, 84, () => nextBad(1));
+  modal.button(chosen.recheck ? '재검사 표시됨' : '재검사 표시', x + w - 200, by, 112, () => { chosen.recheck = !chosen.recheck; }, chosen.recheck);
+  modal.button('닫기', x + w - 80, by, 80, modal.close);
+}
+
+/* ---------- 그리기 ---------- */
+function drawWafer(map, x, y, scale, detail) {
+  dot(x, y, RADIUS * scale, '#dfe4ea');
+  poly([{ x: x - 5 * scale, y: y + RADIUS * scale + 1 }, { x, y: y + (RADIUS - 6) * scale }, { x: x + 5 * scale, y: y + RADIUS * scale + 1 }], '#fff');   // 방향을 잡는 홈
+  const w = option.chipWidth * scale;
+  const h = option.chipHeight * scale;
+  const gap = detail ? Math.min(1, w * 0.08) : 0;
+  for (const c of map.values()) {
+    ctx.globalAlpha = only === null || c.bin === only ? 1 : 0.13;
+    ctx.fillStyle = BINS[c.bin][1];
+    ctx.fillRect(x + (c.col - 0.5) * w + gap, y + (c.row - 0.5) * h + gap, w - gap * 2, h - gap * 2);
+  }
+  ctx.globalAlpha = 1;
+}
+function frameChip(c, color, thick) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = thick;
+  ctx.strokeRect(view.x + (c.col - 0.5) * option.chipWidth * view.zoom, view.y + (c.row - 0.5) * option.chipHeight * view.zoom, option.chipWidth * view.zoom, option.chipHeight * view.zoom);
+}
+function draw() {
+  refresh();
+  clear('#fff');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width - side(), height - 74);
+  ctx.clip();
+  drawWafer(chips(), view.x, view.y, view.zoom, true);
+  for (const c of chips().values()) {
+    if (c.recheck) {
+      frameChip(c, '#1864ab', 2);
+    }
+  }
+  if (modal.now && chosen) {
+    frameChip(chosen, '#1864ab', 3);
+  } else if (hover) {
+    frameChip(hover, '#212529', 2);
+  }
+  ctx.restore();
+
+  const list = [...chips().values()];
+  const good = list.filter((c) => !c.bin).length;
+  if (side()) {
+    const x = width - side() + 10;
+    write(LOT + ' ' + (now + 1) + '번', x, 20, '#26303d', 15);
+    write('수율 ' + (good / list.length * 100).toFixed(1) + '%', x, 46, '#2b8a3e', 20);
+    write('칩 ' + list.length + '개, 재검사 ' + list.filter((c) => c.recheck).length + '개', x, 72, '#7b8794', 12);
+    for (const a of legend()) {
+      const n = list.filter((c) => c.bin === a.i).length;
+      if (only === a.i) {
+        box(a.x, a.y, a.w, a.h, '#e7f0fa', 4);
+      }
+      box(a.x + 6, a.y + 6, 12, 12, BINS[a.i][1], 2);
+      write(BINS[a.i][0], a.x + 26, a.y + 12, '#26303d', 13);
+      write(String(n), a.x + a.w - 6, a.y + 12, '#495057', 13, 'right');
+    }
+  }
+  line(0, height - 74, width, height - 74, '#e4e8ed');
+  for (const t of thumbs()) {
+    if (t.i === now) {
+      box(t.x, t.y, t.w, t.h, '#e7f0fa', 5);
+    }
+    const r = Math.min(t.w, 48) / 2 - 2;
+    drawWafer(wafers[t.i], t.x + t.w / 2, t.y + 25, r / RADIUS, false);
+    const all = [...wafers[t.i].values()];
+    write(t.i + 1 + '번 ' + (all.filter((c) => !c.bin).length / all.length * 100).toFixed(0) + '%', t.x + t.w / 2, t.y + 54, '#495057', 10, 'center');
+  }
+  if (hover && !modal.now) {
+    // 마우스를 올리면: 이름, 판정, 규격을 벗어난 항목
+    const wrong = ITEMS.map((item, i) => [item, hover.values[i]]).filter(([item, v]) => isBad(v, item));
+    const lines = ['칩 ' + nameOf(hover), [hover.bin ? 'Fail, ' + BINS[hover.bin][0] : 'Pass', hover.bin ? '#e03131' : '#2b8a3e'],
+      ...wrong.map(([item, v]) => item[0] + ' ' + v.toFixed(2) + item[1] + ' (규격 ' + item[2] + '~' + item[3] + ')'), ['누르면 자세히', '#7b8794']];
+    balloon(lines);
+  }
+  modal.draw();
+}
+
+### 칩 배치 겹침 검사 (누르면 무슨 칩인지)
+기판 위에 놓인 칩끼리 겹친 부분만 빨갛게 보입니다. 칩에 마우스를 올리면 이름이, 누르면 크기 · 자리 · 어느 칩과 얼마나 겹쳤는지가 창으로 뜹니다. 칩은 끌 때만 움직입니다. 좌표 표를 붙여 넣으면 내 배치로 검사합니다.
+@range gap 0 5 0.1 칩 사이에 두어야 할 틈 (mm)
+@range grid 0 5 0.5 끌 때 맞출 눈금 (mm, 0 이면 끔)
+---
+const option = { gap: 0.5, grid: 0.5 };
+
+// 이름, 종류, x, y, 가로, 세로 (mm). 왼쪽 위가 0, 0
+const BOARD = [160, 100];
+const KINDS = ['프로세서', '메모리', '전원', '저항', '콘덴서', '커넥터'];
+function sample(crowded) {
+  const list = [['U1', '프로세서', 62, 34, 30, 30]];
+  for (let i = 0; i < 4; i++) {
+    list.push(['M' + (i + 1), '메모리', 100, 12 + i * 20 - (crowded && i === 2 ? 4 : 0), 22, 14]);
+  }
+  for (let i = 0; i < 3; i++) {
+    list.push(['P' + (i + 1), '전원', 10 + i * 17 - (crowded && i === 1 ? 3 : 0), 74, 14, 16]);
+  }
+  for (let i = 0; i < 14; i++) {
+    list.push(['R' + (i + 1), '저항', 12 + i % 7 * 6.5, 14 + Math.floor(i / 7) * 9 + (crowded && i === 9 ? -6.5 : 0), 4, 2]);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const far = crowded && i % 5 === 0 ? 17.5 : 23;
+    list.push(['C' + (i + 1), '콘덴서', +(77 + Math.cos(a) * far - 1.5).toFixed(1), +(49 + Math.sin(a) * far - 1.5).toFixed(1), 3, 3]);
+  }
+  list.push(['J1', '커넥터', 138, 20, 18, 46], ['J2', '커넥터', 4, 36, 12, 30], ['J3', '커넥터', crowded ? 118 : 108, 86, 40, 10]);
+  return list;
+}
+let chips = sample(true).map(toChip);
+let chosen = null;
+let hits = [];
+let pressed = null;
+
+function toChip([name, kind, x, y, w, h]) {
+  return { name, kind, x, y, w, h };
+}
+function layout() {
+  view.fit(...BOARD, 24);
+}
+/* ---------- 겹침 찾기 ---------- */
+// 왼쪽 끝 순서로 줄 세우면, 오른쪽으로 지나친 칩부터는 더 볼 필요가 없다. 칩이 수천 개여도 빠르다.
+function findHits() {
+  const list = [...chips].sort((a, b) => a.x - b.x);
+  const out = [];
+  list.forEach((a, i) => {
+    for (let k = i + 1; k < list.length && list[k].x < a.x + a.w + option.gap; k++) {
+      const b = list[k];
+      const x = Math.max(a.x, b.x);
+      const y = Math.max(a.y, b.y);
+      const w = Math.min(a.x + a.w, b.x + b.w) - x;
+      const h = Math.min(a.y + a.h, b.y + b.h) - y;
+      if (w > 1e-6 && h > 1e-6) {
+        out.push({ a, b, x, y, w, h, over: true });
+      } else if (Math.hypot(Math.max(0, -w), Math.max(0, -h)) < option.gap - 1e-6) {
+        out.push({ a, b, far: Math.hypot(Math.max(0, -w), Math.max(0, -h)), over: false });       // 닿지는 않았지만 틈이 모자람
+      }
+    }
+  });
+  return out;
+}
+const hitsOf = (c) => hits.filter((h) => h.a === c || h.b === c);
+const out = (c) => c.x < 0 || c.y < 0 || c.x + c.w > BOARD[0] || c.y + c.h > BOARD[1];
+
+/* ---------- 만지기 ---------- */
+const chipAt = (x, y) => chips.findLast((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) || null;
+const snap = (v) => +(option.grid ? Math.round(v / option.grid) * option.grid : v).toFixed(2);
+canvas.addEventListener('pointerdown', (e) => { pressed = { x: e.offsetX, y: e.offsetY }; });
+canvas.addEventListener('pointerup', (e) => {
+  if (pressed && Math.hypot(e.offsetX - pressed.x, e.offsetY - pressed.y) < 4) {
+    const p = view.at(e.offsetX, e.offsetY);
+    const chip = chipAt(p.x, p.y);
+    if (chip) {
+      show(chip);
+    }
+  }
+});
+dragView(chipAt, (c, x, y) => {
+  if (pressed && Math.hypot(mouse.x - pressed.x, mouse.y - pressed.y) >= 4) {      // 누르기만 한 것과 끈 것을 가른다
+    c.x = snap(x);
+    c.y = snap(y);
+  }
+});
+function show(chip) {
+  chosen = chip;
+  modal.open({ title: chip.name + ' · ' + chip.kind, w: 420, h: 372, draw: drawDetail });
+}
+function drawDetail(x, y, w, h) {
+  const c = chosen;
+  const mine = hitsOf(c);
+  const over = mine.filter((v) => v.over);
+  modal.badge(x, y, over.length ? ['겹침', '#e03131'] : out(c) ? ['기판 밖', '#e03131'] : mine.length ? ['틈 모자람', '#f08c00'] : ['문제 없음', '#2b8a3e']);
+  modal.rows(x, y + 32, w, [['크기', c.w + ' × ' + c.h + ' mm'], ['왼쪽 위 자리', c.x + ', ' + c.y], ['가운데', (c.x + c.w / 2).toFixed(2) + ', ' + (c.y + c.h / 2).toFixed(2)]]);
+  write('걸리는 칩', x, y + 122, '#7b8794', 12);
+  modal.rows(x, y + 132, w, mine.slice(0, 4).map((v) => {
+    const other = v.a === c ? v.b : v.a;
+    return [other.name + ' ' + other.kind, v.over ? v.w.toFixed(2) + ' × ' + v.h.toFixed(2) + ' mm 겹침 (' + (v.w * v.h / (c.w * c.h) * 100).toFixed(1) + '%)' : '틈 ' + v.far.toFixed(2) + ' mm', v.over ? '#e03131' : '#e67700'];
+  }));
+  if (!mine.length) {
+    write('없음', x + w, y + 122, '#98a2ad', 12, 'right');
+  }
+  const by = y + h - 30;
+  modal.button('90도 돌리기', x, by, 92, () => {
+    const [cx, cy] = [c.x + c.w / 2, c.y + c.h / 2];
+    [c.w, c.h] = [c.h, c.w];
+    c.x = snap(cx - c.w / 2);
+    c.y = snap(cy - c.h / 2);
+  });
+  modal.button('다음 문제', x + 100, by, 80, nextHit);
+  modal.button('지우기', x + 188, by, 66, () => {
+    chips = chips.filter((v) => v !== c);
+    modal.close();
+  });
+  modal.button('닫기', x + w - 72, by, 72, modal.close);
+}
+function nextHit() {
+  const bad = chips.filter((c) => hitsOf(c).length || out(c));
+  if (bad.length) {
+    const c = bad[(bad.indexOf(chosen) + 1) % bad.length];
+    view.x = width / 2 - (c.x + c.w / 2) * view.zoom;
+    view.y = height / 2 - (c.y + c.h / 2) * view.zoom;
+    show(c);
+  }
+}
+addButton('문제 있는 칩 보기', nextHit);
+addButton('+ 칩', () => chips.push(toChip(['N' + (chips.length + 1), KINDS[Math.floor(random(0, 6))], snap(random(5, 130)), snap(random(5, 80)), Math.round(random(4, 20)), Math.round(random(4, 16))])));
+addButton('겹친 배치', () => { chips = sample(true).map(toChip); layout(); });
+addButton('정상 배치', () => { chips = sample(false).map(toChip); layout(); });
+addButton('전체 보기', layout);
+tableButtons(['이름', '종류', 'X', 'Y', '가로', '세로'], () => (chips.length ? chips.map((c) => [c.name, c.kind, c.x, c.y, c.w, c.h]) : sample(false)), (rows) => {
+  chips = rows.filter((r) => r[4] > 0 && r[5] > 0).map(toChip);
+});
+
+/* ---------- 그리기 ---------- */
+function draw() {
+  hits = findHits();
+  clear('#eef1f4');
+  view.start();
+  const px = 1 / view.zoom;
+  box(0, 0, ...BOARD, '#fff', 1);
+  ctx.strokeStyle = '#868e96';
+  ctx.lineWidth = 1.5 * px;
+  ctx.strokeRect(0, 0, ...BOARD);
+  const over = view.at(mouse.x, mouse.y);
+  const hover = mouse.over && !modal.now && !mouse.down ? chipAt(over.x, over.y) : null;
+  for (const c of chips) {
+    const near = hitsOf(c).some((v) => !v.over);
+    ctx.fillStyle = '#d5dae0';
+    ctx.fillRect(c.x, c.y, c.w, c.h);
+    ctx.strokeStyle = c === hover || modal.now && c === chosen ? '#1971c2' : out(c) ? '#e03131' : near ? '#f08c00' : '#868e96';
+    ctx.lineWidth = (c === hover || modal.now && c === chosen ? 3 : out(c) || near ? 2 : 1) * px;
+    ctx.strokeRect(c.x, c.y, c.w, c.h);
+  }
+  for (const v of hits) {
+    if (v.over) {
+      ctx.fillStyle = '#ff1f1f';
+      ctx.fillRect(v.x, v.y, v.w, v.h);
+    }
+  }
+  for (const c of chips) {
+    const upright = c.h > c.w * 1.6;
+    const size = Math.min(upright ? c.w * 0.6 : c.h * 0.6, (upright ? c.h : c.w) / c.name.length * 1.3, 7);
+    if (size * view.zoom > 6) {
+      ctx.save();
+      ctx.translate(c.x + c.w / 2, c.y + c.h / 2);
+      ctx.rotate(upright ? -Math.PI / 2 : 0);
+      write(c.name, 0, 0, '#212529', size, 'center');
+      ctx.restore();
+    }
+  }
+  view.end();
+  const n = hits.filter((v) => v.over).length;
+  panel(10, 10, ['칩 ' + chips.length + '개', [n ? '겹친 곳 ' + n + '군데' : '겹친 곳 없음', n ? '#e03131' : '#2b8a3e'],
+    ['틈 모자란 곳 ' + (hits.length - n) + '군데', hits.length > n ? '#e67700' : '#2b8a3e']]);
+  if (hover) {
+    const mine = hitsOf(hover).filter((v) => v.over).map((v) => (v.a === hover ? v.b : v.a).name);
+    balloon([hover.name + ' ' + hover.kind, hover.w + ' × ' + hover.h + ' mm', mine.length ? [mine.join(', ') + ' 와 겹침', '#e03131'] : hitsOf(hover).length ? ['틈 모자람', '#e67700'] : ['겹침 없음', '#2b8a3e']]);
+  }
+  modal.draw();
+}
+
+### 웨이퍼 25장 한눈에 (수율 낮은 순)
+로트 한 묶음의 웨이퍼를 모두 펼쳐 놓고 견줍니다. 수율이 낮은 것부터 정렬하고, 웨이퍼를 누르면 크게 보이는 창에서 칩마다 판정을 확인합니다. 기준보다 낮은 웨이퍼는 빨간 테두리가 붙습니다.
+@range limit 50 99 1 수율 기준 (%)
+---
+const option = { limit: 85 };
+
+const BINS = [['Pass', '#51cf66'], ['누설 전류', '#e03131'], ['동작 안 함', '#343a40'], ['속도 미달', '#f59f00'], ['접촉 불량', '#1c7ed6']];
+const R = 10;                              // 가운데에서 가장자리까지 칩 수
+let lot = [];
+let order = '번호';
+let chosen = null;
+let hoverChip = null;
+function makeLot() {
+  lot = Array.from({ length: 25 }, (_, n) => {
+    const kind = Math.random();
+    const center = { x: random(-6, 6), y: random(-6, 6) };
+    const chips = [];
+    for (let y = -R; y <= R; y++) {
+      for (let x = -R; x <= R; x++) {
+        const far = Math.hypot(Math.abs(x) + 0.5, Math.abs(y) + 0.5) / (R + 0.5);
+        if (far <= 1) {
+          const bad = Math.random() < 0.03 ? 1 + Math.floor(random(0, 4)) : kind < 0.2 && far > 0.82 && Math.random() < 0.6 ? 3 : kind > 0.85 && Math.hypot(x - center.x, y - center.y) < 4 ? 1 : 0;
+          chips.push({ x, y, bin: bad });
+        }
+      }
+    }
+    return { no: n + 1, chips, hold: false };
+  });
+}
+makeLot();
+const yieldOf = (w) => w.chips.filter((c) => !c.bin).length / w.chips.length * 100;
+const sorted = () => (order === '번호' ? lot : [...lot].sort((a, b) => yieldOf(a) - yieldOf(b)));
+addButton('번호 순', () => { order = '번호'; });
+addButton('수율 낮은 순', () => { order = '수율'; });
+addButton('새 로트', () => { modal.close(); makeLot(); });
+addButton('수율 표 복사', () => copyText(['번호\t수율\t보류', ...lot.map((w) => [w.no, yieldOf(w).toFixed(1), w.hold ? 'Y' : 'N'].join('\t'))].join('\n')));
+
+function rect(i) {
+  const cols = Math.max(1, Math.round(Math.sqrt(25 * width / (height - 44))));
+  const rows = Math.ceil(25 / cols);
+  return { x: i % cols * width / cols, y: 40 + Math.floor(i / cols) * (height - 44) / rows, w: width / cols, h: (height - 44) / rows };
+}
+const pick = (x, y) => sorted().find((w, i) => { const r = rect(i); return x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h; });
+onClick(pick, (w) => {
+  chosen = w;
+  modal.open({ title: w.no + '번 웨이퍼', w: 520, h: 420, draw: drawDetail });
+});
+function paint(w, x, y, radius) {
+  const size = radius / (R + 0.7);
+  dot(x, y, radius, '#dee2e6');
+  for (const c of w.chips) {
+    ctx.fillStyle = BINS[c.bin][1];
+    ctx.fillRect(x + (c.x - 0.5) * size, y + (c.y - 0.5) * size, size * 0.92, size * 0.92);
+  }
+}
+function drawDetail(x, y, w, h) {
+  const radius = Math.min(w * 0.3, (h - 40) / 2);
+  const [cx, cy] = [x + radius, y + radius];
+  paint(chosen, cx, cy, radius);
+  const size = radius / (R + 0.7);
+  const on = chosen.chips.find((c) => c.x === Math.round((modal.at.x - cx) / size) && c.y === Math.round((modal.at.y - cy) / size));
+  if (on) {
+    ctx.strokeStyle = '#212529';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx + (on.x - 0.5) * size, cy + (on.y - 0.5) * size, size, size);
+  }
+  const rx = x + radius * 2 + 20;
+  const all = [...lot].sort((a, b) => yieldOf(b) - yieldOf(a));
+  modal.rows(rx, y, x + w - rx, [['수율', yieldOf(chosen).toFixed(1) + '%', yieldOf(chosen) < option.limit ? '#e03131' : '#2b8a3e'], ['로트 안 순위', all.indexOf(chosen) + 1 + ' / 25'],
+    ...BINS.map(([text], i) => [text, chosen.chips.filter((c) => c.bin === i).length + '개'])]);
+  write(on ? '칩 ' + on.x + ', ' + on.y + ' · ' + BINS[on.bin][0] : '칩에 마우스를 올리세요', rx, y + 196, on && on.bin ? '#e03131' : '#5b6776', 13);
+  const list = sorted();
+  const go = (step) => () => {
+    chosen = list[(list.indexOf(chosen) + step + 25) % 25];
+    modal.now.title = chosen.no + '번 웨이퍼';
+  };
+  modal.button('이전', x, y + h - 30, 60, go(-1));
+  modal.button('다음', x + 68, y + h - 30, 60, go(1));
+  modal.button(chosen.hold ? '보류됨' : '보류', x + 144, y + h - 30, 70, () => { chosen.hold = !chosen.hold; }, chosen.hold);
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+}
+function draw() {
+  clear('#fff');
+  const mean = lot.reduce((s, w) => s + yieldOf(w), 0) / 25;
+  const low = lot.filter((w) => yieldOf(w) < option.limit).length;
+  write('평균 수율 ' + mean.toFixed(1) + '%', 12, 20, '#26303d', 15);
+  write('기준 ' + option.limit + '% 아래 ' + low + '장 · 보류 ' + lot.filter((w) => w.hold).length + '장', width - 12, 20, low ? '#e03131' : '#2b8a3e', 13, 'right');
+  const hot = pointed(pick);
+  sorted().forEach((w, i) => {
+    const r = rect(i);
+    const bad = yieldOf(w) < option.limit;
+    if (w === hot || bad || w.hold) {
+      box(r.x + 3, r.y + 2, r.w - 6, r.h - 4, w.hold ? '#fff3bf' : w === hot ? '#e7f0fa' : '#fff', 6);
+      ctx.strokeStyle = w === hot ? '#1971c2' : bad ? '#e03131' : '#f59f00';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    paint(w, r.x + r.w / 2, r.y + (r.h - 18) / 2 + 2, Math.min(r.w, r.h - 18) / 2 - 8);
+    write(w.no + '번 ' + yieldOf(w).toFixed(0) + '%', r.x + r.w / 2, r.y + r.h - 13, bad ? '#e03131' : '#495057', 12, 'center');
+  });
+  if (hot) {
+    const most = BINS.slice(1).map(([text], i) => [text, hot.chips.filter((c) => c.bin === i + 1).length]).sort((a, b) => b[1] - a[1])[0];
+    balloon([hot.no + '번 웨이퍼', '수율 ' + yieldOf(hot).toFixed(1) + '%', '가장 많은 불량: ' + most[0] + ' ' + most[1] + '개', ...(hot.hold ? [['보류', '#e67700']] : [])]);
+  }
+  modal.draw();
+}
+
+### 웨이퍼 여러 장 겹쳐 보기 (되풀이되는 자리 · 구역별 수율)
+여러 장을 겹쳐 같은 자리가 몇 번 불량이었는지 색으로 봅니다. 가운데 · 중간 · 가장자리와 방향으로 나눈 구역 수율도 봅니다. 자리를 누르면 불량이 난 웨이퍼 번호가, 구역을 누르면 그 구역의 웨이퍼별 수율이 뜹니다.
+@range limit 2 25 1 이만큼 되풀이되면 표시 (장)
+---
+const option = { limit: 8 };
+
+const COUNT = 25;
+const R = 12;
+let chips = [];                            // { x, y, bad: [불량이 난 웨이퍼 번호] }
+let mode = 'map';
+let chosen = null;
+const ZONES = 3;                           // 가운데에서 바깥으로 몇 겹
+const SIDES = 8;
+function make() {
+  chips = [];
+  const spot = { x: Math.round(random(-6, 6)), y: Math.round(random(-6, 6)) };     // 마스크 흠집처럼 늘 같은 자리
+  const side = random(0, Math.PI * 2);                                               // 한쪽 가장자리가 나쁜 설비
+  for (let y = -R; y <= R; y++) {
+    for (let x = -R; x <= R; x++) {
+      const far = Math.hypot(Math.abs(x) + 0.5, Math.abs(y) + 0.5) / (R + 0.5);
+      if (far > 1) {
+        continue;
+      }
+      const turn = Math.cos(Math.atan2(y, x) - side);
+      const chance = Math.hypot(x - spot.x, y - spot.y) < 1.1 ? 0.85 : 0.03 + (far > 0.75 && turn > 0.5 ? 0.38 * far : 0);
+      chips.push({ x, y, far, angle: (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2), bad: Array.from({ length: COUNT }, (_, i) => i + 1).filter(() => Math.random() < chance) });
+    }
+  }
+}
+make();
+addButton('겹친 자리', () => { mode = 'map'; });
+addButton('구역별 수율', () => { mode = 'zone'; });
+addButton('새 자료', () => { modal.close(); make(); });
+tableButtons(['열', '행', '불량 웨이퍼 번호(쉼표)'], () => chips.map((c) => [c.x, c.y, c.bad.join(',')]), (rows) => {
+  const far = Math.max(...rows.map((r) => Math.hypot(Math.abs(r[0]) + 0.5, Math.abs(r[1]) + 0.5)));
+  chips = rows.map(([x, y, list]) => ({ x, y, far: Math.hypot(Math.abs(x) + 0.5, Math.abs(y) + 0.5) / far, angle: (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2), bad: String(list).split(',').map(Number).filter(Boolean) }));
+});
+
+const radius = () => Math.max(1, Math.min(width - (width > 560 ? 190 : 0), height) / 2 - 16);
+const center = () => ({ x: (width - (width > 560 ? 190 : 0)) / 2, y: height / 2 });
+const size = () => radius() / (Math.max(...chips.map((c) => Math.abs(c.x))) + 0.7);
+const zoneOf = (c) => Math.min(ZONES - 1, Math.floor(c.far * ZONES)) * SIDES + Math.floor(c.angle / (Math.PI * 2) * SIDES) % SIDES;
+function zones() {
+  const list = Array.from({ length: ZONES * SIDES }, (_, id) => ({ id, ring: Math.floor(id / SIDES), side: id % SIDES, chips: [] }));
+  chips.forEach((c) => list[zoneOf(c)].chips.push(c));
+  return list;
+}
+const good = (list) => 100 - list.reduce((s, c) => s + c.bad.length, 0) / Math.max(1, list.length * COUNT) * 100;
+const zoneName = (z) => ['가운데', '중간', '가장자리'][z.ring] + ' ' + ['동남동', '남남동', '남남서', '서남서', '서북서', '북북서', '북북동', '동북동'][z.side];
+function pick(x, y) {
+  const c = center();
+  if (mode === 'map') {
+    return chips.find((v) => v.x === Math.round((x - c.x) / size()) && v.y === Math.round((y - c.y) / size()));
+  }
+  const far = Math.hypot(x - c.x, y - c.y) / radius();
+  return far < 1 ? zones()[zoneOf({ far, angle: (Math.atan2(y - c.y, x - c.x) + Math.PI * 2) % (Math.PI * 2) })] : null;
+}
+onClick(pick, (v) => {
+  chosen = v;
+  modal.open({ title: v.chips ? zoneName(v) : '자리 ' + v.x + ', ' + v.y, w: 440, h: 300, draw: v.chips ? drawZone : drawSpot });
+});
+function drawSpot(x, y, w, h) {
+  const many = chosen.bad.length >= option.limit;
+  modal.badge(x, y, many ? ['되풀이되는 자리', '#e03131'] : ['우연한 불량', '#868e96']);
+  write(COUNT + '장 가운데 ' + chosen.bad.length + '장 불량', x + w, y + 12, '#26303d', 13, 'right');
+  const bw = w / 9;
+  for (let i = 0; i < COUNT; i++) {
+    const bad = chosen.bad.includes(i + 1);
+    box(x + i % 9 * bw, y + 40 + Math.floor(i / 9) * 38, bw - 5, 32, bad ? '#e03131' : '#d3f9d8', 4);
+    write(i + 1, x + i % 9 * bw + bw / 2 - 2, y + 56 + Math.floor(i / 9) * 38, bad ? '#fff' : '#2b8a3e', 13, 'center');
+  }
+  write(many ? '같은 자리가 되풀이되면 마스크 · 척 · 프로브 쪽을 먼저 봅니다' : '한두 장뿐이면 먼지 같은 우연일 수 있습니다', x, y + 170, '#5b6776', 13);
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+}
+function drawZone(x, y, w, h) {
+  modal.rows(x, y, w, [['구역 수율', good(chosen.chips).toFixed(1) + '%'], ['웨이퍼 전체 수율', good(chips).toFixed(1) + '%']]);
+  const values = Array.from({ length: COUNT }, (_, i) => 100 - chosen.chips.filter((c) => c.bad.includes(i + 1)).length / Math.max(1, chosen.chips.length) * 100);
+  graph(x, y + 62, w, 126, '웨이퍼 번호별 이 구역 수율(%)', [{ color: '#1971c2', values }], 0, 100);
+  modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+}
+const heat = (k) => 'hsl(' + (55 - k * 55) + ' 95% ' + (92 - k * 44) + '%)';
+function draw() {
+  clear('#fff');
+  const c = center();
+  const s = size();
+  dot(c.x, c.y, radius(), '#dee2e6');
+  const hot = pointed(pick);
+  if (mode === 'map') {
+    const most = Math.max(1, ...chips.map((v) => v.bad.length));
+    for (const v of chips) {
+      const [x, y] = [c.x + (v.x - 0.5) * s, c.y + (v.y - 0.5) * s];
+      ctx.fillStyle = v.bad.length ? heat(v.bad.length / most) : '#f8f9fa';
+      ctx.fillRect(x, y, s - 1, s - 1);
+      if (v.bad.length >= option.limit || v === hot) {
+        ctx.strokeStyle = v === hot ? '#1971c2' : '#212529';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, s - 1, s - 1);
+      }
+    }
+  } else {
+    const all = zones();
+    const low = Math.min(...all.filter((z) => z.chips.length).map((z) => good(z.chips)));
+    for (const z of all) {
+      const [a, b] = [z.side, z.side + 1].map((i) => i / SIDES * Math.PI * 2);
+      const [r1, r2] = [z.ring, z.ring + 1].map((i) => i / ZONES * radius());
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r2, a, b);
+      ctx.arc(c.x, c.y, r1, b, a, true);
+      ctx.closePath();
+      const v = good(z.chips);
+      ctx.fillStyle = z.chips.length ? heat((100 - v) / Math.max(5, 100 - low)) : '#f1f3f5';
+      ctx.fill();
+      const on = hot && hot.id === z.id;
+      ctx.strokeStyle = on ? '#1971c2' : '#fff';
+      ctx.lineWidth = on ? 3 : 1.5;
+      ctx.stroke();
+      const m = (a + b) / 2;
+      write(v.toFixed(0) + '%', c.x + Math.cos(m) * (r1 + r2) / 2, c.y + Math.sin(m) * (r1 + r2) / 2, '#212529', 13, 'center');
+    }
+  }
+  if (width > 560) {
+    const x = width - 180;
+    write('겹친 웨이퍼 ' + COUNT + '장', x, 24, '#26303d', 15);
+    write('전체 수율 ' + good(chips).toFixed(1) + '%', x, 50, '#26303d', 13);
+    const many = chips.filter((v) => v.bad.length >= option.limit).length;
+    write(option.limit + '장 이상 되풀이 ' + many + '자리', x, 74, many ? '#e03131' : '#2b8a3e', 13);
+    for (let i = 0; i < 20; i++) {
+      box(x + i * 8, 100, 8, 14, heat(i / 19));
+    }
+    write('좋음', x, 126, '#868e96', 11);
+    write('나쁨', x + 160, 126, '#868e96', 11, 'right');
+  }
+  if (hot) {
+    balloon(hot.chips ? [zoneName(hot), '수율 ' + good(hot.chips).toFixed(1) + '%'] : ['자리 ' + hot.x + ', ' + hot.y, hot.bad.length + ' / ' + COUNT + '장 불량']);
+  }
+  modal.draw();
+}
+
+### 웨이퍼 두 장 비교 (공정 앞뒤로 달라진 칩)
+세척 전 · 후처럼 같은 웨이퍼의 두 검사 결과를 나란히 놓고 달라진 칩만 봅니다. 마우스를 올리면 두 그림의 같은 자리가 함께 표시되고, 누르면 두 번의 측정값을 견줍니다.
+---
+const option = {};
+
+const R = 11;
+const ITEMS = [['두께', 'nm', 480, 520], ['선폭', 'nm', 27, 33], ['표면 결함', '개', 0, 4]];
+// 달라진 모양: 이름, 색
+const KINDS = { same: ['그대로 Pass', '#d3f9d8'], keep: ['그대로 Fail', '#adb5bd'], fixed: ['좋아짐', '#339af0'], broken: ['새로 나빠짐', '#e03131'] };
+let chips = [];
+let only = null;
+let chosen = null;
+function make() {
+  chips = [];
+  const spot = { x: random(-7, 7), y: random(-7, 7) };
+  const value = (bad) => ITEMS.map(([, , low, high], i) => (bad === i ? high + (high - low) * random(0.1, 0.5) : low + (high - low) * random(0.25, 0.75)));
+  for (let y = -R; y <= R; y++) {
+    for (let x = -R; x <= R; x++) {
+      if (Math.hypot(Math.abs(x) + 0.5, Math.abs(y) + 0.5) <= R + 0.5) {
+        const a = Math.random() < 0.13 ? 2 : -1;
+        const b = a >= 0 && Math.random() < 0.7 ? -1 : a < 0 && (Math.random() < 0.02 || Math.hypot(x - spot.x, y - spot.y) < 2.4) ? 1 : a;
+        chips.push({ x, y, before: value(a), after: value(b) });
+      }
+    }
+  }
+}
+make();
+const fails = (v) => v.some((n, i) => n < ITEMS[i][2] || n > ITEMS[i][3]);
+const kindOf = (c) => (fails(c.before) ? (fails(c.after) ? 'keep' : 'fixed') : fails(c.after) ? 'broken' : 'same');
+for (const key of ['fixed', 'broken', 'keep']) {
+  addButton(KINDS[key][0] + '만', () => { only = only === key ? null : key; });
+}
+addButton('새 자료', () => { modal.close(); make(); });
+addButton('달라진 칩 복사', () => copyText(['열\t행\t결과\t' + ITEMS.map((i) => i[0] + ' 전\t' + i[0] + ' 후').join('\t'),
+  ...chips.filter((c) => kindOf(c) !== 'same').map((c) => [c.x, c.y, KINDS[kindOf(c)][0], ...ITEMS.flatMap((_, i) => [c.before[i].toFixed(1), c.after[i].toFixed(1)])].join('\t'))].join('\n')));
+
+// 그림 셋: 전, 후, 달라진 곳
+function rects() {
+  const wide = width > 700;
+  const r = wide ? Math.min(width / 6 - 10, (height - 110) / 2) : Math.min(width / 4 - 8, (height - 150) / 4);
+  return ['앞 검사', '뒤 검사', '달라진 칩'].map((text, i) => (wide ? { text, x: width * (i * 2 + 1) / 6, y: height / 2 + 4, r } : { text, x: i < 2 ? width * (i * 2 + 1) / 4 : width / 2, y: i < 2 ? r + 62 : r * 3 + 100, r }));
+}
+const size = (r) => r.r / (R + 0.7);
+function pick(x, y) {
+  for (const r of rects()) {
+    const c = chips.find((v) => v.x === Math.round((x - r.x) / size(r)) && v.y === Math.round((y - r.y) / size(r)));
+    if (c && Math.hypot(x - r.x, y - r.y) < r.r) {
+      return c;
+    }
+  }
+  return null;
+}
+onClick(pick, (c) => {
+  chosen = c;
+  modal.open({ title: '칩 ' + c.x + ', ' + c.y, w: 420, h: 250, draw(x, y, w, h) {
+    modal.badge(x, y, kindOf(c) === 'same' ? ['그대로 Pass', '#2b8a3e'] : KINDS[kindOf(c)]);
+    write('앞', x + w * 0.5, y + 46, '#7b8794', 12, 'right');
+    write('뒤', x + w * 0.74, y + 46, '#7b8794', 12, 'right');
+    write('차이', x + w, y + 46, '#7b8794', 12, 'right');
+    ITEMS.forEach(([text, unit, low, high], i) => {
+      const ly = y + 70 + i * 28;
+      line(x, ly - 14, x + w, ly - 14, '#edf0f3');
+      write(text + ' ' + low + '~' + high, x, ly, '#26303d', 13);
+      [[c.before[i], 0.5], [c.after[i], 0.74]].forEach(([v, at]) => write(v.toFixed(1), x + w * at, ly, v < low || v > high ? '#e03131' : '#26303d', 13, 'right'));
+      const gap = c.after[i] - c.before[i];
+      write((gap > 0 ? '+' : '') + gap.toFixed(1) + unit, x + w, ly, '#5b6776', 13, 'right');
+    });
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  clear('#fff');
+  const hot = pointed(pick);
+  rects().forEach((r, i) => {
+    const s = size(r);
+    dot(r.x, r.y, r.r, '#e9ecef');
+    write(r.text, r.x, r.y - r.r - 14, '#26303d', 14, 'center');
+    for (const c of chips) {
+      const kind = kindOf(c);
+      ctx.globalAlpha = !only || kind === only ? 1 : 0.12;
+      ctx.fillStyle = i === 2 ? KINDS[kind][1] : fails(i ? c.after : c.before) ? '#e03131' : '#8ce99a';
+      ctx.fillRect(r.x + (c.x - 0.5) * s, r.y + (c.y - 0.5) * s, s - 0.7, s - 0.7);
+      ctx.globalAlpha = 1;
+      if (c === hot || modal.now && c === chosen) {
+        ctx.strokeStyle = '#212529';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(r.x + (c.x - 0.5) * s - 1, r.y + (c.y - 0.5) * s - 1, s + 1, s + 1);
+      }
+    }
+  });
+  const count = (key) => chips.filter((c) => kindOf(c) === key).length;
+  const rate = (key) => (chips.filter((c) => !fails(c[key])).length / chips.length * 100).toFixed(1) + '%';
+  write('수율 ' + rate('before') + ' → ' + rate('after'), 12, 20, '#26303d', 15);
+  let x = width - 12;
+  for (const key of ['broken', 'fixed', 'keep']) {
+    const text = KINDS[key][0] + ' ' + count(key);
+    write(text, x, 20, key === 'keep' ? '#5b6776' : KINDS[key][1], 13, 'right');
+    x -= ctx.measureText(text).width + 16;
+  }
+  if (hot) {
+    balloon(['칩 ' + hot.x + ', ' + hot.y, [KINDS[kindOf(hot)][0], kindOf(hot) === 'broken' ? '#e03131' : '#26303d']]);
+  }
+  modal.draw();
+}
+
+### 검사 사진에 불량 표시하기 (네모 · 종류 · 등급 · 좌표 저장)
+검사 사진 위에 네모를 끌어 불량 자리를 표시하고, 표시를 누르면 종류 · 등급 · 메모를 적는 창이 뜹니다. 사진을 확대해도 좌표는 사진의 픽셀 기준으로 남습니다. 내 사진을 열어 쓰고, 표시한 좌표는 표나 JSON 으로 꺼냅니다.
+---
+const option = {};
+
+const KINDS = [['긁힘', '#e03131'], ['이물', '#f59f00'], ['깨짐', '#9c36b5'], ['변색', '#1971c2'], ['기타', '#495057']];
+const LEVELS = ['확인', '경미', '심각'];
+let photo = makePhoto();
+let marks = [];                            // { x, y, w, h, kind, level, memo } 좌표는 사진 픽셀
+let chosen = null;
+let making = null;
+let kind = 0;
+let undo = [];
+const keep = () => { undo = [...undo, JSON.stringify(marks)].slice(-50); };
+
+// 테스트할 때 쓰는 금속 표면 사진. 실제로는 「사진 열기」나 new Image() 로 받은 그림을 쓴다
+function makePhoto() {
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [1200, 800];
+  const pen = c.getContext('2d');
+  pen.fillStyle = '#9aa1a8';
+  pen.fillRect(0, 0, 1200, 800);
+  for (let i = 0; i < 2600; i++) {
+    pen.strokeStyle = 'rgba(' + (Math.random() < 0.5 ? '255,255,255' : '30,35,40') + ',.05)';
+    const y = Math.random() * 800;
+    const x = Math.random() * 1200;
+    pen.beginPath();
+    pen.moveTo(x, y);
+    pen.lineTo(x + 60 + Math.random() * 260, y);
+    pen.stroke();
+  }
+  pen.strokeStyle = '#4b5157';
+  pen.lineWidth = 2.5;
+  pen.beginPath();
+  pen.moveTo(330, 210);
+  pen.quadraticCurveTo(430, 250, 560, 235);
+  pen.stroke();
+  for (const [x, y, r, color] of [[800, 300, 9, '#3d3326'], [818, 312, 5, '#3d3326'], [640, 560, 46, 'rgba(120,80,40,.35)'], [250, 600, 7, '#2b2b2b']]) {
+    pen.fillStyle = color;
+    pen.beginPath();
+    pen.arc(x, y, r, 0, Math.PI * 2);
+    pen.fill();
+  }
+  for (const [x, y] of [[90, 90], [1110, 90], [90, 710], [1110, 710]]) {
+    pen.fillStyle = '#3a3f45';
+    pen.beginPath();
+    pen.arc(x, y, 26, 0, Math.PI * 2);
+    pen.fill();
+  }
+  return c;
+}
+marks.push({ x: 318, y: 196, w: 256, h: 60, kind: 0, level: 2, memo: '' }, { x: 782, y: 284, w: 52, h: 44, kind: 1, level: 1, memo: '' });
+function layout() {
+  view.fit(photo.width, photo.height, 12);
+}
+
+/* ---------- 만지기: 빈 곳을 끌면 새 표시, 표시를 끌면 옮기기, 오른쪽 아래를 끌면 크기 ---------- */
+const markAt = (p) => marks.findLast((m) => p.x >= m.x && p.x <= m.x + m.w && p.y >= m.y && p.y <= m.y + m.h);
+const pick = (x, y) => markAt(view.at(x, y));
+const cornerAt = (p) => marks.findLast((m) => Math.hypot(p.x - m.x - m.w, p.y - m.y - m.h) * view.zoom < 9);
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  const p = view.at(e.offsetX, e.offsetY);
+  if (e.button !== 0) {
+    drag = { pan: true, x: e.offsetX - view.x, y: e.offsetY - view.y };      // 오른쪽 · 가운데 버튼로는 사진을 옮긴다
+    return;
+  }
+  keep();
+  const corner = cornerAt(p);
+  const mark = markAt(p);
+  if (corner) {
+    drag = { size: corner };
+  } else if (mark) {
+    drag = { mark, dx: p.x - mark.x, dy: p.y - mark.y };
+  } else {
+    making = { x: p.x, y: p.y, x2: p.x, y2: p.y };
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = view.at(e.offsetX, e.offsetY);
+  const px = Math.max(0, Math.min(photo.width, p.x));
+  const py = Math.max(0, Math.min(photo.height, p.y));
+  if (making) {
+    Object.assign(making, { x2: px, y2: py });
+  } else if (drag?.pan) {
+    [view.x, view.y] = [e.offsetX - drag.x, e.offsetY - drag.y];
+  } else if (drag?.size) {
+    drag.size.w = Math.max(4, Math.round(px - drag.size.x));
+    drag.size.h = Math.max(4, Math.round(py - drag.size.y));
+  } else if (drag?.mark) {
+    const m = drag.mark;
+    m.x = Math.round(Math.max(0, Math.min(photo.width - m.w, p.x - drag.dx)));
+    m.y = Math.round(Math.max(0, Math.min(photo.height - m.h, p.y - drag.dy)));
+  }
+});
+canvas.addEventListener('pointerup', () => {
+  if (making && Math.abs(making.x2 - making.x) * view.zoom > 6 && Math.abs(making.y2 - making.y) * view.zoom > 6) {
+    marks.push({ x: Math.round(Math.min(making.x, making.x2)), y: Math.round(Math.min(making.y, making.y2)), w: Math.round(Math.abs(making.x2 - making.x)), h: Math.round(Math.abs(making.y2 - making.y)), kind, level: 1, memo: '' });
+  }
+  if (undo.length && undo[undo.length - 1] === JSON.stringify(marks)) {
+    undo.pop();                                                      // 바뀐 것이 없으면 되돌릴 것도 없다
+  }
+  making = drag = null;
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const zoom = Math.max(0.1, Math.min(12, view.zoom * Math.exp(-e.deltaY * 0.0012)));
+  view.x = e.offsetX - (e.offsetX - view.x) * zoom / view.zoom;
+  view.y = e.offsetY - (e.offsetY - view.y) * zoom / view.zoom;
+  view.zoom = zoom;
+}, { passive: false });
+onClick(pick, show);
+onKey((key) => {
+  if (key === 'Delete' && chosen) {
+    remove();
+    return true;
+  }
+});
+function remove() {
+  keep();
+  marks = marks.filter((m) => m !== chosen);
+  chosen = null;
+  modal.close();
+}
+KINDS.forEach(([text], i) => addButton(text, () => { kind = i; }));
+addButton('되돌리기', () => {
+  if (undo.length) {
+    marks = JSON.parse(undo.pop());
+    modal.close();
+  }
+});
+addButton('사진 열기', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', () => {
+    const img = new Image();
+    img.addEventListener('load', () => {
+      photo = img;
+      marks = [];
+      undo = [];
+      layout();
+      URL.revokeObjectURL(img.src);
+    });
+    if (input.files[0]) {
+      img.src = URL.createObjectURL(input.files[0]);
+    }
+  });
+  input.click();
+});
+addButton('JSON 복사', () => copyText(JSON.stringify(marks.map((m) => ({ ...m, kind: KINDS[m.kind][0], level: LEVELS[m.level] })), null, 2)));
+
+/* ---------- 상세 창 ---------- */
+function show(m) {
+  chosen = m;
+  modal.open({ title: '불량 ' + (marks.indexOf(m) + 1) + '번', w: 440, h: 340, draw(x, y, w, h) {
+    ctx.save();                                                      // 표시한 곳만 크게
+    ctx.beginPath();
+    ctx.rect(x, y, 120, 90);
+    ctx.clip();
+    const k = Math.min(120 / (m.w * 1.4), 90 / (m.h * 1.4));
+    ctx.translate(x + 60, y + 45);
+    ctx.scale(k, k);
+    ctx.drawImage(photo, -m.x - m.w / 2, -m.y - m.h / 2);
+    ctx.restore();
+    modal.rows(x + 134, y, w - 134, [['자리', m.x + ', ' + m.y], ['크기', m.w + ' × ' + m.h + ' px'], ['사진에서 차지', (m.w * m.h / photo.width / photo.height * 100).toFixed(2) + '%']]);
+    write('종류', x, y + 114, '#7b8794', 13);
+    KINDS.forEach(([text], i) => modal.button(text, x + 54 + i * 70, y + 100, 64, () => { m.kind = i; }, m.kind === i));
+    write('등급', x, y + 152, '#7b8794', 13);
+    LEVELS.forEach((text, i) => modal.button(text, x + 54 + i * 70, y + 138, 64, () => { m.level = i; }, m.level === i));
+    field('메모', x, y + 178, w, m.memo, (v) => { m.memo = v; });
+    modal.button('지우기', x, y + h - 30, 72, remove);
+    modal.button('다음 표시', x + 80, y + h - 30, 80, () => show(marks[(marks.indexOf(m) + 1) % marks.length]));
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#343a40');
+  view.start();
+  ctx.drawImage(photo, 0, 0);
+  view.end();
+  const hot = making || drag ? null : pointed(pick);
+  marks.forEach((m, i) => {
+    const color = KINDS[m.kind][1];
+    const [x, y, w, h] = [view.x + m.x * view.zoom, view.y + m.y * view.zoom, m.w * view.zoom, m.h * view.zoom];
+    ctx.strokeStyle = color;
+    ctx.lineWidth = m === hot || m === chosen ? 3.5 : 2;
+    ctx.strokeRect(x, y, w, h);
+    box(x - 1, y - 19, 20 + (m.level === 2 ? 8 : 0), 18, color, 3);
+    write(i + 1 + (m.level === 2 ? '!' : ''), x + 9, y - 10, '#fff', 12, 'center');
+    box(x + w - 4, y + h - 4, 8, 8, color, 1);
+  });
+  if (making) {
+    ctx.strokeStyle = KINDS[kind][1];
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(view.x + making.x * view.zoom, view.y + making.y * view.zoom, (making.x2 - making.x) * view.zoom, (making.y2 - making.y) * view.zoom);
+    ctx.setLineDash([]);
+  }
+  panel(8, 8, ['표시 ' + marks.length + '개, 심각 ' + marks.filter((m) => m.level === 2).length + '개', ['다음에 그릴 종류: ' + KINDS[kind][0], KINDS[kind][1]]]);
+  if (hot) {
+    balloon([marks.indexOf(hot) + 1 + '번 ' + KINDS[hot.kind][0] + ' · ' + LEVELS[hot.level], hot.w + ' × ' + hot.h + ' px', ...(hot.memo ? [hot.memo] : [])]);
+  }
+  modal.draw();
+}
+
+### 기판 부품 검사 결과 (위치 틀어짐 · 빠짐 · 뒤집힘)
+카메라 검사기가 잰 부품마다의 결과를 기판 그림 위에 보입니다. 있어야 할 자리는 점선, 실제로 놓인 자리는 색으로 겹쳐 그리고, 틀어짐은 보기 쉽게 키워서 봅니다. 부품을 누르면 얼마나 어긋났는지 뜹니다.
+@range zoomed 1 20 1 어긋남을 키워 보기 (배)
+@range limit 0.02 0.5 0.01 허용 어긋남 (mm)
+---
+const option = { zoomed: 4, limit: 0.15 };
+
+const BOARD = [120, 76];
+const SIZES = { R: [2, 1.2], C: [2, 1.3], U: [12, 12], Q: [3, 3], L: [5, 5], J: [18, 6] };
+const NAMES = { R: '저항', C: '콘덴서', U: 'IC', Q: '트랜지스터', L: '코일', J: '커넥터' };
+let parts = [];
+let chosen = null;
+let onlyBad = false;
+function make() {
+  parts = [];
+  const add = (kind, no, x, y) => {
+    const dice = Math.random();
+    const state = dice < 0.02 ? '빠짐' : dice < 0.035 && 'UQ'.includes(kind) ? '뒤집힘' : '';
+    const loose = Math.random() < 0.07 ? 3 : 1;
+    parts.push({ kind, name: kind + no, x, y, w: SIZES[kind][0], h: SIZES[kind][1], dx: random(-0.07, 0.07) * loose, dy: random(-0.07, 0.07) * loose, turn: random(-1.2, 1.2) * loose, state, ok: false });
+  };
+  [[30, 24], [30, 52], [70, 36]].forEach(([x, y], i) => add('U', i + 1, x, y));
+  for (let i = 0; i < 36; i++) {
+    add('R', i + 1, 46 + i % 6 * 3.4, 12 + Math.floor(i / 6) * 2.6);
+  }
+  for (let i = 0; i < 30; i++) {
+    add('C', i + 1, 46 + i % 6 * 3.4, 50 + Math.floor(i / 6) * 2.8);
+  }
+  for (let i = 0; i < 8; i++) {
+    add('Q', i + 1, 86 + i % 4 * 6, 16 + Math.floor(i / 4) * 6);
+  }
+  [[88, 44], [98, 44], [108, 44]].forEach(([x, y], i) => add('L', i + 1, x, y));
+  [[20, 71], [94, 69]].forEach(([x, y], i) => add('J', i + 1, x, y));
+}
+make();
+function layout() {
+  view.fit(...BOARD, 24);
+}
+const off = (p) => Math.hypot(p.dx, p.dy);
+const result = (p) => (p.ok ? ['확인함', '#1971c2'] : p.state ? [p.state, '#e03131'] : off(p) > option.limit ? ['틀어짐', '#f08c00'] : Math.abs(p.turn) > 2.5 ? ['돌아감', '#f08c00'] : ['Pass', '#2b8a3e']);
+const isBad = (p) => !['Pass', '확인함'].includes(result(p)[0]);
+const partAt = (x, y) => parts.find((p) => Math.abs(x - p.x) <= p.w / 2 + 0.3 && Math.abs(y - p.y) <= p.h / 2 + 0.3);
+const pick = (x, y) => { const p = view.at(x, y); return partAt(p.x, p.y); };
+dragView();
+onClick(pick, show);
+addButton('불량만 진하게', () => { onlyBad = !onlyBad; });
+addButton('다음 불량', () => next());
+addButton('전체 보기', layout);
+addButton('새 기판', () => { modal.close(); make(); });
+tableButtons(['부품', 'X', 'Y', '가로', '세로', 'dX', 'dY', '각도', '상태'], () => parts.map((p) => [p.name, p.x, p.y, p.w, p.h, +p.dx.toFixed(3), +p.dy.toFixed(3), +p.turn.toFixed(2), p.state]), (rows) => {
+  parts = rows.filter((r) => r[3] > 0 && r[4] > 0).map(([name, x, y, w, h, dx, dy, turn, state]) => ({ name, kind: name[0], x, y, w, h, dx, dy, turn, state, ok: false }));
+});
+function next() {
+  const bad = parts.filter(isBad);
+  if (bad.length) {
+    const p = bad[(bad.indexOf(chosen) + 1) % bad.length];
+    view.x = width / 2 - p.x * view.zoom;
+    view.y = height / 2 - p.y * view.zoom;
+    show(p);
+  }
+}
+function show(p) {
+  chosen = p;
+  modal.open({ title: p.name + ' · ' + (NAMES[p.kind] || '부품'), w: 440, h: 300, draw(x, y, w, h) {
+    modal.badge(x, y, result(p));
+    const size = 130;                                                // 과녁: 안쪽 원이 허용 범위
+    const [cx, cy] = [x + size / 2, y + 40 + size / 2];
+    const scale = size / 2 / Math.max(option.limit * 1.6, off(p) * 1.1);
+    box(x, y + 40, size, size, '#f6f8fa', 6);
+    dot(cx, cy, option.limit * scale, '#d3f9d8');
+    line(x, cy, x + size, cy, '#ced4da');
+    line(cx, y + 40, cx, y + 40 + size, '#ced4da');
+    if (p.state !== '빠짐') {
+      dot(cx + p.dx * scale, cy + p.dy * scale, 5, off(p) > option.limit ? '#e03131' : '#2b8a3e');
+    }
+    modal.rows(x + size + 18, y + 40, w - size - 18, p.state === '빠짐' ? [['부품', '자리에 없음', '#e03131']] : [['가로 어긋남', p.dx.toFixed(3) + ' mm'], ['세로 어긋남', p.dy.toFixed(3) + ' mm'],
+      ['거리', off(p).toFixed(3) + ' mm', off(p) > option.limit ? '#e03131' : null], ['돌아간 각도', p.turn.toFixed(2) + '°', Math.abs(p.turn) > 2.5 ? '#e03131' : null], ['허용', option.limit + ' mm · 2.5°']]);
+    modal.button(p.ok ? '확인 취소' : '이상 없음으로', x, y + h - 30, 108, () => { p.ok = !p.ok; });
+    modal.button('다음 불량', x + 116, y + h - 30, 80, next);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#0b3d2e');
+  view.start();
+  const px = 1 / view.zoom;
+  box(0, 0, ...BOARD, '#14614a', 2);
+  const hot = pointed(pick);
+  for (const p of parts) {
+    const bad = isBad(p);
+    ctx.globalAlpha = onlyBad && !bad ? 0.2 : 1;
+    ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    ctx.setLineDash([3 * px, 2 * px]);
+    ctx.lineWidth = px;
+    ctx.strokeRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h);
+    ctx.setLineDash([]);
+    if (p.state !== '빠짐') {
+      ctx.save();
+      ctx.translate(p.x + p.dx * option.zoomed, p.y + p.dy * option.zoomed);
+      ctx.rotate(p.turn * option.zoomed * Math.PI / 180 + (p.state === '뒤집힘' ? Math.PI : 0));
+      box(-p.w / 2, -p.h / 2, p.w, p.h, bad ? result(p)[1] : '#22272e', 0.2);
+      dot(-p.w / 2 + Math.min(p.w, p.h) * 0.2, -p.h / 2 + Math.min(p.w, p.h) * 0.2, Math.min(p.w, p.h) * 0.08, '#fff');       // 1번 핀 쪽
+      if (p.w * view.zoom > 26) {
+        write(p.name, 0, 0, '#fff', Math.min(p.h * 0.45, p.w * 0.3), 'center');
+      }
+      ctx.restore();
+    } else {
+      line(p.x - p.w / 2, p.y - p.h / 2, p.x + p.w / 2, p.y + p.h / 2, '#ff6b6b', 2 * px);
+      line(p.x - p.w / 2, p.y + p.h / 2, p.x + p.w / 2, p.y - p.h / 2, '#ff6b6b', 2 * px);
+    }
+    ctx.globalAlpha = 1;
+    if (p === hot || modal.now && p === chosen) {
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 2.5 * px;
+      ctx.strokeRect(p.x - p.w / 2 - 0.6, p.y - p.h / 2 - 0.6, p.w + 1.2, p.h + 1.2);
+    }
+  }
+  view.end();
+  const bad = parts.filter(isBad).length;
+  panel(10, 10, ['부품 ' + parts.length + '개', [bad ? '불량 ' + bad + '개' : 'Pass', bad ? '#e03131' : '#2b8a3e']]);
+  if (hot) {
+    balloon([hot.name + ' ' + (NAMES[hot.kind] || ''), [result(hot)[0], result(hot)[1]], ...(hot.state === '빠짐' ? [] : ['어긋남 ' + off(hot).toFixed(3) + ' mm'])]);
+  }
+  modal.draw();
+}
+
+### 막 두께 색 지도 (49곳 측정값으로 전체 그리기)
+웨이퍼 49곳에서 잰 두께로 나머지 자리를 이어 색으로 칠하고 등고선을 긋습니다. 측정점을 누르면 값을 고치거나 뺄 수 있고, 아무 데나 마우스를 올리면 그 자리의 예상 두께가 나옵니다. 도장 · 온도 · 압력 분포에도 씁니다.
+@range steps 4 16 1 색 나누는 수
+---
+const option = { steps: 10 };
+
+const TARGET = 500;                        // 목표(nm)
+let points = [];                           // { x, y: -1 ~ 1, value, skip }
+let chosen = null;
+let picture = null;
+let made = '';
+function make() {
+  const [tilt, dome, turn] = [random(-8, 8), random(-14, 14), random(0, 6.28)];
+  points = [];
+  for (const [ring, count] of [[0, 1], [0.32, 8], [0.63, 16], [0.95, 24]]) {
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2;
+      const [x, y] = [Math.cos(a) * ring, Math.sin(a) * ring];
+      points.push({ x, y, value: +(TARGET + tilt * (x * Math.cos(turn) + y * Math.sin(turn)) + dome * ring * ring + random(-1.5, 1.5)).toFixed(1), skip: false });
+    }
+  }
+}
+make();
+addButton('새 측정', () => { modal.close(); make(); });
+addButton('뺀 점 되살리기', () => points.forEach((p) => { p.skip = false; }));
+tableButtons(['X(-1~1)', 'Y(-1~1)', '두께'], () => points.map((p) => [+p.x.toFixed(3), +p.y.toFixed(3), p.value]), (rows) => {
+  if (rows.length > 2) {
+    points = rows.filter((r) => Math.hypot(r[0], r[1]) <= 1.01).map(([x, y, value]) => ({ x, y, value, skip: false }));
+  }
+});
+const used = () => points.filter((p) => !p.skip);
+// 가까운 점일수록 크게 쳐서 평균한다
+function valueAt(x, y, list = used()) {
+  let [sum, all] = [0, 0];
+  for (const p of list) {
+    const k = 1 / ((p.x - x) ** 2 + (p.y - y) ** 2 + 0.002) ** 1.6;
+    sum += p.value * k;
+    all += k;
+  }
+  return sum / all;
+}
+const range = () => { const v = used().map((p) => p.value); const [low, high] = [Math.min(...v), Math.max(...v)]; return [low, Math.max(high, low + 0.1)]; };
+const color = (k) => [0, 1, 2].map((i) => { const c = [[49, 54, 149], [116, 173, 209], [255, 255, 191], [244, 109, 67], [165, 0, 38]]; const t = Math.max(0, Math.min(3.999, k * 4)); const n = Math.floor(t); return Math.round(c[n][i] + (c[n + 1][i] - c[n][i]) * (t - n)); });
+// 값이 바뀔 때만 작은 그림에 미리 칠해 둔다
+function paint() {
+  const key = JSON.stringify([points, option.steps]);
+  if (key === made) {
+    return;
+  }
+  made = key;
+  const n = 220;
+  picture = document.createElement('canvas');
+  picture.width = picture.height = n;
+  const pen = picture.getContext('2d');
+  const data = pen.createImageData(n, n);
+  const list = used();
+  const [low, high] = range();
+  const level = new Int16Array(n * n).fill(-1);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const [x, y] = [(i + 0.5) / n * 2 - 1, (j + 0.5) / n * 2 - 1];
+      if (x * x + y * y <= 1) {
+        const step = Math.max(0, Math.min(option.steps - 1, Math.floor((valueAt(x, y, list) - low) / (high - low) * option.steps)));
+        level[j * n + i] = step;
+        const edge = i && level[j * n + i - 1] >= 0 && level[j * n + i - 1] !== step || j && level[(j - 1) * n + i] >= 0 && level[(j - 1) * n + i] !== step;
+        const c = color(step / Math.max(1, option.steps - 1));
+        data.data.set([...c.map((v) => (edge ? v * 0.6 : v)), 255], (j * n + i) * 4);
+      }
+    }
+  }
+  pen.putImageData(data, 0, 0);
+}
+const radius = () => Math.max(1, Math.min(width - (width > 560 ? 200 : 0), height) / 2 - 16);
+const center = () => ({ x: (width - (width > 560 ? 200 : 0)) / 2, y: height / 2 });
+const spot = (p) => ({ x: center().x + p.x * radius(), y: center().y + p.y * radius() });
+const pick = (x, y) => points.find((p) => Math.hypot(spot(p).x - x, spot(p).y - y) < 9);
+onClick(pick, (p) => {
+  chosen = p;
+  modal.open({ title: points.indexOf(p) + 1 + '번 측정점', w: 380, h: 270, draw(x, y, w, h) {
+    const [list, rest] = [used().map((v) => v.value), valueAt(p.x, p.y, used().filter((v) => v !== p))];
+    const odd = Math.abs(p.value - rest) > 8;
+    field('두께 nm', x, y, w, p.value, (v) => { p.value = v; });
+    modal.rows(x, y + 38, w, [['목표와 차이', (p.value - TARGET).toFixed(1) + ' nm'], ['둘레 점으로 본 예상', rest.toFixed(1) + ' nm', odd ? '#e03131' : null], ['두꺼운 순서', [...list].sort((a, b) => b - a).indexOf(p.value) + 1 + ' / ' + list.length]]);
+    write(odd ? '둘레와 많이 다릅니다. 잘못 잰 점일 수 있습니다' : '', x, y + 128, '#e03131', 12);
+    modal.button(p.skip ? '다시 넣기' : '이 점 빼기', x, y + h - 30, 88, () => { p.skip = !p.skip && used().length > 3; });
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+});
+function draw() {
+  paint();
+  clear('#fff');
+  const [c, r] = [center(), radius()];
+  ctx.drawImage(picture, c.x - r, c.y - r, r * 2, r * 2);
+  ctx.strokeStyle = '#868e96';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  const hot = pointed(pick);
+  for (const p of points) {
+    const s = spot(p);
+    dot(s.x, s.y, p === hot ? 7 : 4.5, p.skip ? '#adb5bd' : '#212529');
+    dot(s.x, s.y, p === hot ? 5 : 2.8, p.skip ? '#e9ecef' : '#fff');
+  }
+  const [low, high] = range();
+  const values = used().map((p) => p.value);
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const sigma = Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length);
+  if (width > 560) {
+    const x = width - 190;
+    modal.rows(x, 16, 176, [['평균', mean.toFixed(1) + ' nm'], ['가장 얇은 곳', low.toFixed(1)], ['가장 두꺼운 곳', high.toFixed(1)], ['3σ', (sigma * 3).toFixed(2)], ['균일도', ((high - low) / mean / 2 * 100).toFixed(2) + '%']]);
+    for (let i = 0; i < option.steps; i++) {
+      const h = Math.min(220, height - 190) / option.steps;
+      box(x, 160 + i * h, 24, h + 0.5, 'rgb(' + color(1 - i / Math.max(1, option.steps - 1)) + ')');
+      if (i % Math.ceil(option.steps / 8) === 0) {
+        write((high - (high - low) * i / option.steps).toFixed(1), x + 32, 160 + i * h, '#5b6776', 11);
+      }
+    }
+  }
+  const [mx, my] = [(mouse.x - c.x) / r, (mouse.y - c.y) / r];
+  if (hot) {
+    balloon([points.indexOf(hot) + 1 + '번 측정점', hot.value.toFixed(1) + ' nm' + (hot.skip ? ' (뺌)' : ''), ['누르면 고치기', '#7b8794']]);
+  } else if (mouse.over && !modal.now && Math.hypot(mx, my) < 1) {
+    balloon(['예상 ' + valueAt(mx, my).toFixed(1) + ' nm']);
+  }
+  modal.draw();
+}
+
+### 핀 배열 (볼을 누르면 신호 이름 · 연결된 핀)
+칩 아래 볼이나 커넥터 핀의 배열을 그리고 신호 종류를 색으로 나눕니다. 핀에 마우스를 올리면 같은 신호의 핀이 함께 켜지고, 누르면 이름을 고칩니다. 짝이 없거나 이름이 겹친 핀을 찾습니다.
+@text search 찾을 신호 (비우면 전부)
+---
+const option = { search: '' };
+
+const KINDS = { 전원: '#ff8787', 접지: '#495057', 데이터: '#4dabf7', 주소: '#63e6be', 제어: '#ffd43b', 미사용: '#e9ecef' };
+const ROW_NAMES = [...'ABCDEFGHJKLMNPRTUV'];            // I · O · Q · S 는 헷갈려서 쓰지 않는다
+const N = 16;
+let pins = [];
+let chosen = null;
+let only = null;
+function make() {
+  pins = [];
+  let [d, a, c] = [0, 0, 0];
+  for (let r = 0; r < N; r++) {
+    for (let k = 1; k <= N; k++) {
+      const edge = Math.min(r, k - 1, N - 1 - r, N - k);
+      if (edge === 4) {
+        continue;                                                    // 가운데와 바깥 사이는 비운다
+      }
+      let [net, kind] = ['', '미사용'];
+      if (edge > 4) {
+        [net, kind] = (r + k) % 2 ? ['GND', '접지'] : ['VDD', '전원'];
+      } else if ((r * 7 + k * 3) % 6 === 0) {
+        [net, kind] = ['GND', '접지'];
+      } else if ((r * 5 + k) % 11 === 0) {
+        [net, kind] = ['VDDQ', '전원'];
+      } else if (d < 64) {
+        [net, kind] = ['DQ' + d++, '데이터'];
+      } else if (a < 20) {
+        [net, kind] = ['A' + a++, '주소'];
+      } else if (c < 12) {
+        [net, kind] = [['CLK_P', 'CLK_N', 'CS#', 'RAS#', 'CAS#', 'WE#', 'RESET#', 'CKE', 'ODT', 'DQS_P', 'DQS_N', 'ALERT#'][c++], '제어'];
+      }
+      pins.push({ row: r, col: k, net, kind });
+    }
+  }
+}
+make();
+const label = (p) => ROW_NAMES[p.row] + p.col;
+const cell = () => Math.min((width - (width > 560 ? 170 : 0) - 50) / N, (height - 50) / N);
+const spot = (p) => ({ x: 42 + (p.col - 0.5) * cell(), y: 38 + (p.row + 0.5) * cell() });
+const pick = (x, y) => pins.find((p) => Math.hypot(spot(p).x - x, spot(p).y - y) < cell() * 0.5);
+// 신호 하나에 핀이 하나여야 하는데 둘인 것
+const twice = () => pins.filter((p) => p.net && !['전원', '접지', '미사용'].includes(p.kind) && pins.some((q) => q !== p && q.net === p.net));
+for (const kind of Object.keys(KINDS)) {
+  addButton(kind + '만', () => { only = only === kind ? null : kind; });
+}
+tableButtons(['핀', '신호', '종류'], () => pins.map((p) => [label(p), p.net, p.kind]), (rows) => {
+  for (const [at, net, kind] of rows) {
+    const p = pins.find((v) => label(v) === at);
+    if (p && KINDS[kind]) {
+      Object.assign(p, { net, kind });
+    }
+  }
+});
+onClick(pick, show);
+function show(p) {
+  chosen = p;
+  modal.open({ title: '핀 ' + label(p), w: 430, h: 290, draw(x, y, w, h) {
+    field('신호 이름', x, y, w, p.net, (v) => { p.net = v; });
+    const keys = Object.keys(KINDS);
+    keys.forEach((k, i) => modal.button(k, x + i * (w + 4) / keys.length, y + 38, (w + 4) / keys.length - 4, () => { p.kind = k; }, p.kind === k));
+    const same = pins.filter((q) => q.net && q.net === p.net && q !== p);
+    write('같은 신호의 핀 ' + same.length + '개', x, y + 88, '#7b8794', 12);
+    write(same.slice(0, 11).map(label).join('  ') + (same.length > 11 ? ' …' : ''), x, y + 110, '#26303d', 13);
+    const around = pins.filter((q) => Math.abs(q.row - p.row) + Math.abs(q.col - p.col) === 1);
+    write('바로 옆 핀', x, y + 138, '#7b8794', 12);
+    write(around.map((q) => label(q) + ' ' + (q.net || '-')).join('   '), x, y + 160, '#26303d', 13);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+}
+function draw() {
+  clear('#fff');
+  const s = cell();
+  const hot = pointed(pick);
+  const word = option.search.trim().toUpperCase();
+  const bad = twice();
+  box(34, 30, s * N + 16, s * N + 16, '#f1f3f5', 6);
+  poly([{ x: 34, y: 30 }, { x: 34 + s * 0.7, y: 30 }, { x: 34, y: 30 + s * 0.7 }], '#212529');       // A1 모서리 표시
+  for (let i = 0; i < N; i++) {
+    write(i + 1, 42 + (i + 0.5) * s, 18, '#868e96', 11, 'center');
+    write(ROW_NAMES[i], 20, 38 + (i + 0.5) * s, '#868e96', 11, 'center');
+  }
+  for (const p of pins) {
+    const c = spot(p);
+    const near = hot && hot.net && hot.net === p.net;
+    const match = (!only || p.kind === only) && (!word || p.net.toUpperCase().includes(word) || label(p) === word);
+    ctx.globalAlpha = match ? 1 : 0.15;
+    dot(c.x, c.y, s * 0.42, near || p === hot ? '#1864ab' : bad.includes(p) ? '#e03131' : '#ced4da');
+    dot(c.x, c.y, s * 0.42 - (near || p === hot || bad.includes(p) ? 3 : 1), KINDS[p.kind]);
+    if (s > 26 && p.net.length < 6) {
+      write(p.net, c.x, c.y, p.kind === '접지' ? '#fff' : '#212529', Math.min(11, s * 0.27), 'center');
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (width > 560) {
+    const x = Math.max(s * N + 70, width - 160);
+    Object.entries(KINDS).forEach(([kind, color], i) => {
+      dot(x + 6, 40 + i * 24, 7, color);
+      write(kind, x + 20, 40 + i * 24, '#26303d', 13);
+      write(pins.filter((p) => p.kind === kind).length, x + 140, 40 + i * 24, '#5b6776', 13, 'right');
+    });
+    write(bad.length ? '이름이 겹친 핀 ' + bad.length : '겹친 이름 없음', x, 200, bad.length ? '#e03131' : '#2b8a3e', 13);
+  }
+  if (hot) {
+    balloon([label(hot) + ' ' + (hot.net || '이름 없음'), hot.kind, '같은 신호 ' + pins.filter((p) => p.net && p.net === hot.net).length + '개']);
+  }
+  modal.draw();
+}
+
+### 관리도 (점을 누르면 측정값 · 조치 기록)
+표본마다의 평균과 흔들림을 기준선과 함께 그리고, 벗어난 점 · 한쪽으로 쏠린 점 · 계속 오르는 점을 저절로 찾습니다. 점을 누르면 그때 잰 값들이 나오고 원인과 조치를 적습니다.
+@range count 15 60 1 보여 줄 표본 수
+---
+const option = { count: 30 };
+
+const SIZE = 5;                            // 한 번에 재는 수
+// 표본 5개일 때 쓰는 계수(통계표 값)
+const [A2, D4] = [0.577, 2.114];
+let samples = [];
+let chosen = null;
+function make() {
+  samples = [];
+  for (let i = 0; i < 60; i++) {
+    const drift = i > 40 && i < 50 ? (i - 40) * 0.05 : 0;
+    const jump = i === 18 ? 0.75 : 0;
+    samples.push({ no: i + 1, values: Array.from({ length: SIZE }, () => +(25 + drift + jump + (random(-1, 1) + random(-1, 1)) * 0.32).toFixed(3)), memo: '', done: false });
+  }
+}
+make();
+const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+const spread = (s) => Math.max(...s.values) - Math.min(...s.values);
+addButton('+ 새 표본', () => {
+  samples.push({ no: samples[samples.length - 1].no + 1, values: Array.from({ length: SIZE }, () => +(25 + random(-0.6, 0.6)).toFixed(3)), memo: '', done: false });
+  option.count = Math.min(60, option.count);
+});
+addButton('이상한 점 차례로', () => next());
+addButton('새 자료', () => { modal.close(); make(); });
+tableButtons(['번호', ...Array.from({ length: SIZE }, (_, i) => '값' + (i + 1))], () => samples.map((s) => [s.no, ...s.values]), (rows) => {
+  samples = rows.map(([no, ...values]) => ({ no, values, memo: '', done: false }));
+});
+
+/* ---------- 기준선과 규칙 ---------- */
+function study() {
+  const list = samples.slice(-option.count);
+  const center = mean(samples.map((s) => mean(s.values)));
+  const range = mean(samples.map(spread));
+  const [up, down] = [center + A2 * range, center - A2 * range];
+  const all = samples.map((s) => mean(s.values));
+  const why = (s) => {
+    const i = samples.indexOf(s);
+    const back = all.slice(Math.max(0, i - 7), i + 1);
+    const out = [];
+    if (all[i] > up || all[i] < down) {
+      out.push('기준선을 벗어남');
+    }
+    if (back.length === 8 && (back.every((v) => v > center) || back.every((v) => v < center))) {
+      out.push('8점이 한쪽에 쏠림');
+    }
+    const run = all.slice(Math.max(0, i - 5), i + 1);
+    if (run.length === 6 && (run.every((v, k) => !k || v > run[k - 1]) || run.every((v, k) => !k || v < run[k - 1]))) {
+      out.push('6점 내리 오르거나 내림');
+    }
+    if (spread(s) > D4 * range) {
+      out.push('흔들림이 큼');
+    }
+    return out;
+  };
+  return { list, center, range, up, down, why };
+}
+const X = (i, n) => 56 + (i + 0.5) * (width - 70) / n;
+const split = () => height * 0.64;
+function pick(x, y) {
+  const n = Math.min(option.count, samples.length);
+  const i = Math.floor((x - 56) / (width - 70) * n);
+  return y > 30 && i >= 0 && i < n ? samples.slice(-option.count)[i] : null;
+}
+onClick(pick, show);
+function next() {
+  const st = study();
+  const bad = st.list.filter((s) => st.why(s).length && !s.done);
+  if (bad.length) {
+    show(bad[(bad.indexOf(chosen) + 1) % bad.length]);
+  }
+}
+function show(s) {
+  chosen = s;
+  modal.open({ title: s.no + '번 표본', w: 440, h: 330, draw(x, y, w, h) {
+    const st = study();
+    const why = st.why(s);
+    modal.badge(x, y, s.done ? ['조치 끝', '#1971c2'] : why.length ? ['이상', '#e03131'] : ['정상', '#2b8a3e']);
+    write(why.join(', '), x + 84, y + 12, '#e03131', 13);
+    s.values.forEach((v, i) => {
+      const bw = w / SIZE;
+      box(x + i * bw, y + 36, bw - 6, 40, '#f1f3f5', 5);
+      write(v.toFixed(2), x + (i + 0.5) * bw - 3, y + 56, '#26303d', 14, 'center');
+    });
+    modal.rows(x, y + 88, w, [['평균', mean(s.values).toFixed(3) + '  (기준 ' + st.down.toFixed(3) + ' ~ ' + st.up.toFixed(3) + ')'], ['흔들림', spread(s).toFixed(3) + '  (기준 ' + (D4 * st.range).toFixed(3) + ' 아래)']]);
+    field('원인 · 조치', x, y + 152, w, s.memo, (v) => { s.memo = v; });
+    modal.button(s.done ? '조치 취소' : '조치 끝', x, y + h - 30, 80, () => { s.done = !s.done; }, s.done);
+    modal.button('다음 이상', x + 88, y + h - 30, 80, next);
+    modal.button('닫기', x + w - 72, y + h - 30, 72, modal.close);
+  } });
+}
+function chart(st, y, h, title, valueOf, low, high, lines) {
+  const at = (v) => y + h - (v - low) / (high - low) * h;
+  box(56, y, width - 70, h, '#fbfcfd');
+  write(title, 62, y - 11, '#26303d', 13);
+  for (const [v, color, dash] of lines) {
+    ctx.setLineDash(dash ? [6, 4] : []);
+    line(56, at(v), width - 14, at(v), color);
+    write(v.toFixed(2), 50, at(v), color, 11, 'right');
+  }
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#74a9d8';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  st.list.forEach((s, i) => ctx.lineTo(X(i, st.list.length), at(valueOf(s))));
+  ctx.stroke();
+  return at;
+}
+function draw() {
+  clear('#fff');
+  const st = study();
+  const hot = pointed(pick);
+  if (hot) {
+    const i = st.list.indexOf(hot);
+    box(X(i, st.list.length) - (width - 70) / st.list.length / 2, 30, (width - 70) / st.list.length, height - 50, '#e7f0fa');
+  }
+  const means = st.list.map((s) => mean(s.values));
+  const pad = (st.up - st.down) * 0.25;
+  const a = chart(st, 34, split() - 60, '평균', (s) => mean(s.values), Math.min(st.down, ...means) - pad, Math.max(st.up, ...means) + pad, [[st.up, '#e03131', 1], [st.center, '#2b8a3e'], [st.down, '#e03131', 1]]);
+  const b = chart(st, split(), height - split() - 26, '흔들림 (가장 큰 값 - 가장 작은 값)', spread, 0, Math.max(D4 * st.range, ...st.list.map(spread)) * 1.1, [[D4 * st.range, '#e03131', 1], [st.range, '#2b8a3e']]);
+  st.list.forEach((s, i) => {
+    const bad = st.why(s).length;
+    const color = s.done ? '#1971c2' : bad ? '#e03131' : '#4a7aa7';
+    dot(X(i, st.list.length), a(mean(s.values)), s === hot || bad ? 6 : 3.5, color);
+    dot(X(i, st.list.length), b(spread(s)), 3, spread(s) > D4 * st.range ? '#e03131' : '#4a7aa7');
+    if (i % Math.ceil(st.list.length / 15) === 0) {
+      write(s.no, X(i, st.list.length), height - 12, '#868e96', 11, 'center');
+    }
+  });
+  const left = st.list.filter((s) => st.why(s).length && !s.done).length;
+  write(left ? '조치할 점 ' + left + '개' : '모두 조치했습니다', width - 14, 16, left ? '#e03131' : '#2b8a3e', 13, 'right');
+  if (hot) {
+    balloon([hot.no + '번 · 평균 ' + mean(hot.values).toFixed(3), ...st.why(hot).map((v) => [v, '#e03131']), ...(hot.memo ? [hot.memo] : [])]);
+  }
+  modal.draw();
+}
+
+### 공정 능력 보기 (히스토그램 · Cpk · 예상 불량)
+잰 값의 분포에 종 모양 곡선을 맞추고, 규격 안에 얼마나 넉넉히 들어오는지 Cp · Cpk 와 예상 불량 수를 계산합니다. 규격선 둘과 목표선을 끌어 보세요. 잰 값을 붙여 넣으면 내 자료로 봅니다.
+@range bars 6 40 1 막대 수
+@range shift -3 3 0.05 가운데가 쏠린 정도 (σ)
+@range wide 0.4 3 0.05 흩어진 정도 (배)
+---
+const option = { bars: 22, shift: 0, wide: 1 };
+
+// 가운데, 표준편차, 아래 규격, 위 규격, 단위
+const SAMPLES = {
+  '축 지름': [12.004, 0.011, 11.96, 12.04, 'mm'],
+  '포장 무게': [503.2, 2.4, 495, 510, 'g'],
+  'API 응답': [182, 31, 60, 300, 'ms']
+};
+let name = '축 지름';
+let spec = null;                 // { low, high, unit }
+let base = [];                   // 평균 0, 표준편차 1 로 만든 난수
+let pasted = null;
+let shown = null;                // 눈금 범위
+
+function use(key) {
+  name = key;
+  pasted = null;
+  const [, , low, high, unit] = SAMPLES[key];
+  spec = { low, high, unit };
+  base = Array.from({ length: 400 }, () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()));
+  setRange();
+}
+function setRange() {
+  const pad = (spec.high - spec.low) * 0.3;
+  shown = { low: spec.low - pad, high: spec.high + pad };
+}
+use(name);
+function values() {
+  if (pasted) {
+    return pasted;
+  }
+  const [mean, sigma] = SAMPLES[name];
+  return base.map((v) => mean + sigma * (v * option.wide + option.shift));
+}
+// 정규 분포에서 z 보다 작을 확률 (Abramowitz-Stegun 근사, 오차 0.0000001 아래)
+function below(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const tail = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z > 0 ? 1 - tail : tail;
+}
+function measure(list) {
+  const mean = list.reduce((s, v) => s + v, 0) / list.length;
+  const sigma = Math.sqrt(list.reduce((s, v) => s + (v - mean) ** 2, 0) / Math.max(1, list.length - 1)) || 1e-9;
+  return {
+    mean, sigma,
+    cp: (spec.high - spec.low) / (6 * sigma),
+    cpk: Math.min(spec.high - mean, mean - spec.low) / (3 * sigma),
+    bad: below((spec.low - mean) / sigma) + 1 - below((spec.high - mean) / sigma),
+    out: list.filter((v) => v < spec.low || v > spec.high).length
+  };
+}
+const area = () => ({ x: 20, y: 56, w: Math.max(40, width - 40), h: Math.max(40, height - 100) });
+const toX = (v) => area().x + area().w * (v - shown.low) / (shown.high - shown.low);
+onDrag((x) => {
+  const key = ['low', 'high'].find((k) => Math.abs(toX(spec[k]) - x) < 10);
+  return key ? { key, x: toX(spec[key]), y: 0 } : null;
+}, (h, x) => {
+  const v = shown.low + (x - area().x) / area().w * (shown.high - shown.low);
+  const gap = (shown.high - shown.low) * 0.02;
+  spec[h.key] = h.key === 'low' ? Math.max(shown.low, Math.min(spec.high - gap, v)) : Math.min(shown.high, Math.max(spec.low + gap, v));
+});
+for (const key of Object.keys(SAMPLES)) {
+  addButton(key, () => use(key));
+}
+addButton('규격 글로 적기', () => typeOver(20, 20, 260, 40, spec.low + ' ~ ' + spec.high, (text) => {
+  const [low, high] = text.split('~').map(Number);
+  if (low < high) {
+    Object.assign(spec, { low, high });
+    setRange();
+  }
+}));
+tableButtons(['잰 값'], () => values().map((v) => [+v.toPrecision(7)]), (rows) => {
+  if (rows.length > 2) {
+    pasted = rows.map((r) => r[0]);
+    const m = measure(pasted);
+    name = '내 자료';
+    spec = { low: +(m.mean - 4 * m.sigma).toPrecision(4), high: +(m.mean + 4 * m.sigma).toPrecision(4), unit: '' };
+    setRange();
+  }
+});
+
+function draw() {
+  clear('#fff');
+  const list = values();
+  const m = measure(list);
+  const a = area();
+  const count = Array(option.bars).fill(0);
+  const size = (shown.high - shown.low) / option.bars;
+  for (const v of list) {
+    const i = Math.floor((v - shown.low) / size);
+    if (i >= 0 && i < option.bars) {
+      count[i]++;
+    }
+  }
+  const curve = (v) => list.length * size * Math.exp(-(((v - m.mean) / m.sigma) ** 2) / 2) / (m.sigma * Math.sqrt(2 * Math.PI));
+  const top = Math.max(...count, curve(m.mean)) * 1.1;
+  box(toX(spec.low), a.y, toX(spec.high) - toX(spec.low), a.h, '#f4fbf5');
+  count.forEach((n, i) => {
+    const from = shown.low + size * i;
+    const bad = from + size / 2 < spec.low || from + size / 2 > spec.high;
+    const tall = n / top * a.h;
+    box(toX(from) + 0.5, a.y + a.h - tall, a.w / option.bars - 1, tall, bad ? '#ffa8a8' : '#a5d8ff');
+  });
+  ctx.strokeStyle = '#1864ab';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const v = shown.low + (shown.high - shown.low) * i / 160;
+    ctx.lineTo(toX(v), a.y + a.h - curve(v) / top * a.h);
+  }
+  ctx.stroke();
+  line(a.x, a.y + a.h, a.x + a.w, a.y + a.h, '#868e96');
+  const show = (v) => String(+v.toPrecision(5));
+  for (const [v, text, color] of [[spec.low, '아래 규격', '#e03131'], [spec.high, '위 규격', '#e03131'], [m.mean, '평균', '#1864ab']]) {
+    line(toX(v), a.y - 4, toX(v), a.y + a.h, color, 2);
+    write(text, toX(v), a.y + a.h + 13, color, 12, 'center');
+    write(show(v), toX(v), a.y + a.h + 29, color, 12, 'center');
+  }
+  const good = m.cpk >= 1.33 ? ['넉넉함', '#2b8a3e'] : m.cpk >= 1 ? ['빠듯함', '#e67700'] : ['모자람', '#e03131'];
+  write(name + ' ' + list.length + '개', 20, 18, '#212529', 15);
+  write('Cp ' + m.cp.toFixed(2) + '   Cpk ' + m.cpk.toFixed(2) + ' ' + good[0], 20, 40, good[1], 14);
+  write('벗어난 것 ' + m.out + '개,  백만 개에 ' + Math.round(m.bad * 1e6).toLocaleString() + '개 예상', width - 20, 18, '#495057', 13, 'right');
+  write('표준편차 ' + m.sigma.toPrecision(3) + ' ' + spec.unit, width - 20, 40, '#495057', 13, 'right');
+}

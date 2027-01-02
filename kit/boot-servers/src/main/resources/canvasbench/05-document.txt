@@ -1,0 +1,1654 @@
+## 문서 · 이미지
+
+### 문서에 도장 · 서명 · 메모 얹기 (그림으로 저장)
+문서 그림 위에 도장, 손 서명, 글, 형광펜을 얹고 끌어서 옮깁니다. 올린 것을 누르면 크기 · 기울기 · 글을 고치는 창이 뜨고, 다 된 것은 그림 파일로 저장합니다. 예제 문서 대신 내 그림 파일을 열 수 있습니다.
+---
+const option = {};
+
+const [W, H] = [460, 620];                 // 종이 크기
+let picture = null;
+let items = [{ type: '도장', text: '김하늘', x: 392, y: 98, size: 46, turn: -8, color: '#e03131' }, { type: '글', text: '9월 안에 납품', x: 300, y: 452, size: 15, turn: 0, color: '#1971c2' }, { type: '형광펜', text: '', x: 306, y: 372, size: 236, turn: 0, color: '#ffe066' }];
+let sign = null;                           // 그리는 중인 서명
+let signing = false;
+let fitted = false;
+for (const type of ['도장', '글', '형광펜']) {
+  addButton('+ ' + type, () => { const i = { type, text: type === '도장' ? '확인' : '글', x: W / 2, y: H / 2, size: type === '도장' ? 46 : type === '글' ? 16 : 120, turn: 0, color: type === '글' ? '#1971c2' : type === '도장' ? '#e03131' : '#ffe066' }; items.push(i); show(i); });
+}
+addButton('서명 쓰기', () => { signing = !signing; });
+addButton('내 그림 열기', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', () => {
+    const img = new Image();
+    const url = URL.createObjectURL(input.files[0]);
+    img.onload = () => { picture = img; URL.revokeObjectURL(url); };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  });
+  input.click();
+});
+addButton('그림으로 저장', () => {
+  const sheet = document.createElement('canvas');
+  sheet.width = W * 2;
+  sheet.height = H * 2;
+  const c = sheet.getContext('2d');
+  c.scale(2, 2);
+  paper(c);
+  const a = document.createElement('a');
+  a.href = sheet.toDataURL('image/png');
+  a.download = '문서.png';
+  a.click();
+});
+const half = (i) => (i.type === '서명' ? { w: i.w / 2, h: i.h / 2 } : i.type === '글' ? { w: Math.max(14, i.text.length * i.size * 0.5), h: i.size * 0.8 } : i.type === '형광펜' ? { w: i.size / 2, h: 10 } : { w: i.size / 2, h: i.size / 2 });
+const on = (x, y) => items.findLast((i) => Math.abs(i.x - x) < half(i).w + 4 && Math.abs(i.y - y) < half(i).h + 4);
+const pick = (x, y) => { const p = view.at(x, y); return signing ? null : on(p.x, p.y); };
+canvas.addEventListener('pointerdown', (e) => { sign = signing ? [view.at(e.offsetX, e.offsetY)] : null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (sign && e.buttons) {
+    sign.push(view.at(e.offsetX, e.offsetY));
+  }
+});
+canvas.addEventListener('pointerup', () => {
+  if (sign && sign.length > 2) {                                       // 그은 선을 가운데 기준으로 바꿔 하나의 물건으로
+    const [xs, ys] = [sign.map((p) => p.x), sign.map((p) => p.y)];
+    const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const [x, y] = [(x1 + x2) / 2, (y1 + y2) / 2];
+    items.push({ type: '서명', text: '', x, y, w: x2 - x1 + 8, h: y2 - y1 + 8, size: 100, turn: 0, color: '#1b2a3a', points: sign.map((p) => ({ x: p.x - x, y: p.y - y })) });
+  }
+  sign = null;
+});
+onDrag((x, y) => { const i = pick(x, y); return i ? { i, x: 0, y: 0, ox: i.x, oy: i.y, sx: x, sy: y } : null; }, (g, x, y) => {
+  g.i.x = Math.max(0, Math.min(W, g.ox + (x - g.sx) / view.zoom));
+  g.i.y = Math.max(0, Math.min(H, g.oy + (y - g.sy) / view.zoom));
+});
+onClick(pick, show);
+function show(i) {
+  modal.open({ title: i.type, w: 380, h: 290, draw(x, y, w, h) {
+    if (i.type === '도장' || i.type === '글') {
+      field('글', x, y, w, i.text, (v) => { i.text = v || i.text; });
+    }
+    field('크기', x, y + 36, w, i.size, (v) => { i.size = Math.max(6, Math.min(400, v)); });
+    field('기울기', x, y + 72, w, i.turn, (v) => { i.turn = v; });
+    ['#e03131', '#1971c2', '#2b8a3e', '#1b2a3a', '#ffe066'].forEach((c, k) => {
+      box(x + 74 + k * 40, y + 110, 32, 24, c, 4);
+      modal.areas.push({ x: x + 74 + k * 40, y: y + 110, w: 32, h: 24, action: () => { i.color = c; } });
+      if (i.color === c) {
+        box(x + 78 + k * 40, y + 137, 24, 3, c);
+      }
+    });
+    write('색', x, y + 122, '#7b8794', 13);
+    modal.button('위로', x, y + 156, 60, () => { items = [...items.filter((o) => o !== i), i]; });
+    modal.button('하나 더', x + 68, y + 156, 70, () => { items.push({ ...i, x: i.x + 20, y: i.y + 20 }); });
+    modal.button('지우기', x, y + h - 28, 66, () => { items = items.filter((o) => o !== i); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function paper(c) {                        // 화면과 저장이 같은 그림을 쓴다
+  const text = (t, x, y, size, color = '#26303d', align = 'left') => { c.fillStyle = color; c.font = size + 'px sans-serif'; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(t, x, y); };
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, W, H);
+  if (picture) {
+    const s = Math.min(W / picture.width, H / picture.height);
+    c.drawImage(picture, (W - picture.width * s) / 2, (H - picture.height * s) / 2, picture.width * s, picture.height * s);
+  } else {
+    text('견적서', W / 2, 46, 26, '#26303d', 'center');
+    text('받는 곳  가온상사 귀하', 36, 92, 13);
+    text('날짜  2026년 9월 7일', 36, 114, 13);
+    text('담당', 330, 98, 13);
+    c.strokeStyle = '#868e96';
+    c.lineWidth = 1;
+    const rows = [['품목', '수량', '단가', '금액'], ['베어링 6204', '120', '3,400', '408,000'], ['센서 케이블 5m', '40', '12,500', '500,000'], ['알루미늄 판 3T', '15', '48,000', '720,000'], ['볼트 M6', '2,000', '90', '180,000']];
+    rows.forEach((r, i) => {
+      c.fillStyle = i ? '#fff' : '#e9ecef';
+      c.fillRect(36, 150 + i * 32, W - 72, 32);
+      c.strokeRect(36, 150 + i * 32, W - 72, 32);
+      r.forEach((t, k) => text(t, k ? [0, 250, 330, 414][k] : 46, 166 + i * 32, 12, '#26303d', k ? 'right' : 'left'));
+    });
+    text('합계 1,808,000원 (부가세 별도)', W - 46, 372, 15, '#26303d', 'right');
+    text('납품 조건', 36, 430, 14);
+    text('주문 뒤', 36, 452, 12, '#5b6776');
+    text('결제 조건', 36, 490, 14);
+    text('납품 확인 뒤 30일 안에 계좌 이체', 36, 512, 12, '#5b6776');
+  }
+  for (const i of items) {
+    c.save();
+    c.translate(i.x, i.y);
+    c.rotate(i.turn * Math.PI / 180);
+    c.strokeStyle = i.color;
+    if (i.type === '도장') {
+      c.lineWidth = i.size * 0.06;
+      c.globalAlpha = 0.85;
+      c.beginPath();
+      c.arc(0, 0, i.size / 2, 0, Math.PI * 2);
+      c.stroke();
+      text(i.text, 0, 1, Math.min(i.size * 0.4, i.size * 0.86 / i.text.length), i.color, 'center');
+    } else if (i.type === '글') {
+      text(i.text, 0, 0, i.size, i.color, 'center');
+    } else if (i.type === '형광펜') {
+      c.globalAlpha = 0.45;
+      c.fillStyle = i.color;
+      c.fillRect(-i.size / 2, -10, i.size, 20);
+    } else {
+      c.scale(i.size / 100, i.size / 100);
+      c.lineWidth = 2.4;
+      c.lineJoin = c.lineCap = 'round';
+      c.beginPath();
+      i.points.forEach((p) => c.lineTo(p.x, p.y));
+      c.stroke();
+    }
+    c.restore();
+  }
+}
+function layout() {
+  view.fit(W, H, 12);
+}
+function draw() {
+  clear('#adb5bd');
+  view.start();
+  paper(ctx);
+  const hot = pointed(pick);
+  if (hot) {
+    const b = half(hot);
+    ctx.strokeStyle = '#1971c2';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(hot.x - b.w - 4, hot.y - b.h - 4, b.w * 2 + 8, b.h * 2 + 8);
+    ctx.setLineDash([]);
+  }
+  if (sign) {
+    ctx.strokeStyle = '#1b2a3a';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    sign.forEach((p) => ctx.lineTo(p.x, p.y));
+    ctx.stroke();
+  }
+  view.end();
+  panel(10, 10, signing ? ['종이 위에 서명하세요', ['「서명 쓰기」를 다시 누르면 끝', '#7b8794']] : ['올린 것 ' + items.length + '개', ['끌면 옮기고, 누르면 고칩니다', '#7b8794']], 12);
+  modal.draw();
+}
+
+### 전후 사진 비교 (가운데 줄을 끌어서)
+같은 자리의 사진 두 장을 겹쳐 놓고 가운데 줄을 끌어 견줍니다. 나란히 보기와 달라진 곳 찾기도 됩니다. 달라진 곳을 누르면 그 자리를 크게 견줘 보는 창이 뜹니다. 공사 · 수리 · 청소 · 품질 기록에 씁니다.
+@range gate 10 120 5 얼마나 달라야 표시할지
+---
+const option = { gate: 45 };
+
+const [W, H] = [480, 300];
+const CELL = 12;                           // 달라진 곳을 세는 칸
+const pictures = [scene(false), scene(true)];
+let split = 0.5;
+let mode = '겹쳐';
+let found = [];
+let foundFor = '';
+for (const m of ['겹쳐', '나란히', '달라진 곳']) {
+  addButton(m + ' 보기', () => { mode = m; });
+}
+['앞', '뒤'].forEach((t, i) => addButton(t + ' 사진 열기', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.addEventListener('change', () => {
+    const img = new Image();
+    const url = URL.createObjectURL(input.files[0]);
+    img.onload = () => {
+      const c = sheet();
+      c.drawImage(img, 0, 0, W, H);
+      pictures[i] = c.canvas;
+      foundFor = '';
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
+  });
+  input.click();
+}));
+function sheet() {
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  return c.getContext('2d', { willReadFrequently: true });
+}
+function scene(after) {                    // 예제 사진: 방 수리 전과 뒤
+  const c = sheet();
+  const fill = (color, x, y, w, h) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+  fill(after ? '#f1ece2' : '#d9cfbb', 0, 0, W, 210);
+  fill(after ? '#b98d5f' : '#8d7256', 0, 210, W, 90);
+  for (let i = 0; i < 9; i++) {
+    fill('rgba(0,0,0,.12)', i * 60 - (i % 2) * 8, 210, 2, 90);
+  }
+  fill('#fff', 60, 40, 120, 90);
+  fill('#a5d8ff', 67, 47, 50, 76);
+  fill('#a5d8ff', 123, 47, 50, 76);
+  fill(after ? '#4c6ef5' : '#a98467', 250, 150, 170, 66);
+  fill(after ? '#3b5bdb' : '#8a6a50', 250, 126, 170, 32);
+  fill('#495057', 262, 216, 10, 16);
+  fill('#495057', 398, 216, 10, 16);
+  if (after) {
+    fill('#2f9e44', 208, 130, 20, 54);
+    fill('#e8590c', 204, 184, 28, 26);
+    fill('#212529', 290, 40, 90, 54);
+    fill('#74c0fc', 295, 45, 80, 44);
+  } else {
+    c.strokeStyle = '#6b5a45';
+    c.lineWidth = 2;
+    c.beginPath();
+    [[330, 0], [338, 30], [326, 52], [342, 84], [334, 108]].forEach(([x, y]) => c.lineTo(x, y));
+    c.stroke();
+    fill('rgba(90,70,40,.35)', 420, 0, 60, 70);
+  }
+  return c.canvas;
+}
+function compare() {                       // 칸마다 평균 색이 얼마나 다른지 세고 붙은 칸을 묶는다
+  const [a, b] = pictures.map((p) => p.getContext('2d').getImageData(0, 0, W, H).data);
+  const [cols, rows] = [W / CELL, H / CELL];
+  const bad = new Set();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      let sum = 0;
+      for (let y = 0; y < CELL; y += 3) {
+        for (let x = 0; x < CELL; x += 3) {
+          const i = ((r * CELL + y) * W + c * CELL + x) * 4;
+          sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+        }
+      }
+      if (sum / 48 > option.gate) {
+        bad.add(r * cols + c);
+      }
+    }
+  }
+  found = [];
+  while (bad.size) {
+    const todo = [bad.values().next().value];
+    const box2 = { x1: cols, y1: rows, x2: 0, y2: 0, n: 0 };
+    bad.delete(todo[0]);
+    while (todo.length) {
+      const k = todo.pop();
+      const [c, r] = [k % cols, Math.floor(k / cols)];
+      Object.assign(box2, { x1: Math.min(box2.x1, c), y1: Math.min(box2.y1, r), x2: Math.max(box2.x2, c + 1), y2: Math.max(box2.y2, r + 1), n: box2.n + 1 });
+      for (const [n, ok] of [[k - 1, c > 0], [k + 1, c < cols - 1], [k - cols, r > 0], [k + cols, r < rows - 1]]) {
+        if (ok && bad.delete(n)) {
+          todo.push(n);
+        }
+      }
+    }
+    if (box2.n > 2) {
+      found.push({ x: box2.x1 * CELL, y: box2.y1 * CELL, w: (box2.x2 - box2.x1) * CELL, h: (box2.y2 - box2.y1) * CELL, n: box2.n });
+    }
+  }
+}
+const area = () => { const s = mode === '나란히' ? Math.min((width - 30) / 2 / W, (height - 50) / H) : Math.min((width - 20) / W, (height - 50) / H); return { s, x: mode === '나란히' ? width / 2 - W * s - 5 : (width - W * s) / 2, y: (height - H * s) / 2 + 12 }; };
+const nearSplit = (x) => mode === '겹쳐' && Math.abs(x - area().x - W * area().s * split) < 24;
+const pick = (x, y) => { const a = area(); return mode !== '달라진 곳' ? null : found.findLast((f) => x >= a.x + f.x * a.s && x <= a.x + (f.x + f.w) * a.s && y >= a.y + f.y * a.s && y <= a.y + (f.y + f.h) * a.s); };
+onClick(pick, (f) => {
+  modal.open({ title: '달라진 곳 ' + (found.indexOf(f) + 1), w: 460, h: 300, draw(x, y, w, h) {
+    const [sx, sy, sw, sh] = [Math.max(0, f.x - 15), Math.max(0, f.y - 15), Math.min(W, f.w + 30), Math.min(H, f.h + 30)];
+    const k = Math.min((w - 10) / 2 / sw, (h - 60) / sh);
+    ['앞', '뒤'].forEach((t, i) => {
+      write(t, x + i * (w / 2 + 5), y + 6, '#5b6776', 13);
+      ctx.drawImage(pictures[i], sx, sy, sw, sh, x + i * (w / 2 + 5), y + 20, sw * k, sh * k);
+    });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+onDrag((x) => (nearSplit(x) ? {} : null), (_, x) => { split = Math.max(0, Math.min(1, (x - area().x) / (W * area().s))); });
+function draw() {
+  if (foundFor !== String(option.gate)) {
+    foundFor = String(option.gate);
+    compare();
+  }
+  clear('#343a40');
+  const a = area();
+  const [w, h] = [W * a.s, H * a.s];
+  const tag = (t, x) => { box(x, a.y + 10, 44, 26, 'rgba(0,0,0,.6)', 5); write(t, x + 22, a.y + 23, '#fff', 14, 'center'); };
+  if (mode === '나란히') {
+    ctx.drawImage(pictures[0], a.x, a.y, w, h);
+    ctx.drawImage(pictures[1], a.x + w + 10, a.y, w, h);
+    tag('앞', a.x + 10);
+    tag('뒤', a.x + w + 20);
+  } else if (mode === '겹쳐') {
+    ctx.drawImage(pictures[1], a.x, a.y, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(a.x, a.y, w * split, h);
+    ctx.clip();
+    ctx.drawImage(pictures[0], a.x, a.y, w, h);
+    ctx.restore();
+    const x = a.x + w * split;
+    line(x, a.y, x, a.y + h, '#fff', 3);
+    dot(x, a.y + h / 2, 17, '#fff');
+    write('◂ ▸', x, a.y + h / 2, '#343a40', 13, 'center');
+    tag('앞', a.x + 10);
+    tag('뒤', a.x + w - 54);
+  } else {
+    ctx.drawImage(pictures[1], a.x, a.y, w, h);
+    const hot = pointed(pick);
+    found.forEach((f, i) => {
+      ctx.strokeStyle = '#ff3b30';
+      ctx.lineWidth = f === hot ? 5 : 2.5;
+      ctx.strokeRect(a.x + f.x * a.s, a.y + f.y * a.s, f.w * a.s, f.h * a.s);
+      dot(a.x + f.x * a.s, a.y + f.y * a.s, 11, '#ff3b30');
+      write(i + 1, a.x + f.x * a.s, a.y + f.y * a.s, '#fff', 12, 'center');
+    });
+  }
+  write(mode === '달라진 곳' ? '달라진 곳 ' + found.length + '군데, 누르면 크게' : mode === '겹쳐' ? '가운데 줄을 끌어 보세요' : '앞 · 뒤', width / 2, 14, '#ced4da', 13, 'center');
+  modal.draw();
+}
+
+### 라벨 만들기 (글 · 바코드 끌어 놓기 · 여러 장)
+물건에 붙일 라벨을 만듭니다. 글 · 바코드 · 선을 끌어 놓고, {품번} 처럼 적은 자리에는 표로 넣은 값이 줄마다 들어갑니다. 누르면 글과 크기를 고치고, 한 줄을 그림으로 저장합니다.
+---
+const option = {};
+
+const [W, H] = [400, 240];
+// CODE 128 의 막대 · 틈 굵기. 0 ~ 102 는 글자, 103 ~ 105 는 시작, 106 은 끝
+const CODES = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112').split(' ');
+let names = ['품번', '품명', '수량', '로트'];
+let data = [['MA-1042', '베어링 6204', '50', 'L260907'], ['MA-2210', '센서 케이블 5m', '20', 'L260911'], ['MA-3305', '알루미늄 판 3T', '5', 'L260915']];
+let now = 0;
+let parts = [{ type: '글', text: '{품명}', x: 24, y: 36, size: 26 }, { type: '글', text: '품번 {품번}', x: 24, y: 76, size: 16 }, { type: '글', text: '수량 {수량}개', x: 270, y: 76, size: 16 }, { type: '선', text: '', x: 24, y: 98, size: 352 }, { type: '바코드', text: '{품번}', x: 24, y: 112, size: 72 }, { type: '글', text: '로트 {로트}', x: 24, y: 218, size: 13 }];
+for (const type of ['글', '바코드', '선']) {
+  addButton('+ ' + type, () => { const p = { type, text: type === '글' ? '글' : type === '바코드' ? '{' + names[0] + '}' : '', x: 40, y: 120, size: type === '글' ? 16 : type === '바코드' ? 50 : 200 }; parts.push(p); show(p); });
+}
+addButton('앞 장', () => { now = (now + data.length - 1) % data.length; });
+addButton('다음 장', () => { now = (now + 1) % data.length; });
+addButton('그림으로 저장', () => {
+  const sheet = document.createElement('canvas');
+  sheet.width = W * 3;
+  sheet.height = H * 3;
+  const c = sheet.getContext('2d');
+  c.scale(3, 3);
+  label(c);
+  const a = document.createElement('a');
+  a.href = sheet.toDataURL('image/png');
+  a.download = '라벨-' + data[now][0] + '.png';
+  a.click();
+});
+tableButtons(['품번', '품명', '수량', '로트'], () => data, (rows) => { data = rows; now = 0; });
+const fill = (t) => t.replace(/\{(.+?)\}/g, (all, name) => (names.includes(name) ? data[now][names.indexOf(name)] : all));
+function bars(text) {                      // 영문 · 숫자 · 기호만. 다른 글자가 있으면 null
+  const list = [...text].map((c) => c.charCodeAt(0) - 32);
+  if (!list.length || list.some((v) => v < 0 || v > 94)) {
+    return null;
+  }
+  const sum = list.reduce((s, v, i) => s + v * (i + 1), 104) % 103;
+  return [104, ...list, sum, 106].map((v) => CODES[v]).join('');
+}
+const sizeOf = (p) => (p.type === '글' ? { w: textWidth(p), h: p.size * 1.2, top2: -p.size * 0.6 } : p.type === '선' ? { w: p.size, h: 10, top2: -5 } : { w: ([...(bars(fill(p.text)) || '1')].reduce((s, v) => s + +v, 0)) * 1.6, h: p.size + 18, top2: 0 });
+function textWidth(p) {
+  ctx.font = p.size + 'px sans-serif';
+  return ctx.measureText(fill(p.text)).width;
+}
+const on = (x, y) => parts.findLast((p) => { const s = sizeOf(p); return x >= p.x - 4 && x <= p.x + s.w + 4 && y >= p.y + s.top2 && y <= p.y + s.top2 + s.h; });
+const pick = (x, y) => { const p = view.at(x, y); return on(p.x, p.y); };
+onDrag((x, y) => { const p = pick(x, y); return p ? { p, x: 0, y: 0, ox: p.x, oy: p.y, sx: x, sy: y } : null; }, (g, x, y) => {
+  g.p.x = Math.round((g.ox + (x - g.sx) / view.zoom) / 4) * 4;         // 4칸마다 붙는다
+  g.p.y = Math.round((g.oy + (y - g.sy) / view.zoom) / 4) * 4;
+});
+onClick(pick, show);
+function show(p) {
+  modal.open({ title: p.type, w: 400, h: 240, draw(x, y, w, h) {
+    if (p.type !== '선') {
+      field('내용', x, y, w, p.text, (v) => { p.text = v || p.text; });
+      write('넣을 수 있는 값: ' + names.map((n) => '{' + n + '}').join(' '), x, y + 84, '#868e96', 12);
+    }
+    field(p.type === '선' ? '길이' : p.type === '글' ? '글자 크기' : '높이', x, y + 36, w, p.size, (v) => { p.size = Math.max(6, Math.min(400, v)); });
+    if (p.type === '바코드' && !bars(fill(p.text))) {
+      write('바코드에는 영문 · 숫자만 쓸 수 있습니다', x, y + 108, '#e03131', 12);
+    }
+    modal.button('지우기', x, y + h - 28, 66, () => { parts = parts.filter((o) => o !== p); modal.close(); });
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+}
+function label(c) {
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, W, H);
+  c.fillStyle = '#111';
+  c.textBaseline = 'middle';
+  for (const p of parts) {
+    const text = fill(p.text);
+    if (p.type === '글') {
+      c.font = p.size + 'px sans-serif';
+      c.textAlign = 'left';
+      c.fillText(text, p.x, p.y);
+    } else if (p.type === '선') {
+      c.fillRect(p.x, p.y, p.size, 1.5);
+    } else {
+      let x = p.x;
+      const code = bars(text);
+      [...(code || '')].forEach((v, i) => {
+        if (i % 2 === 0) {
+          c.fillRect(x, p.y, +v * 1.6, p.size);
+        }
+        x += +v * 1.6;
+      });
+      c.font = '13px sans-serif';
+      c.textAlign = 'center';
+      c.fillText(code ? text : '바코드로 만들 수 없는 글: ' + text, code ? (p.x + x) / 2 : p.x + 120, p.y + p.size + 10);
+    }
+  }
+}
+function layout() {
+  view.fit(W, H, 50);
+  view.y -= 10;
+}
+function draw() {
+  clear('#dee2e6');
+  view.start();
+  ctx.shadowColor = 'rgba(0,0,0,.25)';
+  ctx.shadowBlur = 12;
+  box(0, 0, W, H, '#fff');
+  ctx.shadowColor = 'transparent';
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.clip();
+  label(ctx);
+  const hot = pointed(pick);
+  if (hot) {
+    const s = sizeOf(hot);
+    ctx.strokeStyle = '#1971c2';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(hot.x - 4, hot.y + s.top2, s.w + 8, s.h);
+    ctx.setLineDash([]);
+  }
+  view.end();
+  write(now + 1 + ' / ' + data.length + '장', width / 2, height - 18, '#495057', 14, 'center');
+  if (hot) {
+    balloon([hot.type, hot.text || '선', ['끌면 옮기고, 누르면 고칩니다', '#7b8794']]);
+  }
+  modal.draw();
+}
+
+### 화면 어디를 많이 누르나 (클릭 열지도)
+사람들이 화면의 어디를 누르고 어디까지 내려 읽었는지를 색 번짐으로 보입니다. 많이 누른 자리를 누르면 그 둘레의 횟수와 시간대가 뜹니다. 화면 개선 보고서 · 매장 동선 · 좌석 이용 기록에 씁니다.
+@range spread 10 60 2 번지는 크기
+@range strong 2 30 1 이만큼 겹치면 빨강
+---
+const option = { spread: 26, strong: 12 };
+
+// 화면의 버튼들: 이름, 자리(0 ~ 1), 눌리는 정도
+const PARTS = [['로그인', 0.9, 0.05, 60], ['찾기', 0.5, 0.14, 150], ['첫 상품', 0.19, 0.42, 130], ['둘째 상품', 0.5, 0.42, 70], ['셋째 상품', 0.81, 0.42, 34], ['더 보기', 0.5, 0.66, 48], ['고객 센터', 0.14, 0.93, 22], ['장바구니', 0.8, 0.05, 90]];
+let clicks = [];                           // { x, y, hour } 는 0 ~ 1 자리와 시각
+let hours = [0, 24];
+let painted = '';
+let heat = null;
+for (const [, x, y, n] of PARTS) {
+  for (let i = 0; i < n; i++) {
+    clicks.push({ x: x + (random(-1, 1) + random(-1, 1)) * 0.035, y: y + (random(-1, 1) + random(-1, 1)) * 0.025, hour: Math.floor(Math.max(0, Math.min(23, 14 + (random(-1, 1) + random(-1, 1)) * 7))) });
+  }
+}
+for (let i = 0; i < 120; i++) {
+  clicks.push({ x: random(0.05, 0.95), y: random(0.05, 0.95), hour: Math.floor(random(8, 22)) });
+}
+addButton('하루 전체', () => { hours = [0, 24]; });
+addButton('오전', () => { hours = [0, 12]; });
+addButton('오후', () => { hours = [12, 24]; });
+tableButtons(['가로(0~1)', '세로(0~1)', '시각'], () => clicks.slice(0, 500).map((c) => [+c.x.toFixed(3), +c.y.toFixed(3), c.hour]), (rows) => {
+  clicks = rows.map(([x, y, hour]) => ({ x, y, hour }));
+});
+const shown = () => clicks.filter((c) => c.hour >= hours[0] && c.hour < hours[1]);
+const page = () => { const w = Math.max(1, Math.min(width - 190, (height - 20) * 1.35)); return { x: 10, y: 10, w, h: Math.max(1, height - 20) }; };
+const near = (x, y) => { const p = page(); return shown().filter((c) => Math.hypot(c.x * p.w + p.x - x, c.y * p.h + p.y - y) < option.spread * 1.2); };
+const pick = (x, y) => { const p = page(); return x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h && near(x, y).length > 2 ? { x, y } : null; };
+onClick(pick, (p) => {
+  const list = near(p.x, p.y);
+  const s = page();
+  const part = PARTS.reduce((a, b) => (Math.hypot(b[1] * s.w + s.x - p.x, b[2] * s.h + s.y - p.y) < Math.hypot(a[1] * s.w + s.x - p.x, a[2] * s.h + s.y - p.y) ? b : a));
+  modal.open({ title: part[0] + ' 둘레', w: 400, h: 280, draw(x, y, w, h) {
+    const by = Array.from({ length: 24 }, (_, i) => list.filter((c) => c.hour === i).length);
+    modal.rows(x, y, w, [['누른 횟수', list.length + '번'], ['전체에서', (list.length / shown().length * 100).toFixed(1) + '%'], ['가장 많은 시각', by.indexOf(Math.max(...by)) + '시']]);
+    graph(x, y + 86, w, 90, '시각별 (0 ~ 23시)', [{ color: '#e8590c', values: by }]);
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function paint(p) {                        // 회색으로 겹쳐 그린 뒤 진한 만큼 색을 바꾼다
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(p.w / 2);
+  c.height = Math.ceil(p.h / 2);
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const r = option.spread / 2;
+  for (const k of shown()) {
+    const [x, y] = [k.x * c.width, k.y * c.height];
+    const shade = g.createRadialGradient(x, y, 0, x, y, r);
+    shade.addColorStop(0, 'rgba(0,0,0,' + Math.min(1, 1 / option.strong) + ')');
+    shade.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = shade;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const img = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = img.data[i + 3] / 255;
+    img.data[i] = Math.max(0, Math.min(255, v * 765 - 255));
+    img.data[i + 1] = Math.max(0, Math.min(255, v < 0.5 ? v * 610 : 510 - v * 510));
+    img.data[i + 2] = Math.max(0, 255 - v * 765);
+    img.data[i + 3] = Math.min(200, v * 620);
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+function draw() {
+  clear('#eef1f4');
+  const p = page();
+  const key = [p.w, p.h, option.spread, option.strong, hours, clicks.length].join();
+  if (key !== painted) {                                               // 바뀌었을 때만 다시 칠한다
+    painted = key;
+    heat = paint(p);
+  }
+  const at = (x, y, w, h) => [p.x + x * p.w, p.y + y * p.h, w * p.w, h * p.h];
+  box(p.x, p.y, p.w, p.h, '#fff', 6);
+  box(...at(0, 0, 1, 0.09), '#f1f3f5', 6);
+  box(...at(0.25, 0.115, 0.5, 0.055), '#f8f9fa', 12);
+  for (const x of [0.05, 0.36, 0.67]) {
+    box(...at(x, 0.25, 0.28, 0.24), '#f1f3f5', 6);
+    box(...at(x, 0.51, 0.2, 0.025), '#e9ecef', 3);
+  }
+  box(...at(0.38, 0.63, 0.24, 0.06), '#e9ecef', 6);
+  box(...at(0.05, 0.75, 0.9, 0.1), '#f8f9fa', 6);
+  for (const [name, x, y] of PARTS) {
+    write(name, p.x + x * p.w, p.y + y * p.h, '#868e96', 12, 'center');
+  }
+  ctx.drawImage(heat, p.x, p.y, p.w, p.h);
+  const x = p.x + p.w + 16;
+  if (x < width - 90) {
+    write('많이 누른 곳', x, 24, '#26303d', 14);
+    const list = PARTS.map(([name, a, b]) => [name, near(p.x + a * p.w, p.y + b * p.h).length]).sort((a, b) => b[1] - a[1]);
+    list.forEach(([name, n], i) => {
+      write(name, x, 54 + i * 30, '#495057', 13);
+      write(n, width - 12, 54 + i * 30, '#26303d', 13, 'right');
+      box(x, 64 + i * 30, (width - 12 - x) * n / Math.max(1, list[0][1]), 5, '#ff922b', 2);
+    });
+    write('모두 ' + shown().length + '번', x, 64 + list.length * 30 + 8, '#868e96', 12);
+  }
+  const hot = pointed(pick);
+  if (hot) {
+    ctx.strokeStyle = '#212529';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(hot.x, hot.y, option.spread * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+    balloon([near(hot.x, hot.y).length + '번 누름']);
+  }
+  modal.draw();
+}
+
+### 경품 룰렛 (확률 · 남은 수량)
+당첨 확률과 남은 수량을 정해 두고 돌립니다. 수량이 다 떨어진 경품은 나오지 않습니다. 칸을 누르면 경품 이름 · 확률 · 수량을 고치고, 당첨 기록이 남습니다. 이벤트 화면 · 추첨 · 당번 정하기에 씁니다. 실제 이벤트의 당첨은 서버에서 정해 넘겨받으세요.
+@range turns 2 10 1 몇 바퀴 돌지
+---
+const option = { turns: 5 };
+
+const COLORS = ['#ff8787', '#ffd43b', '#69db7c', '#4dabf7', '#9775fa', '#ffa94d', '#63e6be', '#f783ac'];
+let gifts = [['커피 쿠폰', 40, 30], ['영화표', 15, 10], ['꽝', 30, 999], ['무선 이어폰', 2, 1], ['문구 세트', 25, 20], ['상품권 5만원', 5, 3]].map(([name, rate, left]) => ({ name, rate, left }));
+let angle = 0;
+let spin = null;                           // { from, to, t, gift }
+let wins = [];
+let sparks = [];
+addButton('돌리기', start);
+addButton('+ 경품', () => gifts.length < 12 && gifts.push({ name: '새 경품', rate: 10, left: 10 }));
+addButton('- 경품', () => { if (gifts.length > 2 && !spin) { gifts.pop(); } });
+addButton('기록 복사', () => copyText(wins.map((w) => w.time + '\t' + w.name).join('\n')));
+tableButtons(['경품', '확률', '남은 수량'], () => gifts.map((g) => [g.name, g.rate, g.left]), (rows) => {
+  if (rows.length > 1 && !spin) {
+    gifts = rows.map(([name, rate, left]) => ({ name, rate: Math.max(0, rate), left: Math.max(0, Math.round(left)) }));
+  }
+});
+const live = () => gifts.filter((g) => g.left > 0 && g.rate > 0);
+const chance = (g) => (g.left > 0 ? g.rate / live().reduce((s, o) => s + o.rate, 0) * 100 : 0);
+const slice = () => Math.PI * 2 / gifts.length;
+function start() {
+  if (spin || modal.now || !live().length) {
+    return;
+  }
+  let r = Math.random() * live().reduce((s, g) => s + g.rate, 0);
+  const gift = live().find((g) => (r -= g.rate) < 0) || live()[0];
+  // 먼저 경품을 정하고, 그 칸이 위쪽 바늘에 오도록 멈출 각도를 거꾸로 구한다
+  const stop = -Math.PI / 2 - (gifts.indexOf(gift) + random(0.15, 0.85)) * slice();
+  const turn = ((stop - angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  spin = { from: angle, to: angle + turn + Math.PI * 2 * option.turns, t: 0, gift };
+}
+const center = () => ({ x: Math.min(width / 2, (width - 180) / 2 + 20), y: height / 2 + 8, r: Math.max(20, Math.min(height / 2 - 34, (width - 200) / 2)) });
+function pick(x, y) {
+  const c = center();
+  const far = Math.hypot(x - c.x, y - c.y);
+  if (spin || far > c.r) {
+    return null;
+  }
+  if (far < c.r * 0.2) {
+    return { go: true };
+  }
+  const a = ((Math.atan2(y - c.y, x - c.x) - angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  return { gift: gifts[Math.min(gifts.length - 1, Math.floor(a / slice()))] };
+}
+onClick(pick, (p) => {
+  if (p.go) {
+    start();
+    return;
+  }
+  const g = p.gift;
+  modal.open({ title: '경품 고치기', w: 360, h: 240, draw(x, y, w, h) {
+    field('이름', x, y, w, g.name, (v) => { g.name = v || g.name; });
+    field('확률', x, y + 36, w, g.rate, (v) => { g.rate = Math.max(0, v); });
+    field('남은 수량', x, y + 72, w, g.left, (v) => { g.left = Math.max(0, Math.round(v)); });
+    write('지금 나올 확률 ' + chance(g).toFixed(1) + '%', x, y + 124, '#1971c2', 13);
+    modal.button('닫기', x + w - 72, y + h - 28, 72, modal.close);
+  } });
+});
+function finish() {
+  const g = spin.gift;
+  const d = new Date();
+  g.left--;
+  wins.unshift({ name: g.name, time: [d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join(':') });
+  spin = null;
+  if (g.name !== '꽝') {
+    const c = center();
+    sparks = Array.from({ length: 90 }, () => ({ x: c.x, y: c.y - c.r * 0.5, vx: random(-260, 260), vy: random(-420, -60), color: COLORS[Math.floor(random(0, 8))], t: 1.6 }));
+  }
+  modal.open({ title: g.name === '꽝' ? '아쉬워요' : '축하합니다', w: 320, h: 190, draw(x, y, w, h) {
+    write(g.name, x + w / 2, y + 34, g.name === '꽝' ? '#868e96' : '#e03131', 26, 'center');
+    write(g.name === '꽝' ? '다음 기회에' : '남은 수량 ' + g.left + '개', x + w / 2, y + 68, '#5b6776', 13, 'center');
+    modal.button('닫기', x + w / 2 - 36, y + h - 28, 72, modal.close);
+  } });
+}
+function draw(dt) {
+  if (spin) {
+    spin.t = Math.min(1, spin.t + dt / 4.5);
+    angle = spin.from + (spin.to - spin.from) * (1 - (1 - spin.t) ** 4);
+    if (spin.t === 1) {
+      finish();
+    }
+  }
+  clear('#fff9db');
+  const c = center();
+  const hot = pointed(pick);
+  dot(c.x, c.y, c.r + 9, '#e8590c');
+  gifts.forEach((g, i) => {
+    const a = angle + i * slice();
+    ctx.fillStyle = g.left > 0 ? COLORS[i % COLORS.length] : '#dee2e6';
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y);
+    ctx.arc(c.x, c.y, c.r, a, a + slice());
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = hot && hot.gift === g ? 5 : 2;
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(a + slice() / 2);
+    write(g.name, c.r * 0.93, 0, '#26303d', Math.min(17, c.r * 0.7 / g.name.length * 1.1), 'right');
+    ctx.restore();
+  });
+  dot(c.x, c.y, c.r * 0.2, '#fff');
+  write(spin ? '' : '돌리기', c.x, c.y, hot && hot.go ? '#e03131' : '#26303d', Math.max(1, c.r * 0.08), 'center');
+  poly([{ x: c.x, y: c.y - c.r + 20 }, { x: c.x - 14, y: c.y - c.r - 18 }, { x: c.x + 14, y: c.y - c.r - 18 }], '#c92a2a', '#fff', 2);
+  const x = width - 170;
+  if (x > c.x + c.r) {
+    write('남은 경품', x, 24, '#26303d', 14);
+    gifts.forEach((g, i) => { write(g.name, x, 50 + i * 22, g.left > 0 ? '#495057' : '#ced4da', 13); write(g.left > 900 ? '' : g.left + '개', width - 12, 50 + i * 22, '#868e96', 13, 'right'); });
+    const y = 62 + gifts.length * 22;
+    write('당첨 기록', x, y + 12, '#26303d', 14);
+    wins.slice(0, Math.max(0, Math.floor((height - y - 30) / 20))).forEach((w, i) => write(w.time + '  ' + w.name, x, y + 36 + i * 20, '#5b6776', 12));
+  }
+  if (hot && hot.gift) {
+    balloon([hot.gift.name, '확률 ' + chance(hot.gift).toFixed(1) + '%', ['누르면 고치기', '#7b8794']]);
+  }
+  modal.draw();
+  for (const s of sparks) {
+    s.t -= dt;
+    s.vy += 620 * dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.t * 9);
+    box(-4, -3, 8, 6, s.color);
+    ctx.restore();
+  }
+  sparks = sparks.filter((s) => s.t > 0);
+}
+
+### 서명 받기
+서명하고 「서명만 잘라 저장」 을 누르면 빈 둘레를 잘라낸 투명 PNG 를 만듭니다. 결재 · 인수증에 씁니다.
+---
+let strokes = [[[150, 210], [175, 160], [200, 215], [215, 170], [245, 220], [262, 180], [300, 214], [350, 190], [430, 196]].map(([x, y]) => ({ x, y }))];
+let now = null;
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  now = [{ x: e.offsetX, y: e.offsetY }];
+  strokes.push(now);
+});
+canvas.addEventListener('pointermove', (e) => now && now.push({ x: e.offsetX, y: e.offsetY }));
+canvas.addEventListener('pointerup', () => { now = null; });
+canvas.addEventListener('pointercancel', () => { now = null; });
+addButton('다시 쓰기', () => { strokes = []; });
+const saveButton = addButton('서명만 잘라 저장', save);
+
+// 점과 점의 가운데를 지나는 곡선이라 손으로 쓴 것처럼 부드럽다
+function ink(c, color) {
+  c.strokeStyle = color;
+  c.lineWidth = 3;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (const s of strokes) {
+    c.beginPath();
+    c.moveTo(s[0].x, s[0].y);
+    for (let i = 1; i < s.length - 1; i++) {
+      c.quadraticCurveTo(s[i].x, s[i].y, (s[i].x + s[i + 1].x) / 2, (s[i].y + s[i + 1].y) / 2);
+    }
+    const end = s[s.length - 1];
+    c.lineTo(end.x + 0.1, end.y);
+    c.stroke();
+  }
+}
+
+function save() {
+  const all = strokes.flat();
+  if (!all.length) {
+    return;
+  }
+  const [left, top] = [Math.min(...all.map((p) => p.x)) - 6, Math.min(...all.map((p) => p.y)) - 6];
+  const cut = document.createElement('canvas');
+  cut.width = Math.max(...all.map((p) => p.x)) + 6 - left;
+  cut.height = Math.max(...all.map((p) => p.y)) + 6 - top;
+  const c = cut.getContext('2d');
+  c.translate(-left, -top);
+  ink(c, '#111');
+  const link = document.createElement('a');
+  link.download = '서명.png';
+  link.href = cut.toDataURL('image/png');
+  link.click();
+}
+
+function draw() {
+  clear('#fff');
+  line(60, height * 0.65, width - 60, height * 0.65, '#c5ccd6', 1.5);
+  write('여기에 서명해 주세요', width / 2, height * 0.65 + 22, '#8893a2', 14, 'center');
+  ink(ctx, '#1b3a8a');
+  saveButton.disabled = !strokes.length;
+}
+
+### 이름만 바꿔 쓰는 상장 · 명찰
+이름 여러 개를 쉼표로 적으면 한 장씩 만들어 저장합니다. 글이 길면 저절로 작아집니다.
+@text names 이름들 (쉼표로 나눔)
+@text title 제목
+@text body 내용
+---
+const option = { names: '김민수, 이지연, 박서준', title: '감 사 장', body: '위 사람은 맡은 일을 끝까지 해내어 모두에게 본보기가 되었기에 이 상을 드립니다.' };
+
+let page = 0;
+const names = () => option.names.split(',').map((n) => n.trim()).filter(Boolean);
+addButton('앞', () => { page = Math.max(0, page - 1); });
+addButton('뒤', () => { page = Math.min(names().length - 1, page + 1); });
+addButton('모두 저장', () => names().forEach((name, i) => {
+  const sheet = document.createElement('canvas');
+  sheet.width = W * 2;
+  sheet.height = H * 2;
+  const c = sheet.getContext('2d');
+  c.scale(2, 2);                          // 인쇄해도 흐리지 않게 두 배로
+  paint(c, name, i);
+  const link = document.createElement('a');
+  link.download = name + '.png';
+  link.href = sheet.toDataURL('image/png');
+  link.click();
+}));
+const W = 640;
+const H = 440;
+
+function center(c, text, y, size, color, max) {
+  do {
+    c.font = '700 ' + size + 'px serif';
+  } while (c.measureText(text).width > max && --size > 8);
+  c.fillStyle = color;
+  c.textAlign = 'center';
+  c.fillText(text, W / 2, y);
+}
+// 낱말 단위로 줄을 바꾼다
+function wrap(c, text, max) {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const next = (lines[lines.length - 1] + ' ' + word).trim();
+    if (c.measureText(next).width > max && lines[lines.length - 1]) {
+      lines.push(word);
+    } else {
+      lines[lines.length - 1] = next;
+    }
+  }
+  return lines;
+}
+function paint(c, name, number) {
+  c.fillStyle = '#fffdf5';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#b8892b';
+  c.lineWidth = 6;
+  c.strokeRect(16, 16, W - 32, H - 32);
+  c.lineWidth = 1.5;
+  c.strokeRect(28, 28, W - 56, H - 56);
+  c.textBaseline = 'alphabetic';
+  center(c, option.title, 104, 46, '#3a2c0d', W - 120);
+  center(c, name, 172, 32, '#1f2933', W - 120);
+  c.font = '19px serif';
+  c.fillStyle = '#3c4654';
+  wrap(c, option.body, W - 160).slice(0, 5).forEach((t, i) => c.fillText(t, W / 2, 222 + i * 30));
+  center(c, new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }), 372, 18, '#3c4654', W);
+  c.textAlign = 'left';
+  c.font = '13px sans-serif';
+  c.fillText('제 ' + String(number + 1).padStart(3, '0') + ' 호', 44, 56);
+  c.fillStyle = 'rgba(200,40,40,.85)';
+  c.font = '700 20px serif';
+  c.strokeStyle = 'rgba(200,40,40,.85)';
+  c.lineWidth = 3;
+  c.strokeRect(W - 118, 336, 52, 52);
+  c.fillText('모아', W - 112, 358);
+  c.fillText('의인', W - 112, 381);
+}
+
+function draw() {
+  clear('#d8dde4');
+  const list = names();
+  page = Math.max(0, Math.min(page, list.length - 1));
+  const zoom = Math.max(0.01, Math.min((width - 30) / W, (height - 50) / H));
+  ctx.save();
+  ctx.translate((width - W * zoom) / 2, 14);
+  ctx.scale(zoom, zoom);
+  paint(ctx, list[page] || '(이름)', page);
+  ctx.restore();
+  write(list.length ? page + 1 + ' / ' + list.length : '이름을 적으세요', width / 2, height - 16, '#3c4654', 14, 'center');
+}
+
+### 바코드 만들기 (CODE 128)
+영문 · 숫자를 물류에서 쓰는 CODE 128 바코드로 만듭니다. PNG 로 저장해 바로 인쇄합니다.
+@text text 내용 (영문 · 숫자)
+@range tall 40 200 5 높이
+---
+const option = { text: 'MOA-2027-0102', tall: 110 };
+
+// 0 ~ 106 번 무늬. 막대와 빈칸의 굵기를 차례로 적은 것이다
+const BARS = '212222222122222221121223121322131222122213122312132212221213221312231212112232122132122231113222123122123221223211221132221231213212223112312131311222321122321221312212322112322211212123212321232121111323131123131321112313132113132311211313231113231311112133112331132131113123113321133121313121211331231131213113213311213131311123311321331121312113312311332111314111221411431111111224111422121124121421141122141221112214112412122114122411142112142211241211221114413111241112134111111242121142121241114212124112124211411212421112421211212141214121412121111143111341131141114113114311411113411311113141114131311141411131211412211214211232'.match(/.{6}/g);
+const STOP = '2331112';
+const SAMPLES = ['MOA-2027-0102', 'A1B2C3', '8801234567893', 'WH-03-127-05'];
+let n = 0;
+addButton('다른 예시', () => { option.text = SAMPLES[++n % SAMPLES.length]; });
+addButton('PNG 저장', () => {
+  const link = document.createElement('a');
+  link.download = option.text + '.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+// 시작(B) + 글자들 + 검사 숫자 + 끝
+function encode(text) {
+  const codes = [...text].map((c) => c.charCodeAt(0) - 32);
+  if (!codes.length || codes.some((c) => c < 0 || c > 94)) {
+    return null;
+  }
+  const check = codes.reduce((sum, c, i) => sum + c * (i + 1), 104) % 103;
+  return [104, ...codes, check].map((c) => BARS[c]).join('') + STOP;
+}
+
+function draw() {
+  clear('#fff');
+  const widths = encode(String(option.text));
+  if (!widths) {
+    write(option.text ? '영문 · 숫자 · 기호만 됩니다' : '내용을 적으세요', width / 2, height / 2, '#c92a2a', 17, 'center');
+    return;
+  }
+  const units = [...widths].reduce((s, w) => s + Number(w), 0);
+  const unit = Math.max(1, Math.floor((width - 60) / units));         // 점 하나에 딱 맞아야 또렷하게 읽힌다
+  let x = Math.round((width - units * unit) / 2);
+  const y = Math.round((height - option.tall) / 2 - 12);
+  [...widths].forEach((w, i) => {
+    if (i % 2 === 0) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, w * unit, option.tall);
+    }
+    x += w * unit;
+  });
+  write(option.text, width / 2, y + option.tall + 20, '#000', 20, 'center');
+}
+
+### 그림 자르기 · 돌리기
+내 그림을 창에 끌어다 놓거나 「그림 열기」 로 엽니다. 밝은 네모가 남길 곳이고, 모서리로 크기를 바꿉니다.
+@range angle -45 45 1 기울기
+---
+const option = { angle: 0 };
+
+let picture = sample();
+let crop = { x: 120, y: 80, w: 300, h: 200 };
+const chooser = document.createElement('input');
+chooser.type = 'file';
+chooser.accept = 'image/*';
+chooser.onchange = () => open(chooser.files[0]);
+
+// 그림이 없을 때 보일 풍경
+function sample() {
+  const c = document.createElement('canvas');
+  c.width = 560;
+  c.height = 360;
+  const p = c.getContext('2d');
+  const sky = p.createLinearGradient(0, 0, 0, 360);
+  sky.addColorStop(0, '#ff9a8b');
+  sky.addColorStop(0.6, '#ffd6a5');
+  p.fillStyle = sky;
+  p.fillRect(0, 0, 560, 360);
+  p.fillStyle = '#fff3c4';
+  p.beginPath();
+  p.arc(390, 150, 46, 0, Math.PI * 2);
+  p.fill();
+  for (const [base, tall, color] of [[250, 70, '#8d6a9f'], [290, 55, '#5d4a7e'], [325, 35, '#33305a']]) {
+    p.fillStyle = color;
+    p.beginPath();
+    p.moveTo(0, 360);
+    for (let x = 0; x <= 560; x += 8) {
+      p.lineTo(x, base - Math.sin(x / 47 + base) * tall * 0.6 - Math.sin(x / 19 + base) * tall * 0.3);
+    }
+    p.lineTo(560, 360);
+    p.fill();
+  }
+  return c;
+}
+
+async function open(file) {
+  if (file && file.type.startsWith('image/')) {
+    picture = await createImageBitmap(file);
+    crop = { x: width / 2 - 100, y: height / 2 - 70, w: 200, h: 140 };
+  }
+}
+canvas.addEventListener('dragover', (e) => e.preventDefault());
+canvas.addEventListener('drop', (e) => {
+  e.preventDefault();
+  open(e.dataTransfer.files[0]);
+});
+addButton('그림 열기', () => chooser.click());
+addButton('자른 그림 저장', save);
+
+onDrag((x, y) => {
+  if (Math.hypot(x - crop.x - crop.w, y - crop.y - crop.h) < 16) {
+    return { corner: true };
+  }
+  return x > crop.x && x < crop.x + crop.w && y > crop.y && y < crop.y + crop.h ? crop : null;
+}, (item, x, y) => {
+  if (item.corner) {
+    crop.w = Math.max(30, x - crop.x);
+    crop.h = Math.max(30, y - crop.y);
+  } else {
+    crop.x = x;
+    crop.y = y;
+  }
+});
+
+function paint(c) {
+  const zoom = Math.min((width - 40) / picture.width, (height - 40) / picture.height, 1);
+  c.save();
+  c.translate(width / 2, height / 2);
+  c.rotate(option.angle * Math.PI / 180);
+  c.drawImage(picture, -picture.width * zoom / 2, -picture.height * zoom / 2, picture.width * zoom, picture.height * zoom);
+  c.restore();
+}
+
+function save() {
+  const cut = document.createElement('canvas');
+  cut.width = crop.w;
+  cut.height = crop.h;
+  const c = cut.getContext('2d');
+  c.translate(-crop.x, -crop.y);
+  paint(c);
+  const link = document.createElement('a');
+  link.download = '자른 그림.png';
+  link.href = cut.toDataURL('image/png');
+  link.click();
+}
+
+function draw() {
+  clear('#22272e');
+  paint(ctx);
+  // 남길 네모만 빼고 어둡게: 바깥 네모와 안쪽 네모를 evenodd 로 칠한다
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.beginPath();
+  ctx.rect(0, 0, width, height);
+  ctx.rect(crop.x, crop.y, crop.w, crop.h);
+  ctx.fill('evenodd');
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(crop.x, crop.y, crop.w, crop.h);
+  for (const t of [1 / 3, 2 / 3]) {
+    line(crop.x + crop.w * t, crop.y, crop.x + crop.w * t, crop.y + crop.h, 'rgba(255,255,255,.4)');
+    line(crop.x, crop.y + crop.h * t, crop.x + crop.w, crop.y + crop.h * t, 'rgba(255,255,255,.4)');
+  }
+  box(crop.x + crop.w - 7, crop.y + crop.h - 7, 14, 14, '#fff', 3);
+  write(Math.round(crop.w) + ' × ' + Math.round(crop.h), crop.x + 8, crop.y - 12, '#fff', 13);
+}
+
+### 밝기 · 대비 · 색 바꾸기
+점 하나하나의 색을 계산해 바꿉니다. 아래 그래프는 밝기마다 점이 몇 개인지 보여 줍니다.
+@range bright -100 100 1 밝기
+@range contrast -100 100 1 대비
+@range color 0 200 1 색 진하기 (%)
+@range invert 0 1 1 색 뒤집기
+---
+const option = { bright: 10, contrast: 20, color: 120, invert: 0 };
+
+const W = 360;
+const H = 240;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+const back = pen.createLinearGradient(0, 0, 0, H);
+back.addColorStop(0, '#9ccbe8');
+back.addColorStop(1, '#f2d9b8');
+pen.fillStyle = back;
+pen.fillRect(0, 0, W, H);
+for (let i = 0; i < 12; i++) {
+  pen.fillStyle = 'hsl(' + i * 29 + ' 50% ' + (35 + i * 3) + '%)';
+  pen.beginPath();
+  pen.arc(i * 97 % W, i * 61 % H, 16 + i * 13 % 34, 0, Math.PI * 2);
+  pen.fill();
+}
+const source = pen.getImageData(0, 0, W, H);
+const made = new ImageData(W, H);
+const counts = new Array(256).fill(0);
+let drawn = '';
+
+function change() {
+  counts.fill(0);
+  const push = (259 * (option.contrast * 2.55 + 255)) / (255 * (259 - option.contrast * 2.55));
+  for (let i = 0; i < source.data.length; i += 4) {
+    const grey = source.data[i] * 0.299 + source.data[i + 1] * 0.587 + source.data[i + 2] * 0.114;     // 눈이 느끼는 밝기
+    for (let k = 0; k < 3; k++) {
+      let v = grey + (source.data[i + k] - grey) * option.color / 100;
+      v = push * (v - 128) + 128 + option.bright * 2.55;
+      made.data[i + k] = option.invert ? 255 - v : v;                 // 0 ~ 255 를 벗어난 값은 저절로 잘린다
+    }
+    made.data[i + 3] = 255;
+    counts[Math.round(made.data[i] * 0.299 + made.data[i + 1] * 0.587 + made.data[i + 2] * 0.114)]++;
+  }
+  pen.putImageData(made, 0, 0);
+}
+
+function draw() {
+  const now = JSON.stringify(option);
+  if (now !== drawn) {            // 값이 바뀔 때만 다시 계산한다
+    change();
+    drawn = now;
+  }
+  clear('#22272e');
+  const zoom = Math.min((width - 40) / W, (height - 130) / H);
+  const left = (width - W * zoom) / 2;
+  ctx.drawImage(paper, left, 20, W * zoom, H * zoom);
+  const most = Math.max(...counts.slice(1, 255), 1);
+  for (let i = 0; i < 256; i++) {
+    const tall = Math.min(70, counts[i] / most * 70);
+    box(left + i * W * zoom / 256, height - 15 - tall, W * zoom / 256 + 0.5, tall, '#8ab4f8');
+  }
+}
+
+### 얼굴 · 번호 가리기 (모자이크)
+가릴 곳을 네모로 끌면 모자이크가 됩니다. 저장한 그림에서는 원래 모습을 되살릴 수 없습니다.
+@range size 4 40 1 모자이크 크기
+---
+const option = { size: 14 };
+
+const W = 520;
+const H = 320;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+let place = { x: 0, y: 0 };
+let from = null;
+
+function reset() {
+  pen.fillStyle = '#f8f4ea';
+  pen.fillRect(0, 0, W, H);
+  pen.fillStyle = '#2b5797';
+  pen.fillRect(0, 0, W, 54);
+  pen.fillStyle = '#fff';
+  pen.font = '700 24px sans-serif';
+  pen.fillText('사원증', 24, 36);
+  pen.fillStyle = '#f1c9a5';
+  pen.beginPath();
+  pen.arc(110, 170, 58, 0, Math.PI * 2);
+  pen.fill();
+  pen.fillStyle = '#3b2a1e';
+  pen.fillRect(56, 108, 108, 34);
+  for (const x of [88, 132]) {
+    pen.beginPath();
+    pen.arc(x, 172, 6, 0, Math.PI * 2);
+    pen.fill();
+  }
+  pen.fillRect(94, 200, 32, 4);
+  pen.fillStyle = '#26303d';
+  pen.font = '22px sans-serif';
+  ['이름  홍길동', '번호  A-20270102', '전화  010-1234-5678'].forEach((t, i) => pen.fillText(t, 210, 130 + i * 46));
+}
+reset();
+hide(210, 205, 250, 30);
+
+// 작은 칸마다 색의 평균을 내어 한 색으로 칠한다
+function hide(x, y, w, h) {
+  const size = option.size;
+  for (let cy = y; cy < y + h; cy += size) {
+    for (let cx = x; cx < x + w; cx += size) {
+      const [sw, sh] = [Math.min(size, x + w - cx), Math.min(size, y + h - cy)];
+      const data = pen.getImageData(cx, cy, sw, sh).data;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < data.length; i++) {
+        if (i % 4 < 3) {
+          sum[i % 4] += data[i];
+        }
+      }
+      pen.fillStyle = 'rgb(' + sum.map((v) => Math.round(v / data.length * 4)).join(',') + ')';
+      pen.fillRect(cx, cy, sw, sh);
+    }
+  }
+}
+
+function layout() {
+  place = { x: Math.round((width - W) / 2), y: Math.round((height - H) / 2) };
+}
+
+function area() {
+  const clampX = (v) => Math.round(Math.min(W, Math.max(0, v - place.x)));
+  const clampY = (v) => Math.round(Math.min(H, Math.max(0, v - place.y)));
+  const [x1, x2] = [clampX(from.x), clampX(mouse.x)].sort((a, b) => a - b);
+  const [y1, y2] = [clampY(from.y), clampY(mouse.y)].sort((a, b) => a - b);
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+}
+canvas.addEventListener('pointerdown', (e) => { from = { x: e.offsetX, y: e.offsetY }; });
+canvas.addEventListener('pointerup', () => {
+  if (from) {
+    const a = area();
+    if (a.w > 2 && a.h > 2) {
+      hide(a.x, a.y, a.w, a.h);
+    }
+  }
+  from = null;
+});
+canvas.addEventListener('pointercancel', () => { from = null; });
+addButton('처음으로', reset);
+
+function draw() {
+  clear('#cfd6df');
+  ctx.drawImage(paper, place.x, place.y);
+  if (from) {
+    const a = area();
+    ctx.strokeStyle = '#e03131';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(place.x + a.x, place.y + a.y, a.w, a.h);
+  }
+}
+
+### 확대경으로 들여다보기
+마우스 둘레를 확대해 점 색까지 보여 줍니다. 색 이름표(HEX)도 나옵니다.
+@range zoom 2 12 1 확대 배율
+---
+const option = { zoom: 6 };
+
+const W = 560;
+const H = 340;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+for (let y = 0; y < H; y += 20) {
+  for (let x = 0; x < W; x += 20) {
+    pen.fillStyle = 'hsl(' + (x * 0.6 + y) % 360 + ' 60% ' + (40 + (x / 20 + y / 20) % 2 * 18) + '%)';
+    pen.fillRect(x, y, 20, 20);
+  }
+}
+pen.fillStyle = '#fff';
+pen.font = '700 64px sans-serif';
+pen.fillText('Canvas 확대경', 50, 190);
+let place = { x: 0, y: 0 };
+
+function layout() {
+  place = { x: Math.round((width - W) / 2), y: Math.round((height - H) / 2) };
+}
+
+function draw() {
+  clear('#e9edf1');
+  ctx.drawImage(paper, place.x, place.y);
+  const at = mouse.over ? mouse : { x: width / 2, y: height / 2 };
+  const [px, py] = [Math.floor(at.x - place.x), Math.floor(at.y - place.y)];
+  const R = 80;
+  const half = R / option.zoom;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(at.x, at.y, R, 0, Math.PI * 2);
+  ctx.clip();
+  clear('#e9edf1');
+  ctx.imageSmoothingEnabled = false;            // 점이 뭉개지지 않고 네모로 보인다
+  ctx.drawImage(paper, px - half, py - half, half * 2, half * 2, at.x - R, at.y - R, R * 2, R * 2);
+  ctx.restore();
+  ctx.strokeStyle = '#1f2933';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(at.x, at.y, R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+  ctx.strokeRect(at.x, at.y, option.zoom, option.zoom);
+  if (px >= 0 && py >= 0 && px < W && py < H) {
+    const c = pen.getImageData(px, py, 1, 1).data;
+    const hex = '#' + [c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('');
+    box(at.x - 50, at.y + R + 8, 100, 28, '#1f2933', 6);
+    box(at.x - 44, at.y + R + 14, 16, 16, hex, 3);
+    write(hex, at.x + 10, at.y + R + 22, '#fff', 14, 'center');
+  }
+}
+
+### 그림에서 대표 색 뽑기
+비슷한 색끼리 묶는 방법(k-평균)으로 그림의 대표 색을 고릅니다. 색을 누르면 그 색만 남깁니다.
+@range count 2 10 1 색 개수
+---
+const option = { count: 5 };
+
+const W = 200;
+const H = 130;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+let pixels = [];
+let centers = [];
+let owner = [];
+let only = -1;
+
+function paintPicture() {
+  const hue = random(0, 360);
+  for (let y = 0; y < H; y++) {
+    pen.fillStyle = 'hsl(' + (hue + y / 3) + ' 60% ' + (80 - y / 4) + '%)';
+    pen.fillRect(0, y, W, 1);
+  }
+  for (let i = 0; i < 9; i++) {
+    pen.fillStyle = 'hsl(' + (hue + 90 + i % 3 * 70) + ' 65% ' + (35 + i % 4 * 9) + '%)';
+    pen.beginPath();
+    pen.arc(random(0, W), random(40, H), random(10, 32), 0, Math.PI * 2);
+    pen.fill();
+  }
+  const data = pen.getImageData(0, 0, W, H).data;
+  pixels = [];
+  for (let i = 0; i < data.length; i += 4) {
+    pixels.push([data[i], data[i + 1], data[i + 2]]);
+  }
+  centers = [];
+}
+
+const gap = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+
+// 첫 대표 색은 서로 멀리 떨어진 점으로 고른다
+function start() {
+  centers = [pixels[0]];
+  while (centers.length < option.count) {
+    let far = pixels[0];
+    let best = -1;
+    for (let i = 0; i < pixels.length; i += 7) {
+      const near = Math.min(...centers.map((c) => gap(c, pixels[i])));
+      if (near > best) {
+        best = near;
+        far = pixels[i];
+      }
+    }
+    centers.push(far);
+  }
+  for (let round = 0; round < 8; round++) {
+    const sums = centers.map(() => [0, 0, 0, 0]);
+    owner = pixels.map((p) => {
+      let best = 0;
+      for (let k = 1; k < centers.length; k++) {
+        if (gap(p, centers[k]) < gap(p, centers[best])) {
+          best = k;
+        }
+      }
+      sums[best][0] += p[0];
+      sums[best][1] += p[1];
+      sums[best][2] += p[2];
+      sums[best][3]++;
+      return best;
+    });
+    centers = sums.map((s, k) => s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : centers[k]);
+  }
+  only = -1;
+  repaint();
+}
+
+function repaint() {
+  const image = new ImageData(W, H);
+  pixels.forEach((p, i) => image.data.set([...p, only < 0 || owner[i] === only ? 255 : 40], i * 4));
+  pen.putImageData(image, 0, 0);
+}
+const swatch = (k) => ({ x: 20 + k * (width - 40) / centers.length, w: (width - 40) / centers.length });
+const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+
+canvas.addEventListener('click', (e) => {
+  if (e.offsetY > height - 80) {
+    const k = Math.floor((e.offsetX - 20) / swatch(0).w);
+    only = k === only || k < 0 || k >= centers.length ? -1 : k;
+    repaint();
+  }
+});
+addButton('다른 그림', paintPicture);
+paintPicture();
+
+function draw() {
+  if (centers.length !== option.count) {
+    start();
+  }
+  clear('#fff');
+  const zoom = Math.min((width - 40) / W, (height - 120) / H);
+  ctx.drawImage(paper, (width - W * zoom) / 2, 16, W * zoom, H * zoom);
+  centers.forEach((c, k) => {
+    const s = swatch(k);
+    box(s.x + 3, height - 80, s.w - 6, 42, hex(c), 6);
+    write(hex(c), s.x + s.w / 2, height - 22, '#26303d', Math.min(14, s.w / 5), 'center');
+  });
+}
+
+### 흐리게 · 또렷하게 · 윤곽선 (커널)
+둘레 9칸에 숫자를 곱해 더하는 방법 하나로 여러 효과가 나옵니다. 숫자 판을 눌러 효과를 바꿉니다.
+---
+const KERNELS = {
+  '그대로': [0, 0, 0, 0, 1, 0, 0, 0, 0],
+  '흐리게': [1, 2, 1, 2, 4, 2, 1, 2, 1].map((v) => v / 16),
+  '또렷하게': [0, -1, 0, -1, 5, -1, 0, -1, 0],
+  '윤곽선': [-1, -1, -1, -1, 8, -1, -1, -1, -1],
+  '양각': [-2, -1, 0, -1, 1, 1, 0, 1, 2]
+};
+const W = 300;
+const H = 200;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+pen.fillStyle = '#dbe7f5';
+pen.fillRect(0, 0, W, H);
+pen.fillStyle = '#e8590c';
+pen.fillRect(30, 40, 90, 110);
+pen.fillStyle = '#2b8a3e';
+pen.beginPath();
+pen.arc(190, 90, 55, 0, Math.PI * 2);
+pen.fill();
+pen.fillStyle = '#1c2b4a';
+pen.font = '700 40px sans-serif';
+pen.fillText('모아 Moa', 90, 185);
+const source = pen.getImageData(0, 0, W, H);
+let name = '윤곽선';
+let times = 1;
+
+function apply() {
+  let from = source;
+  for (let n = 0; n < times; n++) {
+    from = convolve(from, KERNELS[name]);
+  }
+  pen.putImageData(from, 0, 0);
+}
+
+function convolve(from, kernel) {
+  const to = new ImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      for (let k = 0; k < 3; k++) {
+        let sum = 0;
+        for (let i = 0; i < 9; i++) {
+          const px = Math.min(W - 1, Math.max(0, x + i % 3 - 1));          // 그림 끝에서는 끝 점을 다시 쓴다
+          const py = Math.min(H - 1, Math.max(0, y + Math.floor(i / 3) - 1));
+          sum += from.data[(py * W + px) * 4 + k] * kernel[i];
+        }
+        to.data[(y * W + x) * 4 + k] = sum;
+      }
+      to.data[(y * W + x) * 4 + 3] = 255;
+    }
+  }
+  return to;
+}
+
+for (const key of Object.keys(KERNELS)) {
+  addButton(key, () => {
+    name = key;
+    times = 1;
+    apply();
+  });
+}
+addButton('한 번 더', () => {
+  times = Math.min(6, times + 1);
+  apply();
+});
+apply();
+
+function draw() {
+  clear('#f3f5f8');
+  const zoom = Math.min((width - 40) / W, (height - 130) / H);
+  ctx.drawImage(paper, (width - W * zoom) / 2, 16, W * zoom, H * zoom);
+  KERNELS[name].forEach((v, i) => {
+    const x = width / 2 + (i % 3 - 1.5) * 62;
+    const y = height - 104 + Math.floor(i / 3) * 32;
+    box(x + 1, y + 1, 60, 30, i === 4 ? '#ffe28a' : '#fff', 4);
+    write(Number(v.toFixed(3)), x + 31, y + 16, '#26303d', 14, 'center');
+  });
+  write(name + (times > 1 ? ' ' + times + '번' : ''), 20, height - 30, '#26303d', 16);
+}
+
+### 그림판 (펜 · 네모 · 원 · 화살표 · 지우개)
+도구를 고르고 그립니다. 그린 것을 목록으로 갖고 있어 되돌리기가 되고, PNG 로 저장합니다.
+@range thick 1 30 1 굵기
+---
+const option = { thick: 4 };
+
+const TOOLS = ['펜', '직선', '화살표', '네모', '원', '지우개'];
+const COLORS = ['#1f2933', '#e03131', '#1971c2', '#2f9e44', '#f08c00'];
+const buttons = TOOLS.map((name) => addButton(name, () => { tool = name; }));
+addButton('색 바꾸기', () => { color = COLORS[(COLORS.indexOf(color) + 1) % COLORS.length]; });
+addButton('되돌리기', () => shapes.pop());
+addButton('PNG 저장', savePng);
+let tool = '펜';
+let color = COLORS[1];
+let now = null;
+const shapes = [
+  { tool: '네모', color: COLORS[2], thick: 4, points: [{ x: 60, y: 70 }, { x: 260, y: 190 }] },
+  { tool: '화살표', color: COLORS[1], thick: 4, points: [{ x: 420, y: 240 }, { x: 270, y: 150 }] },
+  { tool: '원', color: COLORS[3], thick: 4, points: [{ x: 420, y: 210 }, { x: 560, y: 310 }] }
+];
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const at = { x: e.offsetX, y: e.offsetY };
+  now = { tool, color, thick: option.thick, points: [at, at] };
+  shapes.push(now);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (now) {
+    const at = { x: e.offsetX, y: e.offsetY };
+    if (now.tool === '펜' || now.tool === '지우개') {
+      now.points.push(at);
+    } else {
+      now.points[1] = at;
+    }
+  }
+});
+canvas.addEventListener('pointerup', () => { now = null; });
+canvas.addEventListener('pointercancel', () => { now = null; });
+
+function savePng() {
+  const link = document.createElement('a');
+  link.download = '그림.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+}
+
+function drawShape(s) {
+  const [a, b] = s.points;
+  ctx.strokeStyle = s.tool === '지우개' ? '#fff' : s.color;
+  ctx.lineWidth = s.tool === '지우개' ? s.thick * 4 : s.thick;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (s.tool === '네모') {
+    ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+  } else if (s.tool === '원') {
+    ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2);
+  } else {
+    for (const p of s.points) {
+      ctx.lineTo(p.x, p.y);
+    }
+  }
+  if (s.tool === '화살표') {
+    const angle = Math.atan2(b.y - a.y, b.x - a.x);
+    for (const side of [-0.5, 0.5]) {
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - Math.cos(angle + side) * (10 + s.thick * 2), b.y - Math.sin(angle + side) * (10 + s.thick * 2));
+    }
+  }
+  ctx.stroke();
+}
+
+function draw() {
+  clear('#fff');
+  for (const s of shapes) {
+    drawShape(s);
+  }
+  buttons.forEach((b, i) => { b.style.borderColor = TOOLS[i] === tool ? color : '#c5ccd6'; });
+}
+
+### 부드러운 붓
+빠르게 그으면 가늘고 천천히 그으면 굵어집니다. 점 사이를 곡선으로 이어 각지지 않습니다.
+@range size 2 60 1 굵기
+@range hue 0 360 1 색
+---
+const option = { size: 16, hue: 210 };
+
+// 그린 것은 다른 캔버스에 쌓아 두고 화면에는 그것만 옮긴다
+const paper = document.createElement('canvas');
+const pen = paper.getContext('2d');
+paper.width = 2000;
+paper.height = 1400;
+let from = null;
+let thick = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  from = { x: e.offsetX, y: e.offsetY };
+  thick = option.size * 0.6;
+  stroke(from, from);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (from) {
+    const to = { x: e.offsetX, y: e.offsetY };
+    const fast = Math.hypot(to.x - from.x, to.y - from.y);
+    const pressure = e.pointerType === 'pen' ? e.pressure * 1.6 : 1.3 - Math.min(1, fast / 60);     // 펜은 누르는 힘을 쓴다
+    thick += (option.size * pressure - thick) * 0.3;
+    stroke(from, to);
+    from = to;
+  }
+});
+canvas.addEventListener('pointerup', () => { from = null; });
+canvas.addEventListener('pointercancel', () => { from = null; });
+addButton('모두 지우기', () => pen.clearRect(0, 0, paper.width, paper.height));
+
+function stroke(a, b) {
+  pen.strokeStyle = 'hsl(' + option.hue + ' 70% 45%)';
+  pen.lineWidth = Math.max(0.5, thick);
+  pen.lineCap = 'round';
+  pen.beginPath();
+  pen.moveTo(a.x, a.y);
+  pen.lineTo(b.x, b.y);
+  pen.stroke();
+}
+
+for (let i = 0; i < 90; i++) {                     // 처음에 보이는 물결
+  thick = 4 + Math.sin(i / 9) ** 2 * 20;
+  stroke({ x: 60 + i * 6, y: 200 + Math.sin(i / 12) * 80 }, { x: 66 + i * 6, y: 200 + Math.sin((i + 1) / 12) * 80 });
+}
+
+function draw() {
+  clear('#fffdf7');
+  ctx.drawImage(paper, 0, 0);
+  if (mouse.over) {
+    ctx.strokeStyle = '#8893a2';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, option.size / 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+### 페인트 통으로 채우기
+누른 자리와 비슷한 색이 이어진 곳을 한꺼번에 칠합니다. 가로줄 단위로 채워 큰 그림도 빠릅니다.
+@range close 0 120 1 비슷하다고 볼 정도
+---
+const option = { close: 40 };
+
+const W = 560;
+const H = 360;
+const paper = document.createElement('canvas');
+paper.width = W;
+paper.height = H;
+const pen = paper.getContext('2d', { willReadFrequently: true });
+const COLORS = [[255, 146, 107], [255, 212, 59], [105, 219, 124], [77, 171, 247], [177, 151, 252]];
+let next = 0;
+let place = { x: 0, y: 0 };
+
+function reset() {
+  pen.fillStyle = '#fff';
+  pen.fillRect(0, 0, W, H);
+  pen.strokeStyle = '#1f2933';
+  pen.lineWidth = 3;
+  for (let i = 0; i < 7; i++) {
+    pen.beginPath();
+    pen.ellipse(60 + i * 72, 180 + (i % 2 ? 50 : -50), 90, 70, i, 0, Math.PI * 2);
+    pen.stroke();
+  }
+}
+reset();
+fill(60, 120, COLORS[next++]);
+fill(300, 130, COLORS[next++]);
+
+function fill(startX, startY, color) {
+  const image = pen.getImageData(0, 0, W, H);
+  const data = image.data;
+  const first = (startY * W + startX) * 4;
+  const old = [data[first], data[first + 1], data[first + 2]];
+  const done = new Uint8Array(W * H);
+  const same = (x, y) => {
+    const i = (y * W + x) * 4;
+    return !done[y * W + x] && Math.abs(data[i] - old[0]) + Math.abs(data[i + 1] - old[1]) + Math.abs(data[i + 2] - old[2]) <= option.close * 3;
+  };
+  const stack = [[startX, startY]];
+  while (stack.length) {
+    const [x, y] = stack.pop();
+    if (!same(x, y)) {
+      continue;
+    }
+    let left = x;
+    while (left > 0 && same(left - 1, y)) {
+      left--;
+    }
+    for (let i = left; i < W && same(i, y); i++) {
+      data.set(color, (y * W + i) * 4);
+      done[y * W + i] = 1;
+      // 바로 위 · 아래 줄에서 새 구간이 시작되는 자리만 넣는다
+      for (const row of [y - 1, y + 1]) {
+        if (row >= 0 && row < H && same(i, row) && (i === left || !same(i - 1, row))) {
+          stack.push([i, row]);
+        }
+      }
+    }
+  }
+  pen.putImageData(image, 0, 0);
+}
+
+function layout() {
+  place = { x: Math.round((width - W) / 2), y: Math.round((height - H) / 2) };
+}
+canvas.addEventListener('click', (e) => {
+  const [x, y] = [Math.floor(e.offsetX - place.x), Math.floor(e.offsetY - place.y)];
+  if (x >= 0 && y >= 0 && x < W && y < H) {
+    fill(x, y, COLORS[next++ % COLORS.length]);
+  }
+});
+addButton('새 그림', reset);
+
+function draw() {
+  clear('#e9edf1');
+  ctx.drawImage(paper, place.x, place.y);
+}

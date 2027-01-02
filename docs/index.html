@@ -465,7 +465,7 @@ h3{scroll-margin-top:72px} section{scroll-margin-top:60px}
       <tr><td>Moa → 쿼리 작업대…</td><td>하고 싶은 일로 쿼리를 찾고 내 테이블 · 칼럼 이름으로 바꿔 바로 실행하기 (<a href="#bench">쿼리 작업대</a>)</td></tr>
       <tr><td>Moa → 예제 찾기…</td><td>JavaScript · TypeScript · Vue · React · CSS · 람다 · Spring · 로그인 · 권한 · 외부 API · 문자열 · 숫자 · 파일 처리 · 로그 읽기 예제를 한 창에서 찾아 실행하고 가져다 쓰기 (<a href="#examples">예제 찾기</a>)</td></tr>
       <tr><td>Moa → AG Grid 작업대…</td><td>AG Grid 예제를 그림으로 보고 가져다 쓰기 · 자바 DTO 로 columnDefs 만들기 · 기존 columnDefs 와 DTO 비교 (<a href="#gridbench">AG Grid 작업대</a>)</td></tr>
-      <tr><td>Moa → 캔버스 작업대…</td><td>그림 · 차트 · 다이어그램 · 알고리즘 · 물리 같은 HTML 캔버스 예제를 움직이는 화면으로 보고 JavaScript · HTML · Vue · React 로 가져다 쓰기 (<a href="#canvasbench">캔버스 작업대</a>)</td></tr>
+      <tr><td>Moa → 캔버스 작업대…</td><td>차트 · 일정표 · 결재선 · 조직도 · 배치도 · 설비 현황 · 도면 같은 HTML 캔버스 예제를 움직이는 화면으로 보고 JavaScript · HTML · Vue · React 로 가져다 쓰기 (<a href="#canvasbench">캔버스 작업대</a>)</td></tr>
       <tr><td>Moa → 밸리데이션 작업대… · Cron 작업대… · 엑셀 작업대…</td><td>입력 검증 코드 만들기 (<a href="#valbench">밸리데이션 작업대</a>) · cron 식 다음 실행 시각 보기 (<a href="#cronbench">Cron 작업대</a>) · 엑셀 다운로드 · 업로드 코드 만들기 (<a href="#excelbench">엑셀 작업대</a>)</td></tr>
       <tr><td>Moa → 로그 · txt 읽기…</td><td>내 로그 · txt 에서 날짜와 단어로 필요한 부분만 뽑아 보고, 같은 일을 하는 자바 코드 만들기 (<a href="#wordreadbench">로그 · txt 읽기</a>)</td></tr>
       <tr><td>Moa → Util 모음…</td><td>StringUtil · DateUtil · FileUtil · JsonUtil · HttpClientUtil 같은 Util 클래스를 메서드 단위로 골라 패키지에 바로 만들기 (<a href="#utilbench">Util 모음</a>)</td></tr>
@@ -2412,12 +2412,12 @@ insert into order_log(log_no, order_no, memo) values ('L1', 'O100', '주문 확�
     </div>
 
     <h3 id="canvasbench">캔버스 작업대 · Moa → 캔버스 작업대… · 에디터 우클릭 Moa ▸ 캔버스 작업대…</h3>
-    <p class="lead">HTML 캔버스 예제 156개(15묶음)를 고르면 코드 옆에서 바로 움직입니다. 외부 라이브러리와 인터넷은 쓰지 않습니다. 묶음: 공통 조작 · 그림판 · 이미지 · 업무 그림 · 다이어그램 · 차트 · 계기 · 알고리즘(정렬과 찾기 · 도형과 충돌) · 수학 · 물리 · 화면 효과 · 게임 · 입체 · 좌석 · 지도 · 배치 · 소리 · 글자 · 산업 · 설비 · 과학 · 인공지능.</p>
+    <p class="lead">HTML 캔버스 예제 142개(11묶음)를 고르면 코드 옆에서 바로 움직입니다. 외부 라이브러리와 인터넷은 쓰지 않습니다. 묶음: 차트 · 실적 / 일정 · 대량 표 / 업무 그림 · 도면 / 좌석 · 지도 · 배치 / 문서 · 이미지 / 설비 · 물류 / 반도체 · 품질 검사 / 센서 · 가동 / 이벤트 · 홍보 / 계산 · 알고리즘 / 공통 조작.</p>
     <div class="cards two">
-      <div class="card"><h4>찾기 · 미리 보기</h4><p>「간트」 · 「충돌」 · 「드래그」 처럼 치고 <kbd>Enter</kbd> 를 누르면 첫 예제가 돕니다. 화면 안에서 끌고 누르고 더하고 지울 수 있습니다. 고른 예제 하나만 돌고, 「멈춤」 을 누르거나 창을 닫으면 멈춥니다.</p></div>
+      <div class="card"><h4>찾기 · 미리 보기</h4><p>「간트」 · 「충돌」 · 「드래그」 처럼 치고 <kbd>Enter</kbd> 를 누르면 첫 예제가 돕니다. 마우스를 올리면 말풍선이 나오고, 누르면 상세 창이 떠서 값을 보고 고칩니다. 끌고 더하고 지울 수도 있습니다. 고른 예제 하나만 돌고, 「멈춤」 을 누르거나 창을 닫으면 멈춥니다.</p></div>
       <div class="card"><h4>값 바꾸기 · 코드 고치기</h4><p>화면 아래 슬라이더를 움직이면 도는 화면과 코드의 값이 함께 바뀝니다. 코드를 고치면 잠시 뒤 다시 실행하고(<kbd>Ctrl</kbd>+<kbd>Enter</kbd> 는 바로), 에러는 몇 번째 줄인지 아래에 나옵니다. 고친 코드는 창을 닫을 때까지 예제마다 남고 「처음 코드로」 로 되돌립니다.</p></div>
       <div class="card"><h4>가져다 쓰기</h4><p>제목 아래 JavaScript · HTML · Vue · React 를 누르면 그 모양으로 복사합니다. 「에디터에 넣기」 는 열린 파일에 맞춥니다: 빈 파일이면 그대로 쓰는 파일 하나, 내용이 있으면 html · jsp 에는 canvas 와 script, vue · jsx · tsx 에는 <code>start(canvas)</code> 함수가 커서 자리에 들어갑니다. <code>start</code> 가 돌려준 함수를 부르면 멈춥니다.</p></div>
-      <div class="card"><h4>브라우저로 열기 · 저장</h4><p>「브라우저로 열기」 는 지금 코드를 PC 의 기본 브라우저로 엽니다. 마이크를 쓰는 예제는 브라우저에서 보세요. 예제의 저장 단추로 만든 그림은 내 폴더의 <code>Downloads</code> 에 들어가고, 저장한 자리가 창 아래에 나옵니다.</p></div>
+      <div class="card"><h4>브라우저로 열기 · 저장</h4><p>「브라우저로 열기」 는 지금 코드를 PC 의 기본 브라우저로 엽니다. 예제의 저장 버튼으로 만든 그림은 내 폴더의 <code>Downloads</code> 에 들어가고, 저장한 자리가 창 아래에 나옵니다.</p></div>
     </div>
 
     <h3 id="utilbench">Util 모음 · Moa → Util 모음… · 에디터 우클릭 Moa ▸ Util 모음… · 패키지 우클릭 Moa ▸ Util 클래스 만들기…</h3>

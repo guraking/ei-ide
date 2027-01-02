@@ -33,9 +33,12 @@ public final class CanvasExamples {
     /** 공통 코드를 붙이지 않는 예제. */
     private static final String RAW = "@raw";
     /** 예제 글에 이 낱말이 있으면 개발자가 부르는 이런 말로도 찾아진다. */
-    private static final Map<String, String> ALSO = Map.of("끌", "드래그 앤 드롭 drag drop", "확대", "줌 zoom pan", "되돌리기", "undo redo",
-            "입체", "3d isometric 아이소메트릭 iso", "충돌", "collision hit", "흐름", "플로우 flow", "순서도", "플로우차트 flowchart", "그래프", "차트 chart",
-            "길 찾기", "a* astar pathfinding", "간트", "gantt");
+    private static final Map<String, String> ALSO = Map.ofEntries(Map.entry("끌", "드래그 앤 드롭 drag drop"), Map.entry("확대", "줌 zoom pan"),
+            Map.entry("되돌리기", "undo redo"), Map.entry("입체", "3d isometric 아이소메트릭 iso"), Map.entry("충돌", "collision hit"), Map.entry("겹침", "충돌 collision hit"),
+            Map.entry("흐름", "플로우 flow"), Map.entry("순서도", "플로우차트 flowchart"), Map.entry("그래프", "차트 chart"), Map.entry("길 찾기", "a* astar pathfinding"),
+            Map.entry("간트", "gantt"), Map.entry("상세 창", "모달 팝업 modal popup"), Map.entry("풍선", "툴팁 tooltip hover"), Map.entry("열지도", "히트맵 heatmap"),
+            Map.entry("넓이로", "트리맵 treemap"), Map.entry("흐름의 굵기", "생키 sankey"), Map.entry("두 값의 관계", "산점도 scatter"), Map.entry("깔때기", "퍼널 funnel"),
+            Map.entry("폭포", "워터폴 waterfall"), Map.entry("스윔레인", "swimlane 공정 흐름도 프로세스"), Map.entry("웨이퍼", "wafer 반도체 다이 빈 맵"));
     private static final String CANVAS_LINE = "const canvas = document.getElementById('canvas');\n";
     private static final Pattern HELPER = Pattern.compile("(?m)^//# (\\w+)(?: (.*))?\n");
     private static final Pattern OPTION_LINE = Pattern.compile("^const option = \\{.*};\n");
