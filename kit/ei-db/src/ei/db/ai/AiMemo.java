@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
@@ -117,6 +118,22 @@ public final class AiMemo {
       4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
       소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
       더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
+  /** 이미 정한 것을 다시 묻는 질문을 가려내게 하는 글. 정해진 것과 질문을 잇는다. */
+  private static final String TWICE = """
+      정리를 보이기 전에 질문만 한 번 더 본다. 도구는 부르지 않고 정리도 다시 쓰지 않는다.
+      아래 질문 가운데 「정해진 것」 이 이미 답한 것을 다시 묻는 질문의 번호만 쓴다. 답을 들어도 만들 것이 달라지지 않으면 다시 묻는 것이다.
+      정해진 것에서 더 들어간 값 · 경우처럼 아직 답이 없는 것을 묻는 질문은 쓰지 않는다. 그런 질문뿐이면 「없음」 이라고만 쓴다.
+
+      정해진 것:
+      %s
+
+      질문:
+      %s""";
+  private static final Pattern PICKED = Pattern.compile("[\\s*`「]*(?:질문\\s*)?\\d{1,2}\\s*번?(?:\\s*[,·과와]?\\s*\\d{1,2}\\s*번?)*[\\s*`」.]*");
+  private static final Pattern NUMBER = Pattern.compile("\\d{1,2}");
+  /** 정리에 앞에서 말로 한 답을 옮겨 적게 하는 글의 앞머리. */
+  private static final String UNSAID = "\n\n앞에서 말로 답한 것 가운데 아래 줄이 정리에 보이지 않는다. 이 일의 결과나 정할 것이 달라지는 것이면 정리에 적거나 묻고, 이 일과 상관없으면 둔다.\n- ";
+
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
       정리에 적은 파일을 다 썼다. 끝내기 전에 지금까지 쓴 코드를 모두 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
@@ -339,6 +356,7 @@ public final class AiMemo {
    * wants 면 정리를 꼭 써야 하는 말이고, paper 는 지금 이야기하는 정리(처음이면 null)다.
    */
   public Settled settle(String question, boolean wants, @Nullable Paper paper) throws IOException, InterruptedException {
+    String told = paper == null || paper.done() ? told() : "";
     Said r = say();
     if (r.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     String was = paper == null || paper.done() ? null : paper.md();
@@ -355,7 +373,7 @@ public final class AiMemo {
       // 앞의 답은 온전하다. 다시 쓰던 것만 멈춘 것이다.
       if (s != null && s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
-    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants);
+    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants, told);
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
     if (bare.lines() > 0) AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");
@@ -365,6 +383,7 @@ public final class AiMemo {
       return new Settled(null, new Said(bare.text(), false), notices);
     }
     String shaped = named(AiMd.shaped(bare.lines() > 0 ? AiMd.known(bare.text()) : bare.text()), false);
+    shaped = once(shaped);
     String before = was != null && AiMd.same(was, shaped) ? was : null;
     String md = AiMd.asking(shaped, before);
     List<String> gone = before == null ? List.of() : AiMd.gone(before, md, question);
@@ -391,12 +410,14 @@ public final class AiMemo {
   }
 
   /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
-  private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
+  private Said reviewed(Said r, String question, @Nullable String was, boolean wants, String told) throws InterruptedException {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
     int size = msgs.size();
     view.again("더 물을 것이 없는지 소스를 다시 보는 중…");
-    Said s = second(REVIEW);
+    List<String> unsaid = told.isEmpty() ? List.of() : AiMd.unsaid(told, md);
+    if (!unsaid.isEmpty()) AiCuts.note("정리 되짚기", "앞의 설명에서 말했는데 정리에 보이지 않는 줄을 같이 보냄: " + String.join(" / ", unsaid));
+    Said s = second(unsaid.isEmpty() ? REVIEW : REVIEW + UNSAID + String.join("\n- ", unsaid));
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
                  : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
@@ -425,6 +446,38 @@ public final class AiMemo {
     if (why.isEmpty()) return s;
     back(size, r.text());
     return r;
+  }
+
+  /** 지금 받은 말 바로 앞에서 정리 없이 말로 한 답. 없으면 빈 글. */
+  private String told() {
+    boolean asked = false;
+    for (int k = msgs.size() - 1; k >= 0; k--) {
+      AiChat.Message m = msgs.get(k);
+      if (asked && m.role().equals("assistant") && m.calls().isEmpty() && !m.content().isBlank()) return AiMd.is(m.content()) || AiMd.coded(m.content()) || m.content().endsWith(STOPPED) ? "" : m.content();
+      asked |= m.role().equals("user");
+    }
+    return "";
+  }
+
+  /** 이미 정한 것을 다시 묻는 질문을 뺀 정리. 글이 겹치는 질문이 있을 때만 AI 에게 가려내게 한다. */
+  private String once(String md) throws InterruptedException {
+    Map<Integer, String> asked = AiMd.repeats(md);
+    if (asked.isEmpty()) return md;
+    int size = msgs.size();
+    String said = msgs.get(size - 1).content();
+    view.again("이미 정한 것을 다시 묻지 않는지 보는 중…");
+    StringBuilder b = new StringBuilder();
+    asked.forEach((no, q) -> b.append(no).append(". ").append(q).append('\n'));
+    Said s = second(TWICE.formatted(AiMd.decided(md), b.toString().stripTrailing()));
+    Set<Integer> drop = new TreeSet<>();
+    if (s != null && !s.stopped() && PICKED.matcher(s.text()).matches()) NUMBER.matcher(s.text()).results().forEach(n -> drop.add(Integer.parseInt(n.group())));
+    drop.retainAll(asked.keySet());
+    String why = s == null || s.stopped() ? "답을 받지 못해 그대로 둠" : drop.isEmpty() ? "뺄 것이 없음(받은 답: " + s.text().strip() + ")" : "";
+    back(size, said);
+    List<String> out = new ArrayList<>();
+    for (int no : drop) out.add(asked.get(no));
+    AiCuts.note("다시 묻는 질문", why.isEmpty() ? "정해진 것과 같아 뺌: " + String.join(" / ", out) : why);
+    return drop.isEmpty() ? md : AiMd.without(md, drop);
   }
 
   /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것과, 앞의 정리의 것(held)보다 늘어난 잘못. 없으면 빈 목록. */

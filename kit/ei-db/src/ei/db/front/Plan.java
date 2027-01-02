@@ -270,6 +270,15 @@ public record Plan(List<String> questions, List<Step> steps) {
 
   private static final Pattern WHY = Pattern.compile("왜|무엇|뭐|어디");
 
+  private static final String ABLE = "(?:수\\s*있(?:어|어요|나|나요|니|냐|을까|을까요|으려나|겠어|겠어요|겠니|습니까|는가|는가요)|(?:이|은|도)?\\s*가능(?:해|해요|할까|할까요|한가|한가요|하니|하냐|하나|하나요|합니까|하려나|하겠어|하겠니))";
+  /** 묻는 꼴이지만 만들어 달라는 말: 「컨슈머 만들 수 있어?」 「칼럼 추가 가능할까요」 「안 보이게 할 수 있나」. */
+  private static final Pattern CAN = Pattern.compile("(?:(?:만들|넣을|넣어\\s*볼|바꿀|고칠|뺄|없앨|붙일|나눌|합칠|묶을|옮길|숨길|감출|막을|맞출|띄울|늘릴|줄일|짤)\\s*|(?:추가|개발|구현|개선|적용|분리|연동|교체|보완|리팩터링|리팩토링|수정|변경|삭제|제거)(?:을|를)?\\s*(?:할\\s*)?|[가-힣]게\\s*(?:만들|할)\\s*)" + ABLE + "$");
+  /** 프로그램을 쓰는 사람이 지금 그럴 수 있는지 묻는 말: 「작성자도 수정할 수 있어?」 「결재 뒤에 삭제 가능해?」. */
+  private static final Pattern USERS = Pattern.compile("왜|어떻게|무엇|뭐|어디|누가|누구|언제|아무나|이미\\s|원래|(?:자|님|사람|팀|부서|업체|협력사|고객|직원|권한)(?:들)?(?:가|이|도|만|은|는|께서)\\s|(?:에서|(?<=\\s)(?:뒤|후|때|전))(?:에|에도|에만|에는|도|만|는|면)?\\s.*(?:수정|변경|삭제|제거)");
+
+  /** 만들 수 있느냐고 물어서 만들어 달라고 한 말인가. */
+  private static boolean can(String s) { return CAN.matcher(s).find() && !USERS.matcher(s).find(); }
+
   /** 「보여줘」 「알려줘」 로 끝나도 프로그램이 그렇게 하도록 만들라는 말인가. */
   private static boolean shows(String s) { return ON_SCREEN.matcher(s).find() || TO_OTHERS.matcher(s).find(); }
 
@@ -337,7 +346,7 @@ public record Plan(List<String> questions, List<Step> steps) {
     boolean mark = s.endsWith("?");
     s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
     if (s.isEmpty() || TELL.matcher(s).find() && !shows(s) && !symptom(raw)) return false;
-    if (symptom(raw)) return true;
+    if (symptom(raw) || can(s)) return true;
     // 「왜 필요해?」 는 해 달라는 말이 아니다.
     boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
     if (WANTED.matcher(s).find() && !mark && !ASKS.matcher(s).find() || BROKEN.matcher(s).find() && !mark && !WHY.matcher(s).find() && !s.contains("이해")) return true;

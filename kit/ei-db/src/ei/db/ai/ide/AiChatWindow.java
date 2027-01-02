@@ -1259,7 +1259,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 이름을 적어 주지 않으면 생각을 덜 하는 모델이 있다.
       List<String> editable = AiRules.editable(rules.text());
       String system = AiPrompt.withRules(AiMd.SYSTEM + AiPrompt.sqlStyle(a.db() == null ? null : a.db().kind) + "- 지금 답하는 모델은 " + AiEngine.shortName(engine.model()) + " 이다.", rules.text()) + AiRules.editableNote(editable);
-      phase = a.code() ? "코드" : a.want() == Want.EXPLAIN ? "설명" : "정리";
+      phase = a.code() ? "코드" : explains(a) ? "설명" : "정리";
       List<AiChat.Message> msgs = new ArrayList<>();
       msgs.add(AiChat.Message.system(system));
       msgs.addAll(a.live());
@@ -1407,7 +1407,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
     b.append(a.question());
     if (a.go()) b.append(AiMd.go(AiMd.agreed(a.paper().md(), a.question()))).append(AnswerWhole.CHANGE).append(AiMd.STEP);
     else if (a.want() == Want.CODE) b.append("\n\n[진행] 이 일은 정리 없이 바로 코드를 쓴다.").append(AnswerWhole.CHANGE).append(AiMd.STEP);
-    else if (explains(a)) b.append(AiPrompt.EXPLAIN).append(AiItems.of(a.question()).isEmpty() ? "" : AiPrompt.EACH);
+    else if (explains(a)) {
+      if (a.want() == Want.AUTO) AiCuts.note("설명으로 답하기", "만들거나 고쳐 달라는 말이 없다고 봐서 정리를 쓰지 않음");
+      b.append(AiPrompt.EXPLAIN).append(AiItems.of(a.question()).isEmpty() ? "" : AiPrompt.EACH);
+    }
     return b.toString();
   }
 

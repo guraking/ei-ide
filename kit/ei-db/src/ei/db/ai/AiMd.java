@@ -316,7 +316,10 @@ public final class AiMd {
 
   /** 묻는 것들: 번호마다 질문 한 줄, 추천과 까닭은 그 아래 줄, 질문 사이는 빈 줄. */
   private static String asked(List<String> lines) {
-    List<List<String>> all = questions(lines);
+    return numbered(questions(lines));
+  }
+
+  private static String numbered(List<List<String>> all) {
     if (all.isEmpty()) return "- " + NONE;
     StringBuilder b = new StringBuilder();
     for (int k = 0; k < all.size(); k++) {
@@ -491,6 +494,60 @@ public final class AiMd {
         best = Math.max(best, both.size());
       }
       if (best * 2 < mine.size()) out.add(l.replaceFirst("^- ", ""));
+    }
+    return out;
+  }
+
+  /** 정해진 것의 글이 질문에 이만큼(몇 분의 일) 들어 있으면 같은 것을 다시 묻는지 본다. */
+  private static final int ALIKE = 3;
+
+  /** 「정해진 것」 과 글이 겹쳐 이미 답한 것을 다시 묻는지 볼 질문들: 번호 → 질문과 추천. */
+  public static Map<Integer, String> repeats(String md) {
+    Map<Integer, String> out = new LinkedHashMap<>();
+    List<String> settled = settled(md);
+    List<List<String>> all = questions(section(md, ASK));
+    for (int k = 0; k < all.size(); k++) {
+      if (all.get(k).get(0).endsWith(MINE)) continue;
+      String asked = String.join(" ", all.get(k));
+      Set<String> words = AiPrompt.grams(asked);
+      for (String l : settled) {
+        Set<String> mine = AiPrompt.grams(l);
+        Set<String> both = new HashSet<>(mine);
+        both.retainAll(words);
+        if (!both.isEmpty() && both.size() * ALIKE >= mine.size()) out.put(k + 1, asked);
+      }
+    }
+    return out;
+  }
+
+  /** 「정해진 것」 에 적은 줄들. */
+  public static String decided(String md) { return String.join("\n", settled(md)); }
+
+  /** 번호가 drop 에 든 질문을 뺀 정리. */
+  public static String without(String md, Set<Integer> drop) {
+    List<List<String>> left = new ArrayList<>();
+    List<List<String>> all = questions(section(md, ASK));
+    for (int k = 0; k < all.size(); k++) if (!drop.contains(k + 1)) left.add(all.get(k));
+    String head = "\n## " + ASK + "\n";
+    return md.substring(0, md.indexOf(head)) + head + "\n" + numbered(left) + "\n";
+  }
+
+  private static final Pattern TICKED = Pattern.compile("`([^`\\n]+)`");
+
+  /** 앞에서 말로 한 답 said 의 줄 가운데 정리 md 에 보이지 않는 것: 이름이 하나라도 없거나 글이 절반도 겹치지 않는 줄. */
+  public static List<String> unsaid(String said, String md) {
+    List<String> out = new ArrayList<>();
+    Set<String> has = AiPrompt.grams(md);
+    boolean code = false;
+    for (String l : said.split("\\R")) {
+      String line = l.strip();
+      if (line.startsWith("```")) code = !code;
+      Set<String> mine = AiPrompt.grams(line);
+      if (code || line.startsWith("```") || line.startsWith("#") || line.startsWith("|") || mine.isEmpty()) continue;
+      Set<String> both = new HashSet<>(mine);
+      both.retainAll(has);
+      boolean gone = both.size() * 2 < mine.size() || TICKED.matcher(line).results().anyMatch(t -> !md.contains(t.group(1)));
+      if (gone) out.add(line.replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", ""));
     }
     return out;
   }
