@@ -288,6 +288,16 @@ public final class AiMemoCheck {
     has(GOT.getLast(), "되짚는다");
     eq(m.msgs().getLast().content(), s.md());
     eq(AiMd.questions(memo(tools, asked, MD, "그대로").settle(asked, true, null).md()), 2);
+    // 되짚는 쪽은 요청과 정리만 받고, 쓴 쪽이 읽은 것과 생각은 받지 않는다. 그쪽이 읽은 것도 이 대화에 남지 않는다.
+    AiMemo.Paper old = AiMemo.unsaved(null, AiMd.shaped(MD), asked);
+    m = memo(tools, "1번은 잠가 주세요", "THINK 문제없어 보인다", "read {\"path\":\"src/Order.vue\"}", none(), "search {\"pattern\":\"save\"}", none().replace("- 없음", "1. 저장에 실패하면 버튼을 다시 풀까요?"));
+    m.msgs().addAll(1, List.of(AiChat.Message.user(asked), AiChat.Message.assistant("버린 답"), AiChat.Message.more("다시 써라"), AiChat.Message.assistant(MD).thought("괜찮다")));
+    s = m.settle("1번은 잠가 주세요", true, old);
+    eq(AiMd.questions(s.md()), 1);
+    has(GOT.get(3), asked, "1번은 잠가 주세요", "이미 두 번 들어간 주문은 지울까요", "되짚는다");
+    no(GOT.get(3), "<template/>", "문제없어", "괜찮다", "버린 답", "다시 써라");
+    no(m.msgs().toString(), "void save() {}", "되짚는다");
+    eq(m.msgs().getLast().content(), s.md());
     // 되짚다가 질문을 빠뜨리거나 엔진이 끊겨도 앞의 정리는 남는다.
     eq(AiMd.questions(memo(tools, asked, MD, one).settle(asked, true, null).md()), 2);
     eq(AiMd.questions(memo(tools, asked, MD, "OVER", "OVER").settle(asked, true, null).md()), 2);
@@ -455,6 +465,9 @@ public final class AiMemoCheck {
       }
     }, msgs);
   }
+
+  /** 물을 것이 남지 않은 정리. */
+  private static String none() { return MD.replaceAll("(?s)## 확인이.*", "## 정해진 것\n- 저장 중에 버튼을 잠근다\n- 이미 두 번 들어간 주문은 그대로 둔다\n\n## 확인이 필요한 것\n- 없음\n"); }
 
   private static String stream(String say) {
     boolean cut = say.startsWith("CUT ");

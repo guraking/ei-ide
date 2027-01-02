@@ -1275,7 +1275,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         msgs.add(last);
       }
       if (!eyes) msgs.replaceAll(AiChat.Message::bare);
-      AiMemo line = new AiMemo(port, a.effort(), context, tools, stop, view(a, context, msgs.size() - 2), msgs);
+      AiMemo line = new AiMemo(port, a.effort(), context, tools, stop, view(a, context, msgs), msgs);
       Talk talk = new Talk(line, a.db(), attached.current(), a.past(), a.read());
       if (a.code()) coded(mine, a, talk, tools, editable);
       else settled(mine, a, talk);
@@ -1414,9 +1414,10 @@ public final class AiChatWindow extends JPanel implements Disposable {
   /** 정리 없이 말로만 답할 질문인가. 정리를 두고 이야기하는 중에 되묻는 말은 정리를 고쳐 쓰게 될 수 있어 여기 들지 않는다. */
   private static boolean explains(Ask a) { return a.want() == Want.EXPLAIN || !a.code() && a.given() == null && (a.paper() == null || a.paper().done()) && !AiMemo.wants(a.question(), a.paper()); }
 
-  /** 답이 오는 것을 화면과 기록에 남긴다. past 는 앞 대화의 글 수. */
-  private AiMemo.View view(Ask a, int context, int past) {
+  /** 답이 오는 것을 화면과 기록에 남긴다. msgs 는 이 대화에 이어지는 글이다: 따로 연 대화에서 쓴 양은 토큰 고리에 넣지 않는다. */
+  private AiMemo.View view(Ask a, int context, List<AiChat.Message> msgs) {
     int size = AiMemo.limit(context);
+    int past = msgs.size() - 2;
     boolean said = explains(a);
     return new AiMemo.View() {
       private boolean thinking = true;
@@ -1451,7 +1452,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
         if (now != null) tracedTokens = now;
         onTurn(t -> {
           t.speed.add(timings);
-          if (now == null) return;
+          if (now == null || sent != msgs) return;
           tokens.show(now);
           tokens.soon(now.used() > AiTools.full(size));
         });

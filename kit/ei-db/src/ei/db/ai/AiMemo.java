@@ -108,15 +108,15 @@ public final class AiMemo {
   private static final String BLANK = "답이 비어 있다. 지금까지 읽은 것으로 답을 쓴다.";
   private static final String ENOUGH = "더 찾지 않는다. 지금까지 읽은 것으로 답을 쓴다. 확인하지 못한 것은 확인하지 못했다고 적는다.";
 
-  /** 정리를 보이기 전에 스스로 되짚게 하는 글. */
+  /** 정리를 보이기 전에, 그 정리를 쓴 대화를 모르는 눈으로 되짚게 하는 글. 요청과 정리 뒤에 붙인다. */
   private static final String REVIEW = """
-      앞의 정리를 요청한 사람에게 보이기 전에 되짚는다. 빠진 것이 있다고 보고 찾는다. 코드는 쓰지 않는다.
+      위 정리는 다른 사람이 위 요청을 받고 썼다. 요청한 사람에게 보이기 전에 되짚는다. 쓴 사람이 무엇을 읽고 무엇을 넘겼는지는 알 수 없으니 정리를 믿지 말고 소스를 직접 찾아 읽으며 따진다. 빠진 것이 있다고 보고 찾는다. 코드는 쓰지 않는다.
       1. 요청한 일이 실제로 일어나는 차례를 처음부터 끝까지 따라간다. 단계마다 들어오는 것이 없을 때, 여럿일 때, 또 올 때, 순서가 바뀌어 올 때, 받지 말아야 할 것일 때, 하다가 실패할 때, 그 대상이 다른 일에 쓰이는 중일 때 어떻게 되는지 정리만 보고 답할 수 있어야 한다.
       2. 이 일이 넣거나 바꾸는 자료마다, 그 자료를 저장하고 지우는 기존 코드를 도구로 찾아 읽는다. 다른 화면이나 배치가 나중에 저장할 때 이 일이 넣은 것을 지우거나 덮는지 본다. 이미 있는 것을 새것으로 바꾸는 일이면 거기 딸린 자료마다 이어받는지 새로 만드는지도 본다.
       3. 정리가 짐작으로 정한 업무 규칙을 찾는다. 소스에도 요청에도 없는 것은 정한 것이 아니다.
       4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
       소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
-      더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
+      더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 위 정리의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
       정리에 적은 파일을 다 썼다. 끝내기 전에 지금까지 쓴 코드를 모두 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
@@ -339,6 +339,7 @@ public final class AiMemo {
    * wants 면 정리를 꼭 써야 하는 말이고, paper 는 지금 이야기하는 정리(처음이면 null)다.
    */
   public Settled settle(String question, boolean wants, @Nullable Paper paper) throws IOException, InterruptedException {
+    List<AiChat.Message> talk = spoken(msgs);
     Said r = say();
     if (r.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     String was = paper == null || paper.done() ? null : paper.md();
@@ -355,7 +356,7 @@ public final class AiMemo {
       // 앞의 답은 온전하다. 다시 쓰던 것만 멈춘 것이다.
       if (s != null && s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
-    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants);
+    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(talk, r, question, was, wants);
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
     if (bare.lines() > 0) AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");
@@ -390,13 +391,16 @@ public final class AiMemo {
     return new Settled(md, new Said(md, false), notices);
   }
 
-  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
-  private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
+  /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 새 대화에서 한 번 되짚는다. talk 는 그 대화에 줄 요청까지의 말이다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
+  private Said reviewed(List<AiChat.Message> talk, Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
-    int size = msgs.size();
     view.again("더 물을 것이 없는지 소스를 다시 보는 중…");
-    Said s = second(REVIEW);
+    AiChat.Message asked = talk.getLast();
+    talk.set(talk.size() - 1, asked.content(asked.content() + "\n\n[정리]\n" + md.strip() + "\n\n[할 일]\n" + REVIEW));
+    AiCuts.note("정리 되짚기", "새 대화에서 봄. 도구 결과와 생각 글을 빼고 글 " + talk.size() + "개만 보냄");
+    AiMemo eye = new AiMemo(port, effort, limit, tools, stop, view, talk);
+    Said s = eye.tried();
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
                  : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
@@ -406,15 +410,15 @@ public final class AiMemo {
       List<String> lost = lost(md, held, s.text(), question, was, wants);
       if (!lost.isEmpty()) {
         AiCuts.note("정리 되짚기", "바로잡게 함: " + String.join(" / ", lost));
-        int kept = msgs.size();
-        Said t = second("되짚어 쓴 정리에 바로잡을 것이 있다.\n\n- " + String.join("\n- ", lost) + "\n\n이것만 바로잡고 나머지 내용과 질문은 그대로 두어 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
+        int kept = eye.msgs.size();
+        Said t = eye.second("되짚어 쓴 정리에 바로잡을 것이 있다.\n\n- " + String.join("\n- ", lost) + "\n\n이것만 바로잡고 나머지 내용과 질문은 그대로 두어 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
         List<String> still = t == null || t.stopped() || !AiMd.is(t.text()) ? null : lost(md, held, t.text(), question, was, wants);
         if (still != null && still.size() <= lost.size() && AiMd.gone(AiMd.shaped(AiMd.bare(s.text()).text()), AiMd.shaped(AiMd.bare(t.text()).text()), REVIEW).isEmpty()) {
           s = t;
           lost = still;
         }
         else AiCuts.note("정리 되짚기", "바로잡은 글을 쓰지 않음: " + (still == null ? "온전한 정리가 아님" : "질문이 빠졌거나 바로잡을 것이 늘어남"));
-        back(kept, s.text());
+        eye.back(kept, s.text());
         // 파일을 적지 않은 줄은 설명일 수 있다. 그것만 남았으면 더 살핀 정리를 쓴다.
         lost = lost.stream().filter(l -> !l.startsWith(FILELESS)).toList();
         boolean more = lost.size() > held.stream().filter(l -> !l.startsWith(FILELESS)).count();
@@ -422,9 +426,21 @@ public final class AiMemo {
       }
     }
     AiCuts.note("정리 되짚기", why.isEmpty() ? "질문 " + AiMd.questions(md) + "개 → " + AiMd.questions(AiMd.shaped(AiMd.bare(s.text()).text())) + "개" : why + ". 앞의 정리를 씀");
-    if (why.isEmpty()) return s;
-    back(size, r.text());
-    return r;
+    if (!why.isEmpty()) return r;
+    msgs.set(msgs.size() - 1, eye.msgs.getLast());
+    return s;
+  }
+
+  /** 주고받은 말만. 도구 호출과 결과, 생각 글, Moa 가 다시 물은 글과 그 앞의 버린 답은 뺀다. */
+  private static List<AiChat.Message> spoken(List<AiChat.Message> msgs) {
+    List<AiChat.Message> out = new ArrayList<>();
+    for (int k = 0; k < msgs.size(); k++) {
+      AiChat.Message m = msgs.get(k);
+      boolean redone = k + 1 < msgs.size() && msgs.get(k + 1).more();
+      if (m.role().equals(AiChat.TOOL) || m.more() || !m.calls().isEmpty() || m.role().equals("assistant") && redone) continue;
+      out.add(m.thought(""));
+    }
+    return out;
   }
 
   /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것과, 앞의 정리의 것(held)보다 늘어난 잘못. 없으면 빈 목록. */
@@ -438,8 +454,14 @@ public final class AiMemo {
 
   /** 온전한 답을 받은 뒤에 한 번 더 묻는다. 엔진이 답하지 못하면 null: 앞의 답까지 버리지 않는다. */
   private @Nullable Said second(String text) throws InterruptedException {
+    add(AiChat.Message.more(text));
+    return tried();
+  }
+
+  /** 답을 받는다. 엔진이 답하지 못하면 null. */
+  private @Nullable Said tried() throws InterruptedException {
     try {
-      return ask(text);
+      return say();
     }
     catch (IOException e) {
       AiCuts.note("실패", "한 번 더 묻지 못함: " + AiChat.why(e));
