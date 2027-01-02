@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /**
@@ -505,10 +506,10 @@ public final class AiMemo {
     String said = msgs.get(size - 1).content();
     view.again("이미 정한 것을 다시 묻지 않는지 보는 중…");
     StringBuilder b = new StringBuilder();
-    asked.forEach((no, q) -> b.append(no).append(". ").append(q).append('\n'));
+    for (Map.Entry<Integer, String> e : asked.entrySet()) b.append(e.getKey()).append(". ").append(e.getValue()).append('\n');
     Said s = second(TWICE.formatted(AiMd.decided(md), b.toString().stripTrailing()));
     Set<Integer> drop = new TreeSet<>();
-    if (s != null && !s.stopped() && PICKED.matcher(s.text()).matches()) NUMBER.matcher(s.text()).results().forEach(n -> drop.add(Integer.parseInt(n.group())));
+    if (s != null && !s.stopped() && PICKED.matcher(s.text()).matches()) for (MatchResult n : NUMBER.matcher(s.text()).results().toList()) drop.add(Integer.parseInt(n.group()));
     drop.retainAll(asked.keySet());
     String why = s == null || s.stopped() ? "답을 받지 못해 그대로 둠" : drop.isEmpty() ? "뺄 것이 없음(받은 답: " + s.text().strip() + ")" : "";
     back(size, said);
