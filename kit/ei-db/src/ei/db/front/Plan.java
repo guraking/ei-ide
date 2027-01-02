@@ -251,6 +251,12 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern DO = Pattern.compile("(?:막아|맞춰|늘려|줄여|나눠|나누어|합쳐|묶어|채워|걸어|붙여|띄워|숨겨|감춰|닫아|열어|올려|내려|돌려|되돌려|살려|풀어|잡아|잠가|잠궈|켜|꺼|바로잡아|(?:처리|교체|대체|방지|설정|세팅|연결|반영|보완|보강|변환|통일|정렬|초기화|차단|비활성화|활성화|주석)\\s*(?:을|를)?\\s*해)\\s*(?:줘|주|줄|달라)");
   private static final Pattern ON_SCREEN = Pattern.compile("(?:화면|목록|그리드|표|칼럼|컬럼|팝업)에.*보여\\s*(?:줘|주)"
     + "|(?:건수|개수|합계|총계|소계|로딩\\S{0,2}|스피너|메시지|안내|안내문|툴팁|배지|뱃지|아이콘|버튼|단추|팝업|모달|토스트|알림)(?:을|를|도|이|가)?\\s*(?:같이|함께|먼저|바로)?\\s*보여\\s*(?:줘|주)");
+  private static final String SOON = "\\s*(?:바로|즉시|먼저|같이|함께|자동으로|따로|다시|꼭)?\\s*";
+  /** 말한 사람이 아니라 남에게 알리거나 보이는 기능을 만들라는 말: 「담당자한테 알려주세요」 「작성자에게만 보여줘」 「메일로 알려줘」 「협력사에 알려줘」. 「담당자한테 메일 가는 곳 알려줘」 는 묻는 말이다. */
+  private static final Pattern TO_OTHERS = Pattern.compile("(?:(?<![가-힣\\w])(?!(?:나|저|내|제|우리|저희|네)(?:한테|에게))[가-힣\\w]+(?:한테|에게|(?<=[님자장분원들])께)(?!서)(?:만|도|는)?\\s(?:(?![는은던]\\s|[는은인던]지|왜|어떻게|어떤|어느|무엇|무슨|뭐|뭔|어디|누가|언제|얼마|몇).)*?"
+    + "|(?:메일|문자|알림|팝업|메시지|메신저|쪽지|카톡|토스트|경고창?|벨)(?:으로|로)(?:만|도)?" + SOON
+    + "|[가-힣\\w](?:사|처|부서|팀|업체|시스템)에(?:만|도)?" + SOON + ")"
+    + "(?:알려|보여)\\s*(?:줘|줘요|주세요|주십시오|주라|주자|줄래|줄래요|주고|주게|주도록|줘야|줬으면|주면|드려|드려요|드려야|드리고|드리자|야|달라)(?![가-힣])");
   /** 고치는 말이 없어도 화면이 어떻게 되어야 하는지 적은 문장: 「권한 없으면 버튼 안 보이게」 「글자색 빨간색으로」 「재고 화면 개발」. */
   private static final Pattern WANTED = Pattern.compile("(?:이게|오게|가게|르게|리게|지게|으로|로|처럼|개발|신규|생성|연동)$");
   /** 잘못된 것을 말한 문장: 「값이 안 나와」 「에러나」. */
@@ -263,6 +269,12 @@ public record Plan(List<String> questions, List<Step> steps) {
   private static final Pattern ASKS = Pattern.compile("(?:까|나|나요|가요|니|냐|지|죠|는지|은지|인지|건지|야|는데|어때|있어|없어|맞아|돼|되어)$|왜|어떻게|무엇|뭐|어디");
 
   private static final Pattern WHY = Pattern.compile("왜|무엇|뭐|어디");
+
+  /** 「보여줘」 「알려줘」 로 끝나도 프로그램이 그렇게 하도록 만들라는 말인가. */
+  private static boolean shows(String s) { return ON_SCREEN.matcher(s).find() || TO_OTHERS.matcher(s).find(); }
+
+  /** 남에게 알리거나 보이라는 말을 뺀 글. 나머지에 나에게 묻는 말이 있는지 볼 때 쓴다. */
+  public static String withoutOthers(String question) { return TO_OTHERS.matcher(question).replaceAll(" "); }
 
   /** 고치지 말고 보기만 하라고 한 말인가. */
   public static boolean onlyLook(String question) {
@@ -286,7 +298,7 @@ public record Plan(List<String> questions, List<Step> steps) {
       boolean mark = s.endsWith("?");
       s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
       if (s.isEmpty()) continue;
-      asks |= TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find() || mark || ASKS.matcher(s).find();
+      asks |= TELL.matcher(s).find() && !shows(s) || mark || ASKS.matcher(s).find();
     }
     return asks || !talking;
   }
@@ -324,7 +336,7 @@ public record Plan(List<String> questions, List<Step> steps) {
     String s = raw.strip().replaceAll("추가로", "");
     boolean mark = s.endsWith("?");
     s = s.replaceAll("[?~.\\sㅋㅎㅠㅜ]+$", "");
-    if (s.isEmpty() || TELL.matcher(s).find() && !ON_SCREEN.matcher(s).find() && !symptom(raw)) return false;
+    if (s.isEmpty() || TELL.matcher(s).find() && !shows(s) && !symptom(raw)) return false;
     if (symptom(raw)) return true;
     // 「왜 필요해?」 는 해 달라는 말이 아니다.
     boolean end = REQUEST.matcher(s).find() && !(s.endsWith("해") && (mark || WHY.matcher(s).find()));
