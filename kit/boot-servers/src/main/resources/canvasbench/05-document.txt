@@ -7,7 +7,7 @@ const option = {};
 
 const [W, H] = [460, 620];                 // 종이 크기
 let picture = null;
-let items = [{ type: '도장', text: '김하늘', x: 392, y: 98, size: 46, turn: -8, color: '#e03131' }, { type: '글', text: '9월 안에 납품', x: 300, y: 452, size: 15, turn: 0, color: '#1971c2' }, { type: '형광펜', text: '', x: 230, y: 372, size: 130, turn: 0, color: '#ffe066' }];
+let items = [{ type: '도장', text: '김하늘', x: 392, y: 98, size: 46, turn: -8, color: '#e03131' }, { type: '글', text: '9월 안에 납품', x: 300, y: 452, size: 15, turn: 0, color: '#1971c2' }, { type: '형광펜', text: '', x: 306, y: 372, size: 236, turn: 0, color: '#ffe066' }];
 let sign = null;                           // 그리는 중인 서명
 let signing = false;
 let fitted = false;

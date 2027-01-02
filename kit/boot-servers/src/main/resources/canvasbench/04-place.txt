@@ -279,7 +279,7 @@ addButton('- 테이블', () => {
   tables = tables.filter((v) => v !== t);
 });
 addButton('10분 뒤', () => { clock += 10; });
-const size = (t) => ({ w: 50 + Math.ceil(t.seats / 2) * 26, h: 62 });
+const size = (t) => ({ w: (50 + Math.ceil(t.seats / 2) * 26) * Math.min(1, width / 720), h: 62 });
 const at = (t) => ({ x: t.x * width, y: 30 + t.y * (height - 40) });
 const sum = (t) => MENU.reduce((s, [name, price]) => s + (t.order[name] || 0) * price, 0);
 const stay = (t) => Math.round(clock - t.began);
@@ -436,14 +436,15 @@ function draw() {
   clear('#f4f6f8');
   const hot = pointed(pick);
   const used = rooms.filter((r) => r.state === '사용중' || r.state === '퇴실예정').length;
-  write('찬 방 ' + used + ' / ' + rooms.length + ' (' + Math.round(used / rooms.length * 100) + '%)', width - 12, 18, '#26303d', 14, 'right');
+  write((width < 640 ? '' : '찬 방 ') + used + ' / ' + rooms.length + ' (' + Math.round(used / rooms.length * 100) + '%)', width - 12, 18, '#26303d', 14, 'right');
   if (mode === '방') {
+    const tag = Math.min(88, (width - 110) / 5);
     Object.entries(STATE).forEach(([k, c], i) => {
-      box(12 + i * 88, 11, 14, 14, c, 3);
+      box(12 + i * tag, 11, 14, 14, c, 3);
       ctx.strokeStyle = '#adb5bd';
       ctx.lineWidth = 1;
       ctx.stroke();
-      write(k + ' ' + rooms.filter((r) => r.state === k).length, 31 + i * 88, 18, '#495057', 12);
+      write(k + ' ' + rooms.filter((r) => r.state === k).length, 31 + i * tag, 18, '#495057', 12);
     });
     floors().forEach((f) => { const r = cell(rooms.find((o) => o.floor === f)); write(f + '층', 22, r.y + r.h / 2, '#5b6776', 14, 'center'); });
     for (const r of rooms) {

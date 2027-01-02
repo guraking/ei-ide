@@ -461,7 +461,7 @@ function link(a, b, text, color, thick) {
   const [e, f] = pts.slice(-2);
   arrow(e.x, e.y, f.x, f.y, color, thick);
   if (text) {
-    const [tx, ty] = b.col > a.col ? [q.x - cw() / 2 + 3, q.y - 9] : b.col === a.col ? [q.x + 6, q.y + (b.lane > a.lane ? -1 : 1) * (h / 2 + 18)] : [(p.x + q.x) / 2, pts[1].y + 9];
+    const [tx, ty] = b.col > a.col ? [q.x - w / 2, q.y - h / 2 - 9] : b.col === a.col ? [q.x + 6, q.y + (b.lane > a.lane ? -1 : 1) * (h / 2 + 18)] : [(p.x + q.x) / 2, pts[1].y + 9];
     write(text, tx, ty, '#e8590c', 11, b.col < a.col ? 'center' : 'left');
   }
 }
@@ -892,7 +892,7 @@ function draw(dt, t) {
     ctx.stroke();
     write(j.name, x, y - 11, '#26303d', Math.min(14, w / Math.max(5, j.name.length) * 1.2), 'center');
     const text = { 대기: '기다림', 막힘: '앞 작업 때문에 멈춤', 도는중: Math.round(j.t / j.minutes * 100) + '%', 성공: '끝남', 실패: '실패' }[j.state];
-    write(text, x, y + 9, STATE[j.state], 11, 'center');
+    write(text, x, y + 9, STATE[j.state], Math.min(11, w / text.length * 1.35), 'center');
     if (j.state === '도는중') {
       box(x - w / 2 + 10, y + 19, (w - 20) * j.t / j.minutes, 4, '#1971c2', 2);
       dot(x + w / 2 - 12, y - h / 2 + 12, 4 + Math.sin(t * 6), '#1971c2');

@@ -139,7 +139,7 @@ function build() {
     return { item, from: a - size, to: a, mid: a - size / 2, share: item.value / all, color: item === etc ? '#adb5bd' : COLORS[i % COLORS.length] };
   });
 }
-const radius = () => Math.max(20, Math.min(width * 0.25, height * 0.38));
+const radius = () => Math.max(20, Math.min(width * 0.25, width * 0.4 - 92, height * 0.38));
 const center = () => ({ x: width / 2, y: height / 2 });
 // 이름을 왼쪽 · 오른쪽으로 나누고, 겹치면 아래로 밀었다가 넘치면 위로 당긴다
 function labels() {
