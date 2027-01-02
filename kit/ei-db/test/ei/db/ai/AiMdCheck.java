@@ -162,6 +162,7 @@ public final class AiMdCheck {
     eq("뒤 마디의 파일", AiMd.shaped("# 수신\n\n## 만들 곳\n\n- " + chain.replace("번호나 품번", "`B.java` 의 품번") + "\n").contains("읽고, 공통코드"), true);
     eq("파일 없는 줄", AiMd.fileless("## 고칠 곳\n- 등록 화면: 칸을 더한다\n  - 이유 칸\n- 목록 화면\n  - List.vue: 표시\n- DB: 칼럼 두 개\n- A.java: 저장\n- 배치는 고치지 않는다\n- 조회 쿼리에 조건\n"), List.of("등록 화면: 칸을 더한다", "조회 쿼리에 조건"));
     eq("고치지 않는 파일", AiMd.files("## 고칠 곳\n- `A.java`: 저장을 막는다\n  - `routes.js`: 이미 있어 새로 등록하지 않는다\n- `B.vue`: 지운 건은 보이지 않게 한다\n- C.xml 은 변경 없음\n- D.java: 같이 고치지 않으면 안 된다\n"), Set.of("A.java", "B.vue", "D.java"));
+    eq("딸린 줄에서 말만 한 파일", AiMd.targets("## 만들 곳\n- `a/OrderController.java` — 다시 보내는 엔드포인트 추가. `SendService.send(id)`를 부른다.\n  - `OrderTrxService.java`의 트랜잭션 메서드를 거치지 않고, `SendService.java`에 직접 연결한다.\n  - 주문 조회 쿼리(`SendMapper.xml`의 `selectList`)는 이미 `STATUS='DONE'` · 삭제되지 않은 것만 걸러낸다.\n- `b/ItemPopup.vue` — 단추를 둔다. 승인된 때만 보인다.\n  - `ItemPage.vue` 상단에는 두지 않는다.\n  - `ItemApi.js`: 실패하면 저장되지 않고 안내만 나오게 한다\n  - `ItemMapper.xml`의 `selectItem`에 조건 추가\n  - `E.java`의 목록에 지운 건이 보이지 않고 걸러지게 한다\n  - `F.xml`은 이미 승인된 건도 읽어서 조건을 더한다\n- 백엔드\n  - `C.java`: 더한다\n  - D.java 에 필드 추가\n"), Set.of("a/OrderController.java", "b/ItemPopup.vue", "ItemApi.js", "ItemMapper.xml", "E.java", "F.xml", "C.java", "D.java"));
     // 진행하면 남은 질문은 정해진 것이 된다. 같이 적은 말이 추천보다 먼저다.
     String went = AiMd.agreed(settled, "추천대로 진행해줘");
     eq("남은 질문 없음", AiMd.questions(went), 0);
