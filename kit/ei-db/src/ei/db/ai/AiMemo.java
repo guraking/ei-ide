@@ -331,7 +331,7 @@ public final class AiMemo {
 
   /** 정리를 쓸 말인가. 설명 · 확인만 묻는 말이면 false. paper 는 지금 이야기하는 정리(없으면 null): 거기에 답하는 말이면 정리를 고쳐 써야 한다. */
   public static boolean wants(String question, @Nullable Paper paper) {
-    return paper != null && !paper.done() ? !WONDER.matcher(question).find() : !Plan.explains(question, true);
+    return paper != null && !paper.done() ? !WONDER.matcher(Plan.withoutOthers(question)).find() : !Plan.explains(question, true);
   }
 
   /**

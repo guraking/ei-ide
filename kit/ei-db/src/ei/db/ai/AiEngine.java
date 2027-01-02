@@ -627,6 +627,9 @@ public final class AiEngine {
   /** 같이 켤 보조 모델. card 는 올릴 남는 카드, null 이면 큰 모델과 같은 카드. */
   private record Draft(Path file, AiGpus.Gpu card) {}
 
+  /** 보조 모델을 올릴 카드의 엔진 이름. 여러 카드에 걸치면 엔진이 계산 자리를 크게 잡아 큰 모델의 층이 PC 메모리로 밀리므로, 남는 카드가 없으면 메모리가 가장 큰 카드(0번) 하나에만 올린다. */
+  static String draftDevice(boolean spare, int cards) { return CUDA_DEVICE + (spare ? cards : 0); }
+
   /** 성공하면 null, 실패하면 까닭. vision 은 그림 읽기 보조 파일을 올릴 다른 카드(없으면 PC 메모리), draft 는 답을 빠르게 하는 보조 모델(없으면 null), helper 면 남는 카드의 작은 AI. */
   private static String tryStart(Path exe, String variant, Path model, Path ngram, List<AiGpus.Gpu> cards, AiGpus.Gpu vision, Draft draft, int context, boolean helper, Consumer<String> progress)
     throws IOException, InterruptedException {
@@ -656,7 +659,7 @@ public final class AiEngine {
     if (ngram != null) cmd.addAll(List.of("--ple", ngram.toString()));
     if (draft != null) {
       cmd.addAll(List.of("-md", draft.file().toString(), "--spec-type", copies ? DRAFT_TYPE + "," + COPY_TYPE : DRAFT_TYPE, "--spec-draft-n-max", String.valueOf(DRAFT_MAX)));
-      if (extra != null) cmd.addAll(List.of("--spec-draft-device", draft.card() == null ? String.join(",", names) : extraDevice));
+      if (extra != null || cards.size() > 1) cmd.addAll(List.of("--spec-draft-device", draftDevice(draft.card() != null, cards.size())));
     }
     ProcessBuilder pb = new ProcessBuilder(cmd).directory(exe.getParent().toFile()).redirectErrorStream(true)
       .redirectOutput(log.toFile());

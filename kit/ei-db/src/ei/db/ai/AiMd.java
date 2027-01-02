@@ -616,7 +616,34 @@ public final class AiMd {
   /** 고치거나 만들겠다고 적은 파일들(적은 그대로의 경로, 이름만 적었으면 이름). */
   public static Set<String> targets(String md) {
     Set<String> out = new LinkedHashSet<>();
-    for (String head : List.of(FIX, MAKE)) for (String l : section(md, head)) if (ITEM.matcher(l).matches() && !left(l)) out.addAll(heads(l));
+    for (String head : List.of(FIX, MAKE)) for (String l : todo(md, head)) out.addAll(heads(l));
+    return out;
+  }
+
+  /** 딸린 줄에서 하지 않는 일이나 이미 그런 것을 말하는 첫마디: 「A.java 의 메서드를 거치지 않는다」 「조회 쿼리(A.xml)는 이미 걸러낸다」. */
+  private static final Pattern STATES = Pattern.compile("지\\s*않(?:는다|고,|음|습니다)|[은는이가]\\s+이미\\s(?!.*(?:더하|더한|추가|바꾸|바꾼|바꿔|고치|고친|고쳐|수정|변경|넣|뺀|빼|만들|만든|막는|막아))");
+  /** 파일 바로 뒤에 할 일을 적은 꼴: 「A.java: …」 「A.java — …」. */
+  private static final Pattern THEN = Pattern.compile("[\\s`*)]*(?:[:：]|[—–-]\\s)");
+
+  /** 고칠 곳 · 만들 곳의 항목 가운데 고치거나 만들겠다고 적은 줄. 파일을 적은 항목의 딸린 줄은 그 파일을 설명하는 글일 수 있어, 있는 것을 말할 뿐이면 뺀다. */
+  private static List<String> todo(String md, String head) {
+    List<String> out = new ArrayList<>();
+    boolean filed = false;
+    int deep = 0;
+    for (String l : section(md, head)) {
+      Matcher item = ITEM.matcher(l);
+      if (!item.matches()) continue;
+      Matcher file = PATH.matcher(l);
+      boolean named = file.find();
+      boolean under = filed && item.group(1).length() > deep;
+      if (!under) {
+        deep = item.group(1).length();
+        filed = named;
+      }
+      if (left(l)) continue;
+      if (under && named && !THEN.matcher(l).region(file.end(), l.length()).lookingAt() && STATES.matcher(l).region(0, CLAUSE.split(l, 2)[0].length()).useTransparentBounds(true).find()) continue;
+      out.add(l);
+    }
     return out;
   }
 
@@ -756,9 +783,7 @@ public final class AiMd {
   /** 고칠 곳에 이미 있는 파일로 적은 것들의 경로(적은 그대로, 이름만 적었으면 이름). */
   public static Set<String> paths(String md) {
     Set<String> out = new LinkedHashSet<>();
-    for (String l : section(md, FIX)) {
-      if (ITEM.matcher(l).matches() && !left(l) && !FRESH.matcher(l).find()) out.addAll(heads(l));
-    }
+    for (String l : todo(md, FIX)) if (!FRESH.matcher(l).find()) out.addAll(heads(l));
     return out;
   }
 
