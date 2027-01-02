@@ -142,9 +142,12 @@ public final class AiMemoCheck {
     s = m.settle(asked, true, null);
     eq(s.md() + s.said().text(), "null지금은 막지 않습니다.");
     eq(m.msgs().getLast().content(), "지금은 막지 않습니다.");
-    has(GOT.getLast(), "인사만 했고");
+    has(GOT.getLast(), "인사만 한 말이면", asked.strip());
+    eq(GOT.size(), 2);
+    has(memo(tools, asked, "지금은 막지 않습니다.", "정리", MD, "그대로").settle(asked, true, null).md(), "## 고칠 곳");
+    no(GOT.get(2), "인사만 한 말이면");
     memo(tools, asked, CODE, MD).settle(asked, true, null);
-    no(GOT.get(1), "인사만 했고");
+    no(GOT.get(1), "인사만 한 말이면");
     eq(AiMemo.wants("고마워", p.finished()), false);
     has(AiMemo.meant("1번은 배열로", p), "정리를 두고 한 말이다");
 

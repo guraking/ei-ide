@@ -141,8 +141,12 @@ public final class AiMemo {
       - 묻기만 하는 말이면 정리를 쓰지 않고 아래 「답하는 꼴」 로 답한다.
       """;
   private static final String TALKED = "\n\n[뜻 정하기] 정리를 두고 한 말이다. 정리에서 물은 것에 답했거나, 바꾸거나 더하자는 말이면 그대로 반영해 정리(md)를 처음부터 끝까지 다시 쓴다. 묻기만 하는 말이면 정리를 쓰지 않고 묻는 것에 답한다. 둘 다면 정리를 다시 쓰면서 묻는 것의 답도 그 안에 적는다. " + BY_SENSE;
-  /** 정리를 쓸 말로 보았는데 말로만 답했을 때, 묻기만 한 말이었으면 그렇다고 할 수 있게 하는 글. */
-  private static final String OR_ASKED = "요청한 사람이 묻거나 인사만 했고 프로그램이 달라지기를 바란 것이 아니면 「그대로」 라고만 쓴다. " + BY_SENSE + " 그런 말이거나 앞의 정리에 답한 말이면 이렇게 한다: ";
+  /** 정리를 쓸 말로 보았는데 말로만 답했을 때, 묻기만 한 말이었는지 묻는 글. */
+  private static final String WHICH = """
+      답을 보이기 전에 한 가지만 확인한다. 도구는 부르지 않고 답도 다시 쓰지 않는다. 요청한 사람이 방금 한 말은 이것이다:
+      %s
+
+      묻거나 인사만 한 말이면 「그대로」 라고만 쓴다. 만들거나 고쳐 달라는 말 · 정리에서 물은 것에 답한 말 · 바꾸거나 더하자는 말이 들어 있으면 「정리」 라고만 쓴다. """ + BY_SENSE;
 
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
@@ -383,17 +387,23 @@ public final class AiMemo {
     if (r.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     String was = paper == null || paper.done() ? null : paper.md();
     List<String> wrong = wrong(r.text(), question, was, wants);
+    if (wants && !AiMd.is(r.text()) && !AiMd.coded(r.text())) {
+      int size = msgs.size();
+      view.again("답을 확인하는 중…");
+      Said s = second(WHICH.formatted(question.strip()));
+      back(size, r.text());
+      if (s != null && s.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
+      if (s != null && SAME.matcher(s.text()).matches()) {
+        wants = false;
+        wrong = List.of();
+      }
+    }
     if (!wrong.isEmpty()) {
       int size = msgs.size();
       AiCuts.note("정리 다시 받기", String.join(" / ", wrong));
       view.again("정리를 쓰는 중…");
-      boolean spoke = !AiMd.is(r.text()) && !AiMd.coded(r.text());
-      Said s = second(wrong.equals(List.of(AiMd.AGAIN)) ? (spoke ? OR_ASKED : "") + AiMd.AGAIN
+      Said s = second(wrong.equals(List.of(AiMd.AGAIN)) ? AiMd.AGAIN
                    : "앞의 정리에 빠진 것이 있다.\n\n- " + String.join("\n- ", wrong) + "\n\n바로잡아 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다. 코드는 쓰지 않는다.");
-      if (spoke && s != null && !s.stopped() && SAME.matcher(s.text()).matches()) {
-        AiCuts.note("뜻 정하기", "AI 가 묻기만 한 말이라고 해서 정리 없이 앞의 답을 보임");
-        wants = false;
-      }
       boolean better = s != null && !s.stopped() && AiMd.is(s.text()) && (!AiMd.is(r.text()) || wrong(s.text(), question, was, wants).size() <= wrong.size());
       if (better) r = s;
       else back(size, r.text());
