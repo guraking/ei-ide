@@ -111,6 +111,7 @@ import ei.db.bench.DbErrors;
 import ei.db.console.ConsoleRun;
 import ei.db.front.AiEdits;
 import ei.db.front.FixRank;
+import ei.db.front.Plan;
 import ei.db.front.PullLog;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerFiles;
@@ -1259,7 +1260,7 @@ public final class AiChatWindow extends JPanel implements Disposable {
       // 이름을 적어 주지 않으면 생각을 덜 하는 모델이 있다.
       List<String> editable = AiRules.editable(rules.text());
       String system = AiPrompt.withRules(AiMd.SYSTEM + AiPrompt.sqlStyle(a.db() == null ? null : a.db().kind) + "- 지금 답하는 모델은 " + AiEngine.shortName(engine.model()) + " 이다.", rules.text()) + AiRules.editableNote(editable);
-      phase = a.code() ? "코드" : a.want() == Want.EXPLAIN ? "설명" : "정리";
+      phase = a.code() ? "코드" : explains(a) ? "설명" : open(a) ? "정리나 설명" : "정리";
       List<AiChat.Message> msgs = new ArrayList<>();
       msgs.add(AiChat.Message.system(system));
       msgs.addAll(a.live());
@@ -1407,12 +1408,21 @@ public final class AiChatWindow extends JPanel implements Disposable {
     b.append(a.question());
     if (a.go()) b.append(AiMd.go(AiMd.agreed(a.paper().md(), a.question()))).append(AnswerWhole.CHANGE).append(AiMd.STEP);
     else if (a.want() == Want.CODE) b.append("\n\n[진행] 이 일은 정리 없이 바로 코드를 쓴다.").append(AnswerWhole.CHANGE).append(AiMd.STEP);
-    else if (explains(a)) b.append(AiPrompt.EXPLAIN).append(AiItems.of(a.question()).isEmpty() ? "" : AiPrompt.EACH);
+    else if (explains(a) || open(a)) {
+      if (open(a)) AiCuts.note("뜻 정하기", "말만 보고는 몰라 AI 가 정하게 함");
+      b.append(a.want() == Want.EXPLAIN ? AiPrompt.EXPLAIN : AiMemo.meant(a.question(), a.paper()));
+      if ((a.paper() == null || a.paper().done()) && !AiItems.of(a.question()).isEmpty()) b.append(AiPrompt.EACH);
+    }
     return b.toString();
   }
 
-  /** 정리 없이 말로만 답할 질문인가. 정리를 두고 이야기하는 중에 되묻는 말은 정리를 고쳐 쓰게 될 수 있어 여기 들지 않는다. */
-  private static boolean explains(Ask a) { return a.want() == Want.EXPLAIN || !a.code() && a.given() == null && (a.paper() == null || a.paper().done()) && !AiMemo.wants(a.question(), a.paper()); }
+  /** 정리 없이 말로만 답할 질문인가: 설명 단추를 눌렀거나, 고치지 말고 보기만 하라고 했다. */
+  private static boolean explains(Ask a) { return a.want() == Want.EXPLAIN || talks(a) && (a.paper() == null || a.paper().done()) && Plan.onlyLook(a.question()); }
+
+  /** 정리를 쓸 말인지 AI 가 뜻을 읽고 정할 질문인가. */
+  private static boolean open(Ask a) { return talks(a) && !explains(a) && !AiMemo.meant(a.question(), a.paper()).isEmpty(); }
+
+  private static boolean talks(Ask a) { return a.want() == Want.AUTO && !a.code() && a.given() == null; }
 
   /** 답이 오는 것을 화면과 기록에 남긴다. past 는 앞 대화의 글 수. */
   private AiMemo.View view(Ask a, int context, int past) {

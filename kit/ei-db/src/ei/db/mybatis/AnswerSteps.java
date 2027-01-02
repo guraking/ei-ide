@@ -619,7 +619,7 @@ public final class AnswerSteps implements AiMemo.Hands, AutoCloseable {
       if (build == null) build = new TryBuild(project);
       TryBuild.Result r = waited(() -> build.run(sources, say, stop), stop);
       boolean better = ran == null || r.better(ran) || r.steps() == ran.steps() && r.errors().size() == ran.errors().size();
-      AiCuts.note("컴파일", "에러 " + r.errors().size() + "개" + (r.passed().isEmpty() ? "" : " · " + String.join(" · ", r.passed())) + (r.notes().isEmpty() ? "" : " · " + String.join(" · ", r.notes())) + (better ? "" : " · 앞의 글보다 나빠짐"));
+      AiCuts.note("컴파일", (r.steps() == 0 && r.errors().isEmpty() ? "돌려 보지 못함" : "에러 " + r.errors().size() + "개") + (r.passed().isEmpty() ? "" : " · " + String.join(" · ", r.passed())) + (r.notes().isEmpty() ? "" : " · " + String.join(" · ", r.notes())) + (better ? "" : " · 앞의 글보다 나빠짐"));
       if (better) {
         ran = r;
         ranWork = new LinkedHashMap<>(work);

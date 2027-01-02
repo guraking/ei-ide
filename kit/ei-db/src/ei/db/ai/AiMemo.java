@@ -14,7 +14,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /**
@@ -117,6 +119,36 @@ public final class AiMemo {
       4. 끝난 결과를 누가 어떻게 알게 되는지 본다.
       소스로 답이 정해지는 것은 고칠 곳 · 만들 곳에 적고, 요청한 사람이 정해야 하는 것은 모두 「확인이 필요한 것」 에 더한다. 이미 「정해진 것」 과 요청에 상관없는 것은 묻지 않는다.
       더할 것이 하나도 없으면 「그대로」 라고만 쓴다. 있으면 앞의 내용과 질문을 빠뜨리지 말고 정리(md)를 제목부터 처음부터 끝까지 다시 쓴다.""";
+  /** 이미 정한 것을 다시 묻는 질문을 가려내게 하는 글. 정해진 것과 질문을 잇는다. */
+  private static final String TWICE = """
+      정리를 보이기 전에 질문만 한 번 더 본다. 도구는 부르지 않고 정리도 다시 쓰지 않는다.
+      아래 질문 가운데 「정해진 것」 이 이미 답한 것을 다시 묻는 질문의 번호만 쓴다. 묻는 것의 답이 「정해진 것」 에 적혀 있어야 다시 묻는 것이다.
+      정해진 것에서 더 들어간 값 · 경우처럼 아직 답이 없는 질문은 쓰지 않는다. 답이 없어도 다 받도록 만들 수 있다는 것은 답이 아니다. 그런 질문뿐이면 「없음」 이라고만 쓴다.
+
+      정해진 것:
+      %s
+
+      질문:
+      %s""";
+  private static final Pattern PICKED = Pattern.compile("[\\s*`「]*(?:질문\\s*)?\\d{1,2}\\s*번?(?:\\s*[,·과와]?\\s*\\d{1,2}\\s*번?)*[\\s*`」.]*");
+  private static final Pattern NUMBER = Pattern.compile("\\d{1,2}");
+  /** 정리에 앞에서 말로 한 답을 옮겨 적게 하는 글의 앞머리. */
+  private static final String UNSAID = "\n\n앞에서 말로 답한 것 가운데 아래 줄이 정리에 보이지 않는다. 이 일의 결과나 정할 것이 달라지는 것이면 정리에 적거나 묻고, 이 일과 상관없으면 둔다.\n- ";
+
+  private static final String BY_SENSE = "말끝이나 물음표로 정하지 않고 말 전체의 뜻으로 정한다. 묻는 꼴이거나 바람 · 사정만 적은 말이어도, 끝났을 때 프로그램이 달라져 있기를 바라는 말이면 만들거나 고쳐 달라는 것이다.";
+  private static final String MEANT = "\n\n[뜻 정하기] 만들거나 고쳐 달라는 말인지, 묻기만 하는 말인지 먼저 정한다. " + BY_SENSE + """
+
+      - 만들거나 고쳐 달라는 말이거나 어느 쪽인지 알 수 없으면 정리(md)를 쓴다. 아래 「답하는 꼴」 은 따르지 않는다.
+      - 묻기만 하는 말이면 정리를 쓰지 않고 아래 「답하는 꼴」 로 답한다.
+      """;
+  private static final String TALKED = "\n\n[뜻 정하기] 정리를 두고 한 말이다. 정리에서 물은 것에 답했거나, 바꾸거나 더하자는 말이면 그대로 반영해 정리(md)를 처음부터 끝까지 다시 쓴다. 묻기만 하는 말이면 정리를 쓰지 않고 묻는 것에 답한다. 둘 다면 정리를 다시 쓴다: 묻기만 한 질문은 답을 받은 것이 아니므로 「확인이 필요한 것」 에 그대로 남기고, 묻는 것의 답을 그 질문 아래 줄에 적는다. " + BY_SENSE;
+  /** 정리를 쓸 말로 보았는데 말로만 답했을 때, 묻기만 한 말이었는지 묻는 글. */
+  private static final String WHICH = """
+      답을 보이기 전에 한 가지만 확인한다. 도구는 부르지 않고 답도 다시 쓰지 않는다. 요청한 사람이 방금 한 말은 이것이다:
+      %s
+
+      묻거나 인사만 한 말이면 「그대로」 라고만 쓴다. 만들거나 고쳐 달라는 말 · 정리에서 물은 것에 답한 말 · 바꾸거나 더하자는 말이 들어 있으면 「정리」 라고만 쓴다. """ + BY_SENSE;
+
   /** 다 쓴 코드를 스스로 되짚게 하는 글. */
   private static final String PROOF = """
       정리에 적은 파일을 다 썼다. 끝내기 전에 지금까지 쓴 코드를 모두 되짚는다. 맞다고 여기지 말고 틀린 곳을 찾는다.
@@ -329,9 +361,21 @@ public final class AiMemo {
   /** 되묻는 말. 정리를 두고 이야기하는 중에는 이런 말에만 정리 없이 답해도 된다. */
   private static final Pattern WONDER = Pattern.compile("[?？]|왜|무슨\\s*(?:뜻|말)|설명\\S*\\s*(?:해|좀)|알려\\s*(?:줘|주)");
 
-  /** 정리를 쓸 말인가. 설명 · 확인만 묻는 말이면 false. paper 는 지금 이야기하는 정리(없으면 null): 거기에 답하는 말이면 정리를 고쳐 써야 한다. */
+  /**
+   * 정리를 꼭 써야 하는 말인가. paper 는 지금 이야기하는 정리(없으면 null): 거기에 답하는 말이면 정리를 고쳐 써야 한다.
+   * false 는 설명하라는 뜻이 아니라 말만 보고는 모른다는 뜻이다. 그때는 {@link #meant} 를 붙여 AI 가 정하게 한다.
+   */
   public static boolean wants(String question, @Nullable Paper paper) {
-    return paper != null && !paper.done() ? !WONDER.matcher(Plan.withoutOthers(question)).find() : !Plan.explains(question, true);
+    return !talking(paper) ? !Plan.explains(question, true) && !AiMd.alone(question) : !Plan.explains(question, true) || !WONDER.matcher(Plan.withoutOthers(question)).find();
+  }
+
+  private static boolean talking(@Nullable Paper paper) { return paper != null && !paper.done(); }
+
+  /** 만들거나 고쳐 달라는 말인지 묻기만 하는 말인지 AI 가 뜻을 읽고 정하게 하는 글. 질문 뒤에 붙인다. 처음부터 정리를 써야 하는 말이면 빈 글. */
+  public static String meant(String question, @Nullable Paper paper) {
+    if (talking(paper)) return TALKED;
+    if (wants(question, paper)) return "";
+    return (Plan.onlyLook(question) ? "" : MEANT) + AiPrompt.EXPLAIN;
   }
 
   /**
@@ -339,10 +383,22 @@ public final class AiMemo {
    * wants 면 정리를 꼭 써야 하는 말이고, paper 는 지금 이야기하는 정리(처음이면 null)다.
    */
   public Settled settle(String question, boolean wants, @Nullable Paper paper) throws IOException, InterruptedException {
+    String told = paper == null || paper.done() ? told() : "";
     Said r = say();
     if (r.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     String was = paper == null || paper.done() ? null : paper.md();
     List<String> wrong = wrong(r.text(), question, was, wants);
+    if (wants && !AiMd.is(r.text()) && !AiMd.coded(r.text())) {
+      int size = msgs.size();
+      view.again("답을 확인하는 중…");
+      Said s = second(WHICH.formatted(question.strip()));
+      back(size, r.text());
+      if (s != null && s.stopped()) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
+      if (s != null && SAME.matcher(s.text()).matches()) {
+        wants = false;
+        wrong = List.of();
+      }
+    }
     if (!wrong.isEmpty()) {
       int size = msgs.size();
       AiCuts.note("정리 다시 받기", String.join(" / ", wrong));
@@ -355,7 +411,8 @@ public final class AiMemo {
       // 앞의 답은 온전하다. 다시 쓰던 것만 멈춘 것이다.
       if (s != null && s.stopped() && !AiMd.is(r.text())) return new Settled(null, new Said(AiMd.bare(r.text()).text(), true), List.of());
     }
-    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants);
+    if (AiMd.is(r.text()) && !r.stopped()) r = reviewed(r, question, was, wants, told);
+    if (!wants) AiCuts.note("뜻 정하기", AiMd.is(r.text()) ? "만들거나 고쳐 달라는 말로 보고 정리를 씀" : "묻는 말로 보고 정리 없이 답함");
     List<String> notices = new ArrayList<>();
     AiMd.Bare bare = AiMd.is(r.text()) || wants || AiMd.coded(r.text()) ? AiMd.bare(r.text()) : new AiMd.Bare(r.text(), 0);
     if (bare.lines() > 0) AiCuts.note("진행 전 코드", bare.lines() + "줄을 뺌");
@@ -365,6 +422,7 @@ public final class AiMemo {
       return new Settled(null, new Said(bare.text(), false), notices);
     }
     String shaped = named(AiMd.shaped(bare.lines() > 0 ? AiMd.known(bare.text()) : bare.text()), false);
+    shaped = once(shaped);
     String before = was != null && AiMd.same(was, shaped) ? was : null;
     String md = AiMd.asking(shaped, before);
     List<String> gone = before == null ? List.of() : AiMd.gone(before, md, question);
@@ -391,12 +449,14 @@ public final class AiMemo {
   }
 
   /** 처음 쓴 정리와 더 물을 것이 없다는 정리는 보이기 전에 한 번 되짚는다. 되짚은 정리에 빠진 것이 있으면 한 번 바로잡게 하고, 그래도 온전하지 않으면 앞의 것을 쓴다. */
-  private Said reviewed(Said r, String question, @Nullable String was, boolean wants) throws InterruptedException {
+  private Said reviewed(Said r, String question, @Nullable String was, boolean wants, String told) throws InterruptedException {
     String md = AiMd.shaped(AiMd.bare(r.text()).text());
     if (was != null && AiMd.same(was, md) && AiMd.questions(md) > 0) return r;
     int size = msgs.size();
     view.again("더 물을 것이 없는지 소스를 다시 보는 중…");
-    Said s = second(REVIEW);
+    List<String> unsaid = told.isEmpty() ? List.of() : AiMd.unsaid(told, md);
+    if (!unsaid.isEmpty()) AiCuts.note("정리 되짚기", "앞의 설명에서 말했는데 정리에 보이지 않는 줄을 같이 보냄: " + String.join(" / ", unsaid));
+    Said s = second(unsaid.isEmpty() ? REVIEW : REVIEW + UNSAID + String.join("\n- ", unsaid));
     String why = s == null ? "답을 받지 못함"
                  : s.stopped() ? "끝까지 받지 못함"
                  : SAME.matcher(s.text()).matches() ? "더할 것이 없다고 함"
@@ -427,6 +487,38 @@ public final class AiMemo {
     return r;
   }
 
+  /** 지금 받은 말 바로 앞에서 정리 없이 말로 한 답. 없으면 빈 글. */
+  private String told() {
+    boolean asked = false;
+    for (int k = msgs.size() - 1; k >= 0; k--) {
+      AiChat.Message m = msgs.get(k);
+      if (asked && m.role().equals("assistant") && m.calls().isEmpty() && !m.content().isBlank()) return AiMd.is(m.content()) || AiMd.coded(m.content()) || m.content().endsWith(STOPPED) ? "" : m.content();
+      asked |= m.role().equals("user");
+    }
+    return "";
+  }
+
+  /** 이미 정한 것을 다시 묻는 질문을 뺀 정리. 글이 겹치는 질문이 있을 때만 AI 에게 가려내게 한다. */
+  private String once(String md) throws InterruptedException {
+    Map<Integer, String> asked = AiMd.repeats(md);
+    if (asked.isEmpty()) return md;
+    int size = msgs.size();
+    String said = msgs.get(size - 1).content();
+    view.again("이미 정한 것을 다시 묻지 않는지 보는 중…");
+    StringBuilder b = new StringBuilder();
+    for (Map.Entry<Integer, String> e : asked.entrySet()) b.append(e.getKey()).append(". ").append(e.getValue()).append('\n');
+    Said s = second(TWICE.formatted(AiMd.decided(md), b.toString().stripTrailing()));
+    Set<Integer> drop = new TreeSet<>();
+    if (s != null && !s.stopped() && PICKED.matcher(s.text()).matches()) for (MatchResult n : NUMBER.matcher(s.text()).results().toList()) drop.add(Integer.parseInt(n.group()));
+    drop.retainAll(asked.keySet());
+    String why = s == null || s.stopped() ? "답을 받지 못해 그대로 둠" : drop.isEmpty() ? "뺄 것이 없음(받은 답: " + s.text().strip() + ")" : "";
+    back(size, said);
+    List<String> out = new ArrayList<>();
+    for (int no : drop) out.add(asked.get(no));
+    AiCuts.note("다시 묻는 질문", why.isEmpty() ? "정해진 것과 같아 뺌: " + String.join(" / ", out) : why);
+    return drop.isEmpty() ? md : AiMd.without(md, drop);
+  }
+
   /** 되짚은 정리 said 에서 바로잡을 것들: 앞의 정리 md 의 질문을 빠뜨린 것과, 앞의 정리의 것(held)보다 늘어난 잘못. 없으면 빈 목록. */
   private List<String> lost(String md, List<String> held, String said, String question, @Nullable String was, boolean wants) {
     List<String> out = new ArrayList<>(wrong(said, question, was, wants));
@@ -454,7 +546,7 @@ public final class AiMemo {
     String md = AiMd.named(AiMd.shaped(AiMd.bare(text).text()), this::stems, false);
     if (was != null && AiMd.same(was, md)) {
       List<String> gone = AiMd.gone(was, md, question);
-      if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
+      if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 요청한 사람이 그 질문을 두고 되묻기만 한 것은 답이 아니다: 질문을 그대로 남기고 되물은 것의 답을 그 아래 줄에 적는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
       List<String> forgotten = AiMd.forgotten(was, md);
       if (!forgotten.isEmpty()) out.add("앞에서 정해진 것이 사라졌다. 이번 답으로 바뀐 것이면 바뀐 대로, 아니면 그대로 「정해진 것」 에 다시 적는다: " + String.join(" / ", forgotten));
     }

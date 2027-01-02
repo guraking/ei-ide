@@ -82,22 +82,26 @@ public final class AiMd {
 
   private static final String WORD = "(?<![가-힣A-Za-z0-9])(?:진행|착수)(?:을|를)?";
   /** 진행하지 말라는 말. */
-  private static final Pattern NEVER = Pattern.compile(WORD + "(?:은|는)?\\s*(?:하)?지?(?:는|도)?\\s*(?:마(?![가-힣]*무리)|말)");
+  private static final Pattern NEVER = Pattern.compile(WORD + "(?:은|는)?\\s*(?:하)?지?(?:는|도)?\\s*(?:마(?![가-힣]*무리)|말)|(?<![가-힣A-Za-z0-9])(?:진행|착수)[^.?!\\n]*때\\s*까지[^.?!\\n]*(?:기다|하지|쓰지|고치지)|" + WORD + "\\s*(?:ㄴ+|(?:하면\\s*안|안\\s*해도)\\s*(?:돼|되|된다|됩니다)요?)[\\s.!~]*$");
   private static final Pattern YES = Pattern.compile(WORD + "\\s*(?:좀\\s*|바로\\s*)?"
-    + "(?:해\\s*(?:줘요?|주라|주세요|주십시오|줄래|봐|보자|라|요)?|하자|하죠|하시죠|하세요|하십시오|합시다|하도록\\s*(?:해|하자|하세요)\\S*|하면\\s*(?:돼|된다|됩니다)\\S*|시켜\\s*(?:줘|주세요)?|부탁\\S*|바랍니다|고고|ㄱ+|요)?"
-    + "(?=\\s*(?:[.,!~\\n)」”\"]|ㅋ|ㅎ|\\^|$|감사|고마|부탁))");
+    + "(?:해\\s*(?:줘요?|줭|주라|주세요|주십시오|줄래|봐|보자|라|요)?|하자|하죠|하시죠|하세요|하십시오|합시다|하도록\\s*(?:해|하자|하세요)\\S*|하면\\s*(?:돼|된다|됩니다)\\S*|시켜\\s*(?:줘|주세요)?|부탁\\S*|바랍니다|고고|ㄱ+|ㅇ+|요)?"
+    + "(?=\\s*(?:[.,!?~\\n)」”\"]|ㅋ|ㅎ|\\^|$|감사|고마|부탁))");
   /** 같은 문장에 있으면 진행하라는 말인지 믿을 수 없는 말. */
-  private static final Pattern DOUBT = Pattern.compile("(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|이따|기다려)|전에|아니라|말고\\s*(?:그냥)?\\s*$|(?<![가-힣])안\\s");
+  private static final Pattern DOUBT = Pattern.compile("(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|이따|기다려|내일|모레|그때|퇴근|(?:확인|검토)\\S*\\s*(?:하고|해\\s*보고)|물어\\s*보고|다음\\s*(?:주|달|번))|전에|아니라|(?<!없으|괜찮으|괜찮다|맞으|맞다|됐으|되었으|이러|그러|그렇다)면\\s+(?!되|돼|될|됩|됐)(?:\\S+\\s+){0,2}(?:진행|착수)|(?:요일|(?<![가-힣])(?:오전|오후|아침|점심|저녁|밤|새벽|주말|회의|출근|휴가|연휴)|\\d\\s*(?:시|일)(?:에|쯤|부터)|(?:할|올|될|나올|끝날)\\s*때|고\\s*나서|(?:다음|뒤|후)에)\\S*\\s+(?:\\S+\\s+){0,2}(?:진행|착수)|말고\\s*(?:그냥)?\\s*$|(?<![가-힣])안\\s");
   private static final Pattern WAIT = Pattern.compile("(?:수정|시작|작업|코드|고치|만들|쓰|개발|적용|손대)\\S*?\\s*(?:하)?지(?:는|도)?\\s*(?:마|말)|(?<![가-힣])(?:아직|잠깐|잠시|보류|나중에|기다려|멈춰|그만)");
-  private static final Pattern WONDER = Pattern.compile(WORD + "\\s*(?:할까|해도|할게|할께|해야|할지|가능|할래|하려|합니다|하나|전|은|는|\\?|해\\s*\\?|해\\s*줘\\s*\\?|$)");
+  private static final Pattern WONDER = Pattern.compile(WORD + "\\s*(?:할까|해도|할게|할께|해야|할지|가능|할래|하려|합니다|하나|전|은|는|\\?|할\\s*수|해\\s*줄|하면|해\\s*\\?|해\\s*줘\\s*\\?|$)");
   /** 진행 · 멈춤에 딸린 말들. 이것을 다 빼고 남는 것이 없으면 다른 이야기가 없는 글이다. */
-  private static final Pattern FILLER = Pattern.compile("진행|착수|수정|시작|작업|코드|개발|쓰지|고치지|만들지|하지|말아줘|말아|말고|마세요|마라|아직은|아직|잠깐만|잠깐|잠시만|잠시|보류|나중에|이따가|이따|기다려|멈춰|그만|할까요|할까|할게요|할게|할께|해도|될까요|될까|되나요|돼요|돼|되|전에|하나만|더|(?:추천|이|그|정리|계획)\\s*대로|바로|이제|그럼|그러면|그래|그냥|우선|일단|다시|좋아요|좋아|좋습니다|네|넵|예|응|어|오케이|부탁|감사합니다|감사|고마워|합시다|합니다|하자|하죠|하세요|시켜|도록|줄래|해줘|해주세요|주세요|주라|주십시오|바랍니다|고고|줘|봐|해|하|좀|은|는|을|를|요|라|마|말|지|(?i:ok)|[^가-힣a-zA-Z0-9]");
+  private static final Pattern FILLER = Pattern.compile("진행|착수|(?:내가|제가)?\\s*말\\s*(?:하면|할\\s*때)|(?:하)?라고|할\\s*때\\s*까지|(?:있|이)?다가|(?:이걸|이거|그걸|그거)\\s*로?|될\\s*(?:것|거|꺼)\\s*같\\S*|(?:되|될)(?:나|겠지|까)|문제\\s*없\\S*|괜찮\\S*|(?:하면|해)\\s*볼까|(?:짜|만들어|가)도|(?:줄|할)\\s*수\\s*있\\S*|가능\\S*|만들어|써\\s*(?=줘|주)|가자|갑시다|이야|이에요|얼른|빨리|어서|당장|진짜|정말|이젠|제발|(?:수고|고생)(?:했어요?|하셨어요|많았어)|수정|시작|작업|코드|개발|쓰지|고치지|만들지|하지|말아줘|말아|말고|마세요|마라|아직은|아직|잠깐만|잠깐|잠시만|잠시|보류|나중에|이따가|이따|기다려|멈춰|그만|할까요|할까|할게요|할게|할께|해도|될까요|될까|되나요|돼요|돼|되|전에|하나만|더|(?:추천|이|그|정리|계획)\\s*대로|바로|이제|그럼|그러면|그래|그냥|우선|일단|다시|좋아요|좋아|좋습니다|네|넵|예|응|어|오케이|부탁|감사합니다|감사|고마워|합시다|합니다|하자|하죠|하세요|시켜|도록|줄래|해줘|해주세요|주세요|주라|주십시오|바랍니다|고고|줘|봐|해|하|좀|은|는|을|를|요|라|마|말|지|(?i:ok)|[^가-힣a-zA-Z0-9]");
+  /** 「진행해줘」 앞에 이런 말이 있으면 답하거나 정리를 바꾸며 시키는 말이다. 이것이 아니면 언제 하라는 말일 수 있다(「커피 한잔 하고 진행하자」). */
+  private static final Pattern WITH = Pattern.compile("\\d\\s*번|추천|(?<!는)대로|(?<!대)로\\s*(?:하고|해서|하면서|해)?[\\s,]*$|(?:(?:추가|제외|수정|변경|삭제|제거|적용|통일|유지|생략|처리)하|(?<![가-힣])[가-힣]{0,2}(?<!하|먹|쉬|가|오|나|듣|마치|끝내|마시|자|받|만나))고[\\s,]*$|면\\s*$|(?:서|니|다|요|네|어|아|해|줘|지|음|임|됨|니까|는데)[\\s,.!~]*$");
+  /** 「진행」 한 낱말 바로 앞에 오면 하라는 말이 되는 말끝. 이것이 없으면 상태 이름일 수 있다(「상태는 대기, 진행」). */
+  private static final Pattern LEADS = Pattern.compile("(?:고|로|까지|니까|으니|는데|해서|줘|요|다)[\\s,.!~]*$");
   /** 이보다 긴 글의 끝에 「진행」 한 낱말만 있으면 제목이나 상태 이름일 수 있다. */
   private static final int LONG = 200;
 
   /** 정리를 두고 하는 말이 코드를 쓰라는 말인가. done 이면 그 정리로 이미 코드를 썼다: 그때는 「진행」 만 적은 글이라야 다시 쓴다. 애매하면 GO 가 아니다. */
   public static Go go(String text, boolean done) {
-    String t = text.strip();
+    String t = text.strip().replaceAll("(진행|착수)\\1+", "$1");
     if (NEVER.matcher(t).find()) return Go.HOLD;
     List<String> lines = new ArrayList<>();
     for (String l : t.split("\\R")) if (!l.isBlank()) lines.add(l.strip());
@@ -107,8 +111,10 @@ public final class AiMd {
     String said = m.find() ? sentence(last, m.start()) : "";
     if (said.isEmpty() && lines.size() > 1 && YES.matcher(lines.get(0)).matches()) said = lines.get(0);
     if (!said.isEmpty()) {
-      boolean bare = said.matches(".*(?:진행|착수)[\\s.!~]*") && !alone(said);
-      if (last.contains("?") || DOUBT.matcher(said).find() || bare && t.length() > LONG) return Go.UNSURE;
+      m.reset(said).find();
+      String front = said.substring(0, m.start());
+      boolean bare = m.group().matches("(?:진행|착수)\\s*") && !alone(said);
+      if (last.contains("?") || DOUBT.matcher(said).find() || !alone(front) && !WITH.matcher(front).find() || bare && (t.length() > LONG || !alone(front) && !LEADS.matcher(front).find())) return Go.UNSURE;
       return done && !alone(t) ? Go.NONE : Go.GO;
     }
     if (WONDER.matcher(last).find()) return Go.UNSURE;
@@ -316,7 +322,10 @@ public final class AiMd {
 
   /** 묻는 것들: 번호마다 질문 한 줄, 추천과 까닭은 그 아래 줄, 질문 사이는 빈 줄. */
   private static String asked(List<String> lines) {
-    List<List<String>> all = questions(lines);
+    return numbered(questions(lines));
+  }
+
+  private static String numbered(List<List<String>> all) {
     if (all.isEmpty()) return "- " + NONE;
     StringBuilder b = new StringBuilder();
     for (int k = 0; k < all.size(); k++) {
@@ -491,6 +500,60 @@ public final class AiMd {
         best = Math.max(best, both.size());
       }
       if (best * 2 < mine.size()) out.add(l.replaceFirst("^- ", ""));
+    }
+    return out;
+  }
+
+  /** 정해진 것의 글이 질문에 이만큼(몇 분의 일) 들어 있으면 같은 것을 다시 묻는지 본다. */
+  private static final int ALIKE = 3;
+
+  /** 「정해진 것」 과 글이 겹쳐 이미 답한 것을 다시 묻는지 볼 질문들: 번호 → 질문과 추천. */
+  public static Map<Integer, String> repeats(String md) {
+    Map<Integer, String> out = new LinkedHashMap<>();
+    List<String> settled = settled(md);
+    List<List<String>> all = questions(section(md, ASK));
+    for (int k = 0; k < all.size(); k++) {
+      if (all.get(k).get(0).endsWith(MINE)) continue;
+      String asked = String.join(" ", all.get(k));
+      Set<String> words = AiPrompt.grams(asked);
+      for (String l : settled) {
+        Set<String> mine = AiPrompt.grams(l);
+        Set<String> both = new HashSet<>(mine);
+        both.retainAll(words);
+        if (!both.isEmpty() && both.size() * ALIKE >= mine.size()) out.put(k + 1, asked);
+      }
+    }
+    return out;
+  }
+
+  /** 「정해진 것」 에 적은 줄들. */
+  public static String decided(String md) { return String.join("\n", settled(md)); }
+
+  /** 번호가 drop 에 든 질문을 뺀 정리. */
+  public static String without(String md, Set<Integer> drop) {
+    List<List<String>> left = new ArrayList<>();
+    List<List<String>> all = questions(section(md, ASK));
+    for (int k = 0; k < all.size(); k++) if (!drop.contains(k + 1)) left.add(all.get(k));
+    String head = "\n## " + ASK + "\n";
+    return md.substring(0, md.indexOf(head)) + head + "\n" + numbered(left) + "\n";
+  }
+
+  private static final Pattern TICKED = Pattern.compile("`([^`\\n]+)`");
+
+  /** 앞에서 말로 한 답 said 의 줄 가운데 정리 md 에 보이지 않는 것: 이름이 하나라도 없거나 글이 절반도 겹치지 않는 줄. */
+  public static List<String> unsaid(String said, String md) {
+    List<String> out = new ArrayList<>();
+    Set<String> has = AiPrompt.grams(md);
+    boolean code = false;
+    for (String l : said.split("\\R")) {
+      String line = l.strip();
+      if (line.startsWith("```")) code = !code;
+      Set<String> mine = AiPrompt.grams(line);
+      if (code || line.startsWith("```") || line.startsWith("#") || line.startsWith("|") || mine.isEmpty()) continue;
+      Set<String> both = new HashSet<>(mine);
+      both.retainAll(has);
+      boolean gone = both.size() * 2 < mine.size() || TICKED.matcher(line).results().anyMatch(t -> !md.contains(t.group(1)));
+      if (gone) out.add(line.replaceFirst("^(?:[-*•]|\\d{1,2}[.)])\\s+", ""));
     }
     return out;
   }

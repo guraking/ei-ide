@@ -126,6 +126,69 @@ public final class AiMemoCheck {
     s = memo(tools, "취소 표시로 보여요", one, one).settle("취소 표시로 보여요", true, two);
     has(s.notices().toString(), "정해진 것 가운데", "엑셀에는 넣지 않는다");
 
+    // 말만 보고 모르면 AI 가 뜻을 정한다. 정리를 쓰면 정리로, 말로 답하면 말로 받는다.
+    String unsure = "이 화면에서 납기일도 볼 수 있어?";
+    eq(AiMemo.wants(unsure, null), false);
+    has(AiMemo.meant(unsure, null), "뜻 정하기", "답하는 꼴");
+    no(AiMemo.meant("고치지 말고 원인만 봐줘", null), "뜻 정하기");
+    eq(AiMemo.meant(asked, null), "");
+    has(AiMemo.meant("2번이 무슨 뜻이야", p), "정리를 두고 한 말이다");
+    no(AiMemo.meant("2번이 무슨 뜻이야", p), "답하는 꼴");
+    eq(AiMemo.wants("이 버튼도 추가할 수 있어?", p), true);
+    has(memo(tools, unsure, MD, "그대로").settle(unsure, false, null).md(), "## 고칠 곳");
+    eq(memo(tools, unsure, "목록에 이미 있습니다.").settle(unsure, false, null).md(), null);
+    // 만들라는 말로 잘못 보았으면 AI 가 바로잡는다. 코드를 썼을 때는 정리를 다시 쓰게만 한다.
+    m = memo(tools, asked, "지금은 막지 않습니다.", "그대로");
+    s = m.settle(asked, true, null);
+    eq(s.md() + s.said().text(), "null지금은 막지 않습니다.");
+    eq(m.msgs().getLast().content(), "지금은 막지 않습니다.");
+    has(GOT.getLast(), "인사만 한 말이면", asked.strip());
+    eq(GOT.size(), 2);
+    has(memo(tools, asked, "지금은 막지 않습니다.", "정리", MD, "그대로").settle(asked, true, null).md(), "## 고칠 곳");
+    no(GOT.get(2), "인사만 한 말이면");
+    memo(tools, asked, CODE, MD).settle(asked, true, null);
+    no(GOT.get(1), "인사만 한 말이면");
+    eq(AiMemo.wants("고마워", p.finished()), false);
+    has(AiMemo.meant("1번은 배열로", p), "정리를 두고 한 말이다");
+
+    // 이미 정한 것을 다시 묻는 질문은 뺀다. 더 들어간 것을 묻는 질문은 둔다.
+    String topic = MD.replaceAll("(?s)## 확인이.*", """
+        ## 정해진 것
+        - 페이로드는 `OrderIfEntity` 기준으로 한다.
+        - 토픽에는 `\\${server.profile}` 접두사가 필요하다.
+        - 실패 시 로그만 남긴다.
+
+        ## 확인이 필요한 것
+        1. `orderDate` 예시 값을 알려줄 수 있나요? `OrderIfEntity.orderDate`가 `Instant`라서, 예: `2026-01-01T00:00:00Z` 형태인지 확인해야 합니다.
+           추천: ISO-8601 형태를 보내면 `ObjectMapper`가 그대로 변환합니다.
+        2. 최종 토픽이 `\\${server.profile}.ORDER_TOPIC`인가요? `server.profile` 값을 앞에 붙인 이름인지, `ORDER_TOPIC` 그대로인지 확인해야 합니다.
+           추천: 기존 SHOP 컨슈머와 같은 `\\${server.profile}.` 접두사 형태를 쓰면 프로파일별로 토픽을 나눌 수 있습니다.
+        """);
+    for (String said : List.of("2", "2번", "**2**")) {
+      m = memo(tools, asked, topic, "그대로", said);
+      s = m.settle(asked, true, null);
+      eq(AiMd.questions(s.md()), 1);
+      has(s.md(), "1. `orderDate` 예시", "접두사가 필요하다");
+      no(s.md(), "최종 토픽이");
+      eq(m.msgs().getLast().content(), s.md());
+    }
+    for (String said : List.of("없음", "2번 질문은 토픽 이름을 물으니 두는 것이 좋다", "7", "")) eq(AiMd.questions(memo(tools, asked, topic, "그대로", said).settle(asked, true, null).md()), 2);
+    s = memo(tools, asked, topic, "그대로", "1, 2").settle(asked, true, null);
+    has(s.md(), "로 이해했습니다. 맞나요?");
+    eq(AiMd.repeats(s.md()), Map.of());
+    eq(AiMd.repeats(AiMd.shaped(MD)), Map.of());
+
+    // 앞에서 말로 한 답에만 있던 것을 되짚을 때 알려 준다.
+    String spoken = "네, 만들 수 있습니다.\n\n## 흐름\n\n1. `OrderService` 의 save 로 저장 버튼을 잠근다.\n2. 기준 값 `SHOP.ITEM_TYPE` 이 비어 있으면 저장하지 않고 예외를 던집니다.\n";
+    eq(AiMd.unsaid(spoken, AiMd.shaped(MD)).stream().filter(l -> l.contains("SHOP.ITEM_TYPE")).count(), 1L);
+    eq(AiMd.unsaid("- `OrderService` 저장 중이면 멈춘다", AiMd.shaped(MD)), List.of());
+    for (boolean after : new boolean[]{true, false}) {
+      m = memo(tools, "1번 응", MD, "그대로");
+      m.msgs().addAll(1, List.of(AiChat.Message.user("만들 수 있나"), AiChat.Message.assistant(after ? spoken : MD)));
+      m.settle("1번 응", true, null);
+      eq(GOT.get(1).contains("앞에서 말로 답한 것 가운데"), after);
+    }
+
     // 메모장에서 ANSI 로 저장한 정리도 읽는다.
     Files.write(q.file(), Files.readString(q.file()).getBytes("MS949"));
     has(q.fresh().md(), "조회 화면과 엑셀");
@@ -329,7 +392,8 @@ public final class AiMemoCheck {
     eq(GOT.size(), 1);
     String none = one.replace("잠근다\n", "잠근다\n- 이미 두 번 들어간 주문은 그대로 둔다\n");
     s = memo(tools, "모두 추천대로", none, none.replace("- 없음", "1. 저장에 실패하면 버튼을 다시 풀까요?")).settle("모두 추천대로", true, p);
-    eq(GOT.size(), 2);
+    // 세 번째는 정해진 것과 글이 겹치는 질문을 다시 묻는 것인지 가려내는 것이다.
+    eq(GOT.size(), 3);
     eq(AiMd.questions(s.md()), 1);
 
     // 고칠 곳에 없는 경로를 적으면 맞는 경로로 다시 쓰게 하고, 그래도 없으면 알린다.
