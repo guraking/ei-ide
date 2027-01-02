@@ -141,7 +141,7 @@ public final class AiMemo {
       - 만들거나 고쳐 달라는 말이거나 어느 쪽인지 알 수 없으면 정리(md)를 쓴다. 아래 「답하는 꼴」 은 따르지 않는다.
       - 묻기만 하는 말이면 정리를 쓰지 않고 아래 「답하는 꼴」 로 답한다.
       """;
-  private static final String TALKED = "\n\n[뜻 정하기] 정리를 두고 한 말이다. 정리에서 물은 것에 답했거나, 바꾸거나 더하자는 말이면 그대로 반영해 정리(md)를 처음부터 끝까지 다시 쓴다. 묻기만 하는 말이면 정리를 쓰지 않고 묻는 것에 답한다. 둘 다면 정리를 다시 쓰면서 묻는 것의 답도 그 안에 적는다. " + BY_SENSE;
+  private static final String TALKED = "\n\n[뜻 정하기] 정리를 두고 한 말이다. 정리에서 물은 것에 답했거나, 바꾸거나 더하자는 말이면 그대로 반영해 정리(md)를 처음부터 끝까지 다시 쓴다. 묻기만 하는 말이면 정리를 쓰지 않고 묻는 것에 답한다. 둘 다면 정리를 다시 쓴다: 묻기만 한 질문은 답을 받은 것이 아니므로 「확인이 필요한 것」 에 그대로 남기고, 묻는 것의 답을 그 질문 아래 줄에 적는다. " + BY_SENSE;
   /** 정리를 쓸 말로 보았는데 말로만 답했을 때, 묻기만 한 말이었는지 묻는 글. */
   private static final String WHICH = """
       답을 보이기 전에 한 가지만 확인한다. 도구는 부르지 않고 답도 다시 쓰지 않는다. 요청한 사람이 방금 한 말은 이것이다:
@@ -546,7 +546,7 @@ public final class AiMemo {
     String md = AiMd.named(AiMd.shaped(AiMd.bare(text).text()), this::stems, false);
     if (was != null && AiMd.same(was, md)) {
       List<String> gone = AiMd.gone(was, md, question);
-      if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
+      if (!gone.isEmpty()) out.add("앞에서 물은 것이 답도 없이 사라졌다. 답을 받은 것은 「정해진 것」 에 질문마다 한 줄씩 적고, 답을 받지 못했거나 애매하거나 일부만 답한 것은 더 좁혀 「확인이 필요한 것」 에 다시 묻는다. 요청한 사람이 그 질문을 두고 되묻기만 한 것은 답이 아니다: 질문을 그대로 남기고 되물은 것의 답을 그 아래 줄에 적는다. 물을 필요가 없어진 것은 까닭을 「정해진 것」 에 적는다. 앞에서 물은 것: " + String.join(" / ", gone));
       List<String> forgotten = AiMd.forgotten(was, md);
       if (!forgotten.isEmpty()) out.add("앞에서 정해진 것이 사라졌다. 이번 답으로 바뀐 것이면 바뀐 대로, 아니면 그대로 「정해진 것」 에 다시 적는다: " + String.join(" / ", forgotten));
     }
