@@ -111,6 +111,7 @@ import ei.db.bench.DbErrors;
 import ei.db.console.ConsoleRun;
 import ei.db.front.AiEdits;
 import ei.db.front.FixRank;
+import ei.db.front.Plan;
 import ei.db.front.PullLog;
 import ei.db.mybatis.AnswerApply;
 import ei.db.mybatis.AnswerFiles;
